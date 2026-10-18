@@ -1,0 +1,110 @@
+export type Money = {
+  amount: number;
+  currency: string;
+};
+
+export type Account = {
+  id: string;
+  name: string;
+  account_type: string;
+  institution_name: string;
+  currency: string;
+  provider: string;
+  mask: string | null;
+  updated_at: string;
+};
+
+export type Holding = {
+  id: string;
+  account_id: string;
+  account_name: string;
+  symbol: string;
+  security_name: string;
+  security_type: string;
+  quantity: number;
+  cost_basis: Money;
+  market_value: Money;
+  price: Money;
+  unrealized_gain_loss: Money;
+  unrealized_gain_loss_percent: number;
+  daily_gain_loss: Money;
+  daily_gain_loss_percent: number;
+  as_of: string;
+};
+
+export type AccountDailyGain = {
+  account_id: string;
+  account_name: string;
+  daily_gain_loss: Money;
+  daily_gain_loss_percent: number;
+};
+
+export type AllocationSlice = {
+  label: string;
+  value: Money;
+  percent: number;
+};
+
+export type PerformancePoint = {
+  date: string;
+  value: Money;
+};
+
+export type PortfolioDashboard = {
+  total_market_value: Money;
+  total_cost_basis: Money;
+  total_unrealized_gain_loss: Money;
+  total_unrealized_gain_loss_percent: number;
+  total_daily_gain_loss: Money;
+  total_daily_gain_loss_percent: number;
+  cash_value: Money;
+  holdings: Holding[];
+  allocation: AllocationSlice[];
+  performance: PerformancePoint[];
+  account_daily_gains: AccountDailyGain[];
+  last_updated_at: string | null;
+  data_source: "database" | "import";
+  accounts: Account[];
+};
+
+export type Transaction = {
+  id: string;
+  account_name: string;
+  symbol: string | null;
+  transaction_type: string;
+  category: string | null;
+  trade_date: string;
+  settle_date: string | null;
+  quantity: number | null;
+  price: Money | null;
+  amount: Money;
+  fees: Money;
+  description: string;
+};
+
+export type CheckingStatement = {
+  id: string;
+  account_id: string;
+  source_file_name: string;
+  period_start: string;
+  period_end: string;
+  beginning_balance: number;
+  ending_balance: number;
+  transaction_count: number;
+  transaction_net: number;
+  balance_change: number;
+  net_spending: number;
+  reconciled: boolean;
+};
+
+export type LinkTokenResponse = {
+  link_token: string;
+  expiration: string | null;
+};
+
+export type SyncSummary = {
+  accounts: number;
+  securities: number;
+  holdings: number;
+  transactions: number;
+};

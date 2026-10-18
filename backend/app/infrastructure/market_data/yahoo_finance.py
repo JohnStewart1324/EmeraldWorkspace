@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import httpx
+
+YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+VALID_RANGES = frozenset({"5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "max"})
+DEFAULT_RANGE = "6mo"
+DAILY_QUOTE_RANGE = "5d"
+_CASH_SYMBOLS = frozenset({"SPAXX", "FDRXX", "FCASH", "CORE", "CASH"})
+
+
+@dataclass(frozen=True)
+class MarketHistoryPoint:
+    date: date
+    close: Decimal
+
+
+@dataclass(frozen=True)
+class SecurityMarketSnapshot:
+    symbol: str
+    name: str | None
+    currency: str
+    current_price: Decimal
+    previous_close: Decimal
+    change: Decimal
+    change_percent: Decimal
+    history: tuple[MarketHistoryPoint, ...]
+
+
+class MarketDataUnavailableError(ValueError):
+    pass
+
+
+def normalize_market_symbol(symbol: str) -> str:
+    return symbol.rstrip("*").strip().upper()
+
+
+def is_market_data_symbol(symbol: str) -> bool:
+    return normalize_market_symbol(symbol) not in _CASH_SYMBOLS
+
+
+class YahooFinanceProvider:
+    def __init__(self, client: httpx.Client | None = None) -> None:
+        self._client = client
+        self._owns_client = client is None
+
+    def fetch_security(self, symbol: str, range_: str = DEFAULT_RANGE) -> SecurityMarketSnapshot:
+        normalized = normalize_market_symbol(symbol)
+        if not normalized:
+            raise MarketDataUnavailableError("Symbol is required.")
+        if not is_market_data_symbol(normalized):
+            raise MarketDataUnavailableError(
+                f"Market data is not available for cash or money market symbols like {normalized}."
+            )
+        if range_ not in VALID_RANGES:
+            raise MarketDataUnavailableError(f"Unsupported range: {range_}")
+
+        response = self._get_client().get(
+            YAHOO_CHART_URL.format(symbol=normalized),
+            params={"interval": "1d", "range": range_},
+        )
+        response.raise_for_status()
+        return _parse_chart_response(normalized, response.json())
+
+    def close(self) -> None:
+        if self._owns_client and self._client is not None:
+            self._client.close()
+
+    def _get_client(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(
+                timeout=15.0,
+                headers={"User-Agent": "PortfolioTracker/0.1"},
+            )
+        return self._client
+
+
+def _parse_chart_response(symbol: str, payload: dict) -> SecurityMarketSnapshot:
+    chart = payload.get("chart") or {}
+    results = chart.get("result") or []
+    if not results:
+        error = (chart.get("error") or {}).get("description")
+        raise MarketDataUnavailableError(error or f"No market data found for {symbol}.")
+
+    result = results[0]
+    meta = result.get("meta") or {}
+    timestamps = result.get("timestamp") or []
+    quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+    closes = quote.get("close") or []
+
+    history: list[MarketHistoryPoint] = []
+    for timestamp, close in zip(timestamps, closes, strict=False):
+        if close is None:
+            continue
+        history.append(
+            MarketHistoryPoint(
+                date=datetime.fromtimestamp(timestamp, tz=UTC).date(),
+                close=Decimal(str(close)),
+            )
+        )
+
+    if not history:
+        raise MarketDataUnavailableError(f"No price history found for {symbol}.")
+
+    current_price, previous_close = _resolve_prices(meta, history)
+    change = current_price - previous_close
+    change_percent = Decimal("0")
+    if previous_close:
+        change_percent = (change / previous_close) * Decimal("100")
+
+    return SecurityMarketSnapshot(
+        symbol=meta.get("symbol") or symbol,
+        name=meta.get("longName") or meta.get("shortName"),
+        currency=meta.get("currency") or "USD",
+        current_price=current_price,
+        previous_close=previous_close,
+        change=change,
+        change_percent=change_percent,
+        history=tuple(history),
+    )
+
+
+def _decimal(value: object | None, fallback: Decimal) -> Decimal:
+    if value is None:
+        return fallback
+    return Decimal(str(value))
+
+
+def _resolve_prices(meta: dict, history: list[MarketHistoryPoint]) -> tuple[Decimal, Decimal]:
+    latest_close = history[-1].close
+    current_price = _decimal(meta.get("regularMarketPrice"), latest_close)
+
+    if meta.get("previousClose") is not None:
+        return current_price, _decimal(meta.get("previousClose"), latest_close)
+
+    if len(history) >= 2 and current_price != latest_close:
+        return current_price, latest_close
+
+    if len(history) >= 2:
+        return history[-1].close, history[-2].close
+
+    return current_price, current_price
