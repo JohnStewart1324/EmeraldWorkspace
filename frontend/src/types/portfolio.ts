@@ -67,6 +67,18 @@ export type PortfolioDashboard = {
   accounts: Account[];
 };
 
+export type PortfolioAIAnalysis = {
+  headline: string;
+  summary: string;
+  highlights: string[];
+  watchouts: string[];
+  next_steps: string[];
+  disclaimer: string;
+  generated_at: string;
+  data_as_of: string | null;
+  free_breakdown_used: boolean;
+};
+
 export type Transaction = {
   id: string;
   account_name: string;

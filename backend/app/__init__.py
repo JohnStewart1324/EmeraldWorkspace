@@ -1,1 +1,1 @@
-"""Portfolio Tracker backend package."""
+"""Midas backend package."""

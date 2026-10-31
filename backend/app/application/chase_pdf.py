@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+from collections import Counter
+from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 
@@ -159,6 +161,21 @@ def parse_chase_pdf_text(
     )
     if not transactions:
         raise ValueError("No Chase checking transactions could be parsed from the PDF.")
+
+    # Repeated purchases can legitimately have identical dates, descriptions and amounts.
+    # Keep each occurrence, while producing stable IDs when the statement is imported again.
+    occurrences: Counter[str] = Counter()
+    distinct_transactions: list[SyncedTransaction] = []
+    for transaction in transactions:
+        base_id = transaction.provider_transaction_id
+        occurrences[base_id] += 1
+        occurrence = occurrences[base_id]
+        distinct_transactions.append(
+            transaction if occurrence == 1 else replace(
+                transaction, provider_transaction_id=f"{base_id}:{occurrence}"
+            )
+        )
+    transactions = distinct_transactions
 
     transactions.sort(
         key=lambda transaction: (transaction.trade_date, transaction.provider_transaction_id)

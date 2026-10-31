@@ -28,6 +28,15 @@ def test_seeded_merchant_dictionary_matches_common_statement_variants() -> None:
         )
         == "taxes"
     )
+
+    assert categorize_checking_transaction(
+        "State estimated tax payment",
+        "purchase",
+        Decimal("-125.00"),
+    ) == "taxes"
+    assert categorize_checking_transaction("ZELLE TAX PAYMENT", "purchase", Decimal("-80.00")) == "taxes"
+    assert categorize_checking_transaction("Tax refund", "credit", Decimal("125.00")) == "taxes"
+    assert categorize_checking_transaction("Taxi ride", "purchase", Decimal("-35.00")) != "taxes"
     assert (
         categorize_checking_transaction(
             "Fid Bkg Svc LLC Moneyline Z337070671H0Alv Web ID: 1035141383",
@@ -113,4 +122,123 @@ def test_uncategorized_expense_falls_back_to_other() -> None:
             Decimal("-12.00"),
         )
         == "other"
+    )
+
+
+def test_food_keywords_catch_common_restaurant_statement_variants() -> None:
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/03 Tacos El Rancho Pomona CA Card 3733",
+            "purchase",
+            Decimal("-18.75"),
+        )
+        == "eating_out"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/04 BJ's Restaurant Brewhouse Chino CA Card 3733",
+            "purchase",
+            Decimal("-42.10"),
+        )
+        == "eating_out"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/03 Innovation Brew Works Pomona CA Card 3733",
+            "purchase",
+            Decimal("-25.86"),
+        )
+        == "eating_out"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/12 Tst*Raising Cane's Claremont CA Card 3733",
+            "purchase",
+            Decimal("-14.29"),
+        )
+        == "eating_out"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/08 Sq *Pho Saigon Noodle Pomona CA Card 3733",
+            "purchase",
+            Decimal("-22.40"),
+        )
+        == "eating_out"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/10 Local Kitchen Pomona CA Card 3733",
+            "purchase",
+            Decimal("-31.15"),
+        )
+        == "eating_out"
+    )
+
+
+def test_grocery_keywords_catch_markets_and_food_stores() -> None:
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase 09/18 Neighborhood Market Pomona CA Card 3733",
+            "purchase",
+            Decimal("-12.00"),
+        )
+        == "groceries"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase With Pin 09/02 Stater Bros Markets #144",
+            "purchase",
+            Decimal("-64.18"),
+        )
+        == "groceries"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase With Pin 09/06 Food 4 Less #348 Pomona CA Card",
+            "purchase",
+            Decimal("-47.90"),
+        )
+        == "groceries"
+    )
+
+
+def test_personal_rows_are_rescored_when_rules_improve() -> None:
+    from app.application.transaction_categories import resolve_checking_category
+
+    assert (
+        resolve_checking_category(
+            "Card Purchase 09/10 Local Kitchen Pomona CA Card 3733",
+            "purchase",
+            Decimal("-31.15"),
+            "other",
+        )
+        == "eating_out"
+    )
+    assert (
+        resolve_checking_category(
+            "Card Purchase 09/18 Neighborhood Market Pomona CA Card 3733",
+            "purchase",
+            Decimal("-12.00"),
+            "personal",
+        )
+        == "groceries"
+    )
+    assert (
+        resolve_checking_category(
+            "Whole Foods Market",
+            "purchase",
+            Decimal("-20.00"),
+            "retail",
+        )
+        == "retail"
+    )
+    assert (
+        resolve_checking_category(
+            "Local Kitchen",
+            "buy",
+            Decimal("-15.00"),
+            None,
+        )
+        is None
     )

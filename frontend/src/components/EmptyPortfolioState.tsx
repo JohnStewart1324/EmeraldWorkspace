@@ -13,14 +13,15 @@ export function EmptyPortfolioState({ onImport }: EmptyPortfolioStateProps) {
       >
         <Database size={26} aria-hidden="true" />
       </div>
-      <h2 className="mt-5 text-2xl font-semibold text-ink-900">No imported accounts yet</h2>
+      <h2 className="mt-5 text-2xl font-semibold text-ink-900">Start with your first statement</h2>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-500">
-        This project only displays real imported or synced accounts. Import Fidelity or Chase CSV
-        files to populate the dashboard and activity views.
+        You haven’t uploaded any data yet. Upload a Fidelity CSV, Chase CSV/PDF statement,
+        or banking OFX/QFX file to see your balances, income, and spending. Your imported
+        data stays private to your account.
       </p>
       <button className="command-button mt-6" onClick={onImport}>
         <Upload size={17} aria-hidden="true" />
-        Import Real Data
+        Upload your first statement
       </button>
     </section>
   );

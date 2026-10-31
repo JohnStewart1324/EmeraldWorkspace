@@ -4,6 +4,7 @@ from decimal import Decimal
 from app.application.merchant_category_seed import SEEDED_MERCHANT_CATEGORIES
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_UNSORTED_CATEGORIES = frozenset({"", "other", "personal"})
 
 _CHECKING_TRANSFER_TERMS = (
     "transfer from",
@@ -20,9 +21,212 @@ _CHECKING_TRANSFER_TERMS = (
     "real time transfer",
 )
 
+_TAX_TERMS = (
+    "tax",
+    "taxes",
+    "tax payment",
+    "tax pymt",
+    "taxpymt",
+    "tax refund",
+    "tax return",
+    "tax withholding",
+    "tax service",
+    "irs",
+    "eftps",
+    "franchise tax",
+    "property tax",
+    "income tax",
+    "estimated tax",
+    "quarterly tax",
+    "sales tax",
+    "use tax",
+    "state tax",
+    "county tax",
+    "city tax",
+    "tax board",
+)
+
+GROCERY_TERMS = (
+    "grocery",
+    "groceries",
+    "supermarket",
+    "super market",
+    "neighborhood market",
+    "farmers market",
+    "farmer market",
+    "seafood market",
+    "food market",
+    "food 4 less",
+    "food4less",
+    "foods co",
+    "food lion",
+    "whole foods",
+    "trader joes",
+    "trader joe",
+    "safeway",
+    "kroger",
+    "ralphs",
+    "vons",
+    "pavilions",
+    "aldi",
+    "lidl",
+    "publix",
+    "wegmans",
+    "heb",
+    "meijer",
+    "costco",
+    "sams club",
+    "sam s club",
+    "winco",
+    "instacart",
+    "amazon fresh",
+    "bristol farms",
+    "gelsons",
+    "grocery outlet",
+    "h mart",
+    "market basket",
+    "smart final",
+    "sprouts",
+    "stater bros",
+    "super king",
+    "99 ranch",
+    "cardenas",
+    "el super",
+    "northgate",
+    "vallarta",
+    "foods",
+    "market",
+)
+
+DINING_TERMS = (
+    "restaurant",
+    "resto",
+    "eatery",
+    "diner",
+    "cantina",
+    "tavern",
+    "pub",
+    "taproom",
+    "gastropub",
+    "food truck",
+    "food",
+    "kitchen",
+    "bakery",
+    "bagel",
+    "donut",
+    "donuts",
+    "pastry",
+    "patisserie",
+    "cafe",
+    "coffee",
+    "espresso",
+    "starbucks",
+    "dutch bros",
+    "dunkin",
+    "boba",
+    "tea",
+    "matcha",
+    "smoothie",
+    "juice",
+    "ice cream",
+    "gelato",
+    "yogurt",
+    "fro yo",
+    "taco",
+    "tacos",
+    "taqueria",
+    "burrito",
+    "pizza",
+    "pizzeria",
+    "sushi",
+    "ramen",
+    "pho",
+    "poke",
+    "noodle",
+    "dumpling",
+    "hibachi",
+    "teriyaki",
+    "izakaya",
+    "burger",
+    "sandwich",
+    "deli",
+    "grill",
+    "barbecue",
+    "bbq",
+    "brewery",
+    "brewhouse",
+    "brewpub",
+    "brew works",
+    "brew co",
+    "brew",
+    "bistro",
+    "steakhouse",
+    "steak",
+    "seafood",
+    "mexican",
+    "italian",
+    "thai",
+    "chinese",
+    "indian",
+    "mediterranean",
+    "breakfast",
+    "brunch",
+    "waffle",
+    "pancake",
+    "chicken",
+    "wings",
+    "wingstop",
+    "fried chicken",
+    "bar and grill",
+    "bar grill",
+    "sports bar",
+    "wine bar",
+    "bj s",
+    "bjs",
+    "doordash",
+    "uber eats",
+    "grubhub",
+    "postmates",
+    "eats",
+    "mcdonald",
+    "chipotle",
+    "panera",
+    "panda express",
+    "in n out",
+    "chick fil a",
+    "raising canes",
+    "popeyes",
+    "kfc",
+    "wendys",
+    "wendy s",
+    "jack in the box",
+    "el pollo",
+    "five guys",
+    "shake shack",
+    "whataburger",
+    "culvers",
+    "arbys",
+    "arby s",
+    "sonic",
+    "dairy queen",
+    "little caesars",
+    "dominos",
+    "papa johns",
+    "papa john",
+    "jersey mikes",
+    "subway",
+    "cava",
+    "sweetgreen",
+    "cafe rio",
+    "din tai fung",
+)
+
 
 def categorize_checking_transaction(description: str, row_type: str, amount: Decimal) -> str:
     normalized = _normalize_text(f"{description} {row_type}")
+
+    if _is_tax_transaction(normalized):
+        return "taxes"
 
     if _text_contains_term(normalized, "zelle"):
         return "zelle"
@@ -41,21 +245,9 @@ def categorize_checking_transaction(description: str, row_type: str, amount: Dec
         return seeded_category
 
     category_rules = (
-        ("groceries", ("grocery", "whole foods", "trader joe", "safeway", "kroger", "costco")),
+        ("groceries", GROCERY_TERMS),
         ("gas", ("shell", "chevron", "exxon", "76", "fuel", "gas station")),
-        (
-            "eating_out",
-            (
-                "restaurant",
-                "cafe",
-                "coffee",
-                "doordash",
-                "uber eats",
-                "grubhub",
-                "mcdonald",
-                "chipotle",
-            ),
-        ),
+        ("eating_out", DINING_TERMS),
         ("retail", ("amazon", "target", "walmart", "best buy", "nike", "retail")),
         ("travel", ("airlines", "hotel", "marriott", "hilton", "airbnb", "uber", "lyft")),
         (
@@ -74,8 +266,28 @@ def categorize_checking_transaction(description: str, row_type: str, amount: Dec
     return "other"
 
 
+def resolve_checking_category(
+    description: str,
+    row_type: str,
+    amount: Decimal,
+    stored_category: str | None,
+) -> str | None:
+    """Keep explicit categories; re-score leftover Personal rows with current rules."""
+    stored = (stored_category or "").strip().lower() or None
+    normalized = _normalize_text(f"{description} {row_type}")
+    if _is_tax_transaction(normalized):
+        return "taxes"
+    if stored not in _UNSORTED_CATEGORIES:
+        return stored
+    return categorize_checking_transaction(description, row_type, amount)
+
+
 def _is_checking_transfer(normalized: str) -> bool:
     return any(_text_contains_term(normalized, term) for term in _CHECKING_TRANSFER_TERMS)
+
+
+def _is_tax_transaction(normalized: str) -> bool:
+    return any(_text_contains_term(normalized, term) for term in _TAX_TERMS)
 
 
 def _text_contains_term(normalized: str, term: str) -> bool:
@@ -102,6 +314,16 @@ def _category_from_seeded_merchants(normalized_description: str) -> str | None:
     return None
 
 
+def _collapse_possessives(normalized: str) -> str:
+    collapsed: list[str] = []
+    for token in normalized.split():
+        if token == "s" and collapsed and len(collapsed[-1]) > 1:
+            collapsed[-1] = f"{collapsed[-1]}s"
+        else:
+            collapsed.append(token)
+    return " ".join(collapsed)
+
+
 def _normalize_text(value: str) -> str:
     normalized = _NON_ALNUM_RE.sub(" ", value.lower())
-    return " ".join(normalized.split())
+    return _collapse_possessives(" ".join(normalized.split()))

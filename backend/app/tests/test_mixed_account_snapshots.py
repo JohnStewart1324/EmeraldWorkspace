@@ -4,6 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.application.csv_import_service import CsvImportService
+from app.domain.accounts.entities import is_investment_account
 from app.infrastructure.database import Base
 from app.infrastructure.repositories import (
     SQLAlchemyAccountRepository,
@@ -52,6 +53,13 @@ def test_latest_snapshot_lists_chase_and_fidelity_accounts() -> None:
         )
         checking_symbols = {holding.security.symbol for holding in checking_holdings}
         assert "CASH" in checking_symbols
+
+
+def test_cash_account_types_are_not_investment_accounts() -> None:
+    assert is_investment_account("brokerage")
+    assert not is_investment_account("checking")
+    assert not is_investment_account("savings")
+    assert not is_investment_account("credit")
 
 
 def _repo(session):

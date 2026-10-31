@@ -1,20 +1,119 @@
-# Infrastructure
+# Midas AWS deploy notes
 
-Local infrastructure is intentionally small:
+## Required deployment workflow
 
-- PostgreSQL runs from `docker-compose.yml`.
-- Alembic owns schema migrations in `backend/alembic`.
-- Secrets live in `.env`, never in source control.
+### Cognito sign-in and registration theme
 
-Start the database:
-
-```powershell
-docker compose up -d postgres
-```
-
-Apply migrations:
+The hosted sign-in, sign-up, confirmation, and recovery screens are separate from
+the Amplify website and do not inherit its CSS. Their classic hosted-UI branding
+is versioned in `infra/cognito/midas-hosted-ui.css`. Deploy it with:
 
 ```powershell
-cd backend
-alembic upgrade head
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy-cognito-theme.ps1
 ```
+
+The script renders a matching crown/wordmark PNG, checks Cognito's asset-size
+limits, backs up the existing branding in a temporary directory, applies the theme
+to the existing Midas app client, and verifies the returned CSS/logo. It does not
+change authentication, the pool pricing tier, or any users. Verify the live login,
+registration, and recovery screens after deploying; CDN propagation may take a
+minute. The classic service permits only its listed customizable CSS selectors.
+
+### Amplify website
+
+After each completed frontend change, run from the project root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy-frontend.ps1
+```
+
+This runs tests and a production build, uploads only the built website to the
+existing Amplify `main` branch, waits for deployment success, and checks the live
+HTML plus JavaScript/CSS against the local build. The app currently uses manual
+deployments, not a Git-connected pipeline. No commit or push is required to publish.
+The script uses the existing AWS login and does not modify infrastructure or the API.
+If sign-in expires, refresh the AWS credentials before retrying. Never report a
+local build as deployed. Backend deployments require checking the SQLite
+persistence warning below before replacing any instance.
+
+Deployed to the Free-tier AWS project in `us-east-2`.
+
+## Durable CSV storage (hosted)
+
+Set these on the API environment so uploads persist in the private bucket instead of the instance disk:
+
+```
+IMPORT_STORAGE_BACKEND=s3
+S3_IMPORT_BUCKET=midas-uploads-midas-589479
+S3_IMPORT_PREFIX=imports
+AWS_REGION=us-east-2
+```
+
+Grant the EB instance role `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:HeadObject` on the `imports/*` and `exports/*` prefixes of that bucket. Parsed portfolio rows still live in the database under each user’s `owner_id`.
+
+### User data exports
+
+The account **Request data export** action calls `POST /api/data-export`. The API
+creates a user-scoped ZIP containing structured portfolio data and available
+original import files, while intentionally excluding encrypted provider access
+tokens. Hosted downloads use a 15-minute S3 presigned URL. Objects are written
+under `exports/` and the bucket lifecycle rule deletes them after one day; the
+short URL lifetime is the access-control boundary and the lifecycle rule is the
+cleanup boundary.
+
+## Live URLs
+
+- Website (Amplify): https://main.d75hb5221n937.amplifyapp.com
+- API (browser-facing HTTPS gateway): https://n365mkczxj.execute-api.us-east-2.amazonaws.com
+- API origin (Elastic Beanstalk, gateway-to-origin HTTP only): http://midas-api.eba-2ixpaqzg.us-east-2.elasticbeanstalk.com
+- Cognito Hosted UI domain: `midas-589479.auth.us-east-2.amazoncognito.com`
+
+Resource IDs are stored in `infra/aws-deploy.env` (gitignored if you add it).
+
+## HTTPS API gateway
+
+The existing API and database are unchanged. The HTTP API Gateway `n365mkczxj`
+(`midas-https`, `us-east-2`) terminates browser HTTPS and forwards to the existing
+Beanstalk origin. Reconcile its configuration with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy-api-gateway.ps1
+```
+
+Public configuration is in `infra/api-gateway-config.json`. Financial API routes
+require Cognito JWT validation at the gateway and remain protected by the backend's
+existing per-user authentication. Only `/health` and CORS preflight are public.
+CORS permits the exact Amplify website origin. The default stage uses 10 requests
+per second with a 20-request burst. Access logs retain request IDs, route templates,
+statuses and latency for seven days, without request bodies or tokens.
+
+This is usage-based infrastructure, approved by the user; it can consume Free-plan
+credits and is not guaranteed to stay free. HTTP API limits include a 30-second
+integration timeout and 10-MB request payloads. Upload smaller groups of statements
+if necessary. There is no application response cache at the gateway.
+
+The current origin's Nginx request limit is smaller than the gateway limit (roughly
+1 MiB including multipart overhead). The website uploads selected files sequentially,
+one file per request, so a group of small statements does not trigger HTTP 413.
+It reports the current file and retains completed uploads if a later request fails.
+An individually oversized file still requires a smaller export or an origin-limit
+change. Do not redeploy the SQLite-backed API merely to change the proxy limit
+without first addressing the data-persistence warning below.
+
+**Remaining transport limitation:** the gateway-to-origin hop is still HTTP, as
+explicitly approved. It is not end-to-end TLS. Add TLS at the origin before a
+broader production launch; do not claim all financial-data transport is encrypted.
+
+## First sign-in
+
+1. Open the website.
+2. Click **Sign in** (Cognito Hosted UI).
+3. Create an account with email + password, confirm the email code, then return to the app.
+
+## Notes
+
+- Launch with AWS could not migrate this repo (FastAPI + Electron is unsupported there).
+- CloudFront create was blocked until the project is verified with AWS Support; Amplify Hosting provides HTTPS instead.
+- API uses SQLite on the EB instance (`/var/app/data`). Redeploys can wipe data — move to RDS when ready.
+- Uploads still use server-local user folders; private S3 wiring is a follow-up.
+- Browser-to-gateway HTTPS is enabled; gateway-to-origin TLS remains outstanding.

@@ -45,9 +45,23 @@ def detect_fidelity_csv_kind(content: str) -> FidelityCsvKind:
 
 
 _DOWNLOAD_DATE_RE = re.compile(
-    r"date downloaded\s+(\d{1,2}/\d{1,2}/\d{2,4})",
+    r"date downloaded\s*:?\s*(\d{1,2}/\d{1,2}/\d{2,4})",
     re.IGNORECASE,
 )
+
+_FILENAME_DATE_RE = re.compile(
+    r"(?<!\d)(?:(20\d{2})[-_]?(\d{2})[-_]?(\d{2})|"
+    r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|"
+    r"dec(?:ember)?)[-_ ](\d{1,2})[-_ ](20\d{2}))(?!\d)",
+    re.IGNORECASE,
+)
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "september": 9, "oct": 10, "october": 10,
+    "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
 
 
 def extract_download_date(content: str) -> datetime | None:
@@ -58,6 +72,20 @@ def extract_download_date(content: str) -> datetime | None:
     if parsed is None:
         return None
     return datetime.combine(parsed, datetime.min.time(), tzinfo=UTC)
+
+
+def extract_fidelity_filename_date(file_name: str) -> datetime | None:
+    """Use a dated Fidelity export filename when its footer is unavailable."""
+    match = _FILENAME_DATE_RE.search(file_name)
+    if not match:
+        return None
+    if match.group(1):
+        year, month, day = (int(match.group(index)) for index in (1, 2, 3))
+    else:
+        month = _MONTHS[match.group(4).lower()]
+        day = int(match.group(5))
+        year = int(match.group(6))
+    return datetime(year, month, day, tzinfo=UTC)
 
 
 def parse_fidelity_csv(content: str, as_of: datetime | None = None) -> ParsedFidelityCsv:

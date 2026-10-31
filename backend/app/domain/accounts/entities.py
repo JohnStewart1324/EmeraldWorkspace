@@ -2,9 +2,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+CASH_ACCOUNT_TYPES = frozenset({"checking", "savings", "credit", "credit_card", "money_market"})
+
 
 def is_investment_account(account_type: str) -> bool:
-    return account_type != "checking"
+    return account_type.lower() not in CASH_ACCOUNT_TYPES
 
 
 @dataclass(frozen=True)

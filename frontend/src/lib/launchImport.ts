@@ -1,8 +1,9 @@
 import { fetchCsvDirectory, getErrorMessage, importCsvDirectory } from "./api";
 import type { CsvImportSummary } from "../types/import";
+import { supportsFolderImports } from "./workspaceMode";
 
 export type LaunchImportResult =
-  | { status: "skipped"; reason: "no_directory" | "no_files" }
+  | { status: "skipped"; reason: "no_directory" | "no_files" | "hosted" }
   | { status: "imported"; summary: CsvImportSummary }
   | { status: "failed"; message: string };
 
@@ -14,7 +15,8 @@ export type ImportFeedback = {
 function isNoFilesImportError(message: string) {
   return (
     message.includes("No CSV files found") ||
-    message.includes("No CSV or PDF files found")
+    message.includes("No CSV or PDF files found") ||
+    message.includes("No CSV, PDF, OFX, or QFX files found")
   );
 }
 
@@ -39,20 +41,14 @@ export async function resolveImportFeedback(
     return { error: importResult.message, notice: null };
   }
 
-  if (importResult.reason === "no_directory") {
-    return {
-      error: "No watch folder configured. Open Import to choose a folder first.",
-      notice: null
-    };
-  }
-
   return {
-    error: "No CSV or PDF files were found in your watch folder.",
+    error: null,
     notice: null
   };
 }
 
 export async function runLaunchCsvImport(): Promise<LaunchImportResult> {
+  if (!supportsFolderImports()) return { status: "skipped", reason: "hosted" };
   try {
     const settings = await fetchCsvDirectory();
     if (!settings.directory_path?.trim()) {
@@ -60,6 +56,9 @@ export async function runLaunchCsvImport(): Promise<LaunchImportResult> {
     }
 
     const summary = await importCsvDirectory();
+    if (summary.files_processed === 0) {
+      return { status: "skipped", reason: "no_files" };
+    }
     return { status: "imported", summary };
   } catch (error) {
     const message = getErrorMessage(error);

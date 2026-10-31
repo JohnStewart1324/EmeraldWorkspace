@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 from pathlib import Path
 
 from app.application.csv_directory_loader import load_csv_files_from_directory
@@ -18,4 +19,4 @@ Z9999999,INDIVIDUAL,VTI,Vanguard Total Stock Market ETF,10,$250.00,+$1.00,$2500.
         "2026-01-01-positions.csv",
         "2026-02-01-positions.csv",
     ]
-    assert payloads[0].as_of < payloads[1].as_of
+    assert payloads[0].sort_at < payloads[1].sort_at

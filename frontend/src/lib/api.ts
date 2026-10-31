@@ -1,12 +1,34 @@
 import axios from "axios";
-import type { LinkTokenResponse, PortfolioDashboard, SyncSummary, Transaction, CheckingStatement, Account } from "../types/portfolio";
+import type { LinkTokenResponse, PortfolioDashboard, SyncSummary, Transaction, CheckingStatement, Account, PortfolioAIAnalysis } from "../types/portfolio";
 import type { ActivityMonthOption } from "../lib/activityPeriods";
-import type { CsvDirectorySettings, CsvImportSummary, ImportDataClearSummary } from "../types/import";
+import type {
+  CsvDirectorySettings,
+  CsvImportSummary,
+  ImportDataClearSummary,
+  ImportInbox
+} from "../types/import";
 import type { MarketRange, SecurityMarketData } from "../types/market";
+import { supportsFolderImports, validateApiTransport } from "./workspaceMode";
+import { uploadStatementsSequentially, type UploadProgress } from "./sequentialUploads";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000",
   timeout: 15000
+});
+
+let identityTokenProvider: (() => Promise<string | null>) | null = null;
+
+// The website's authentication provider supplies refreshed ID tokens here.
+// Never send a caller-selected user ID to determine record ownership.
+export function setIdentityTokenProvider(provider: (() => Promise<string | null>) | null) {
+  identityTokenProvider = provider;
+}
+
+api.interceptors.request.use(async (config) => {
+  if (typeof window !== "undefined") validateApiTransport(config.baseURL ?? "", window.location.protocol);
+  const token = await identityTokenProvider?.();
+  if (token) config.headers.set("Authorization", `Bearer ${token}`);
+  return config;
 });
 
 export async function fetchDashboardBatch() {
@@ -40,6 +62,36 @@ export async function fetchDashboard(accountId?: string | null) {
   return response.data;
 }
 
+export async function analyzePortfolio(accountId?: string | null) {
+  const response = await api.post<PortfolioAIAnalysis>("/api/portfolio/analysis", {
+    account_id: accountId ?? null
+  }, { timeout: 60000 });
+  return response.data;
+}
+
+export type PortfolioAIChatResponse = {
+  reply: string;
+  visuals: Array<{
+    kind: "summary" | "metric" | "bar" | "warning" | "tip";
+    title: string;
+    body: string;
+    value: string | null;
+    percent: number | null;
+    items: Array<{ label: string; value: string; percent: number | null }>;
+  }>;
+  disclaimer: string;
+  free_chat_prompts_used: number;
+  free_chat_prompts_remaining: number;
+};
+
+export async function chatWithEmeraldAI(accountId: string | null, message: string) {
+  const response = await api.post<PortfolioAIChatResponse>("/api/portfolio/chat", {
+    account_id: accountId,
+    message
+  }, { timeout: 60000 });
+  return response.data;
+}
+
 export type TransactionFilters = {
   startDate?: string;
   endDate?: string;
@@ -56,6 +108,20 @@ export async function fetchTransactions(accountId?: string | null, filters: Tran
   const response = await api.get<Transaction[]>("/api/portfolio/transactions", {
     params: Object.keys(params).length ? params : undefined
   });
+  return response.data;
+}
+
+export type TransactionCategoryUpdate = {
+  merchant: string;
+  category: string;
+  updated_transactions: number;
+};
+
+export async function updateTransactionCategory(transactionId: string, category: string) {
+  const response = await api.post<TransactionCategoryUpdate>(
+    `/api/portfolio/transactions/${transactionId}/category`,
+    { category }
+  );
   return response.data;
 }
 
@@ -91,21 +157,44 @@ export async function syncFidelity() {
   return response.data;
 }
 
-export async function importCsvFiles(files: File[]) {
-  const formData = new FormData();
-  for (const file of files) {
+export async function importCsvFiles(files: File[], onProgress?: (progress: UploadProgress) => void) {
+  return uploadStatementsSequentially(files, async (file) => {
+    const formData = new FormData();
     formData.append("files", file);
-  }
-  const response = await api.post<CsvImportSummary>("/api/import/csv", formData, {
-    headers: { "Content-Type": "multipart/form-data" },
-    timeout: 60000
-  });
-  return response.data;
+    const response = await api.post<CsvImportSummary>("/api/import/csv", formData, {
+      // Let the browser/Axios supply the multipart boundary for this file.
+      timeout: 60000
+    });
+    return response.data;
+  }, onProgress);
 }
 
 export async function fetchCsvDirectory() {
   const response = await api.get<CsvDirectorySettings>("/api/import/directory");
   return response.data;
+}
+
+export async function fetchImportInbox() {
+  const response = await api.get<ImportInbox>("/api/import/inbox");
+  return response.data;
+}
+
+export async function retryFailedImport(fileId: string) {
+  const response = await api.post<CsvImportSummary>(
+    `/api/import/inbox/${encodeURIComponent(fileId)}/retry`, null, { timeout: 120000 }
+  );
+  return response.data;
+}
+
+export async function reprocessImport(fileId: string) {
+  const response = await api.post<CsvImportSummary>(
+    `/api/import/inbox/${encodeURIComponent(fileId)}/reprocess`, null, { timeout: 120000 }
+  );
+  return response.data;
+}
+
+export async function removeImportLibraryItem(fileId: string) {
+  await api.delete(`/api/import/inbox/${encodeURIComponent(fileId)}`);
 }
 
 export async function saveCsvDirectory(directoryPath: string) {
@@ -129,6 +218,16 @@ export async function clearImportedData() {
   return response.data;
 }
 
+export async function requestDataExport() {
+  const response = await api.post<{
+    download_url: string;
+    expires_at: string;
+    expires_in_seconds: number;
+    source_files_included: number;
+  }>("/api/data-export", null, { timeout: 120000 });
+  return response.data;
+}
+
 export async function fetchSecurityMarketData(symbol: string, range: MarketRange = "6mo") {
   const response = await api.get<SecurityMarketData>(`/api/market/securities/${encodeURIComponent(symbol)}`, {
     params: { range },
@@ -137,14 +236,36 @@ export async function fetchSecurityMarketData(symbol: string, range: MarketRange
   return response.data;
 }
 
+export async function sendPortfolioReportEmail(payload: {
+  subject: string;
+  htmlBody: string;
+  textBody: string;
+}) {
+  const response = await api.post<{ delivered_to: string; message_id: string }>(
+    "/api/portfolio/report/email",
+    {
+      subject: payload.subject,
+      html_body: payload.htmlBody,
+      text_body: payload.textBody
+    },
+    { timeout: 60000 }
+  );
+  return response.data;
+}
+
 export function getErrorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
+    if (error.response?.status === 413) {
+      return "This file exceeds the server’s upload-size limit. Try a smaller export or a shorter statement period. Earlier completed uploads have been kept.";
+    }
     const detail = error.response?.data?.detail;
     if (typeof detail === "string") return detail;
-    if (error.code === "ECONNABORTED") return "The backend request timed out.";
-    if (!error.response) return "The backend is not reachable.";
+    if (error.code === "ECONNABORTED") return "Loading your data took too long. Please retry.";
+    if (!error.response) return "We couldn’t connect to the portfolio service. Please check your connection and retry. Your uploaded data has not been cleared.";
     if (error.response.status >= 500) {
-      return "The backend returned an error. Restart it with uvicorn app.main:app --reload from the backend folder.";
+      return supportsFolderImports()
+        ? "The local portfolio service returned an error. Check the backend and retry."
+        : "The portfolio service is temporarily unavailable. Please retry shortly. Your uploaded data has not been cleared.";
     }
     return `Request failed with status ${error.response.status}`;
   }

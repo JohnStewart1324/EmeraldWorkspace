@@ -1,11 +1,17 @@
-from pathlib import Path
 from decimal import Decimal
+from pathlib import Path
 
 from app.application.fidelity_csv import (
     FidelityCsvKind,
     detect_fidelity_csv_kind,
+    extract_fidelity_filename_date,
     parse_fidelity_positions_csv,
 )
+
+
+def test_extract_fidelity_filename_date() -> None:
+    assert extract_fidelity_filename_date("Portfolio_Positions_Oct-22-2026.csv").date().isoformat() == "2026-10-22"
+    assert extract_fidelity_filename_date("fidelity_positions_20261018.csv").date().isoformat() == "2026-10-18"
 
 EXAMPLE_POSITIONS = Path(__file__).resolve().parents[1] / "fixtures" / "fidelity_positions_example.csv"
 

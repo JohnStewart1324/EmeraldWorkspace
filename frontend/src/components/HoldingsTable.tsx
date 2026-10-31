@@ -1,5 +1,5 @@
 import type { Holding } from "../types/portfolio";
-import { formatMoney, formatPercent, formatQuantity } from "../lib/format";
+import { formatMoney, formatPercent, formatQuantity, signedToneClass } from "../lib/format";
 
 type HoldingsTableProps = {
   holdings: Holding[];
@@ -12,7 +12,7 @@ function isClickableHolding(holding: Holding) {
 }
 
 function gainTone(amount: number) {
-  return amount >= 0 ? "tabular-nums font-semibold text-primary-700" : "tabular-nums font-semibold text-red-700";
+  return `tabular-nums font-semibold ${signedToneClass(amount)}`;
 }
 
 export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps) {
@@ -21,14 +21,14 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
       <div className="flex items-center justify-between border-b border-ink-200 px-5 py-4">
         <div>
           <h2 className="text-base font-semibold text-ink-900">Holdings</h2>
-          <p className="text-sm text-ink-500">
+          <p className="text-sm text-ink-800">
             Positions across linked brokerage accounts. Click a symbol for market data.
           </p>
         </div>
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full table-fixed text-left text-sm">
-          <thead className="bg-ink-50 text-xs uppercase tracking-wide text-ink-500">
+          <thead className="bg-ink-50 text-xs uppercase tracking-wide text-ink-800">
             <tr>
               <th className="w-40 px-5 py-3 font-semibold">Symbol</th>
               <th className="w-56 px-5 py-3 font-semibold">Name</th>
@@ -60,23 +60,23 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                           onSelectHolding?.(holding);
                         }}
                       >
-                        <div className="font-semibold text-primary-800 hover:underline">{holding.symbol}</div>
+                        <div className="font-semibold text-ink-900 hover:text-primary-400 hover:underline">{holding.symbol}</div>
                       </button>
                     ) : (
                       <div className="font-semibold text-ink-900">{holding.symbol}</div>
                     )}
-                    <div className="text-xs text-ink-500">{holding.account_name}</div>
+                    <div className="text-xs text-ink-800">{holding.account_name}</div>
                   </td>
                   <td className="px-5 py-4">
-                    <div className="truncate text-ink-700">{holding.security_name}</div>
-                    <div className="text-xs capitalize text-ink-500">
+                    <div className="truncate text-ink-900">{holding.security_name}</div>
+                    <div className="text-xs capitalize text-ink-800">
                       {holding.security_type.replace("_", " ")}
                     </div>
                   </td>
-                  <td className="px-5 py-4 text-right tabular-nums text-ink-700">
+                  <td className="px-5 py-4 text-right tabular-nums text-ink-900">
                     {formatQuantity(holding.quantity)}
                   </td>
-                  <td className="px-5 py-4 text-right tabular-nums text-ink-700">
+                  <td className="px-5 py-4 text-right tabular-nums text-ink-900">
                     {formatMoney(holding.price)}
                   </td>
                   <td className="px-5 py-4 text-right tabular-nums font-semibold text-ink-900">
@@ -86,7 +86,7 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                     <div className={gainTone(holding.daily_gain_loss.amount)}>
                       {formatMoney(holding.daily_gain_loss)}
                     </div>
-                    <div className="text-xs tabular-nums text-ink-500">
+                    <div className={`text-xs tabular-nums ${signedToneClass(holding.daily_gain_loss_percent)}`}>
                       {formatPercent(holding.daily_gain_loss_percent)}
                     </div>
                   </td>
@@ -94,7 +94,7 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                     <div className={gainTone(holding.unrealized_gain_loss.amount)}>
                       {formatMoney(holding.unrealized_gain_loss)}
                     </div>
-                    <div className="text-xs tabular-nums text-ink-500">
+                    <div className={`text-xs tabular-nums ${signedToneClass(holding.unrealized_gain_loss_percent)}`}>
                       {formatPercent(holding.unrealized_gain_loss_percent)}
                     </div>
                   </td>

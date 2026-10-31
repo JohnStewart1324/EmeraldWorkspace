@@ -1,32 +1,36 @@
-# Architecture
+# Midas architecture
 
-The project follows Clean Architecture with Domain Driven Design boundaries.
+Midas uses a **layered + Domain-Driven Design** layout.
 
-## Backend Layers
+## Layers
 
-- `domain`: pure business concepts such as accounts, securities, holdings, transactions, money, and portfolio calculations.
-- `application`: use cases that orchestrate domain behavior through ports.
-- `infrastructure`: database models, repository implementations, market data providers, and Fidelity Access provider adapters.
-- `interfaces`: FastAPI routes and transport schemas.
+| Layer | Path | Responsibility |
+| --- | --- | --- |
+| Domain | `backend/app/domain/` | Entities, value objects, repository *ports* (protocols). No FastAPI/SQLAlchemy. |
+| Application | `backend/app/application/` | Use cases / application services. Orchestrates domain + ports. |
+| Infrastructure | `backend/app/infrastructure/` | Adapters: SQLAlchemy, S3/local object storage, Plaid, Yahoo. |
+| Interfaces | `backend/app/interfaces/` | HTTP API (FastAPI routes, schemas), delivery adapters. |
+| Core | `backend/app/core/` | Cross-cutting config, auth, secrets. |
 
-Domain code must not import FastAPI, SQLAlchemy, HTTP clients, or vendor SDKs.
+Dependency rule: **outer layers depend inward**. Domain never imports infrastructure or FastAPI.
 
-## Aggregates
+## Bounded contexts (domain)
 
-- `BrokerageAccount`: an account authorized through Fidelity Access.
-- `Security`: a tradable instrument such as a stock, ETF, mutual fund, or money market fund.
-- `Holding`: a point-in-time owned position.
-- `InvestmentTransaction`: a normalized brokerage transaction.
-- `PortfolioSnapshot`: a calculated view of account value, allocation, and performance metrics.
+- **Accounts** — brokerage/checking accounts
+- **Portfolio** — holdings, transactions, snapshots, allocation
+- **Imports** — durable source files (`ImportSource`) and import lifecycle status
 
-## Fidelity Access Boundary
+## How CSV data persists per account
 
-Fidelity Access is represented as an application port. The initial infrastructure adapter is named for Plaid because Plaid can broker Fidelity Access for investment holdings and transactions. The domain does not know that Plaid exists.
+1. **Parsed portfolio data** (accounts, holdings, transactions, statements) lives in the relational database, scoped by `owner_id`. Signing in again loads this data — no re-upload required.
+2. **Original source files** (CSV/PDF/OFX/QFX) are stored in **object storage**:
+   - Local/desktop: `MIDAS_DATA_DIR/object_store/<owner-hash>/…`
+   - Hosted website: private S3 bucket (`IMPORT_STORAGE_BACKEND=s3`, `S3_IMPORT_BUCKET=…`)
+3. Import metadata (hash, status, counts) is recorded in `import_files` with a `storage_key` so retries reuse the saved bytes.
 
-## Data Flow
+Content is keyed by SHA-256 hash so identical uploads are treated as duplicates instead of re-importing.
 
-1. Frontend asks the backend for a link token.
-2. User authorizes Fidelity through the provider's secure flow.
-3. Backend exchanges the provider token and stores encrypted integration metadata.
-4. Backend syncs raw provider data into normalized domain tables.
-5. Portfolio queries read from local normalized state.
+## Website vs desktop
+
+- Website: Cognito sign-in, upload-first import UI, no folder watcher.
+- Desktop (`AUTH_MODE=local`): optional folder watch still available; files also land in the account library via the same import use case.

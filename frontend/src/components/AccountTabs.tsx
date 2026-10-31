@@ -4,26 +4,20 @@ import { formatAccountLabel, investmentAccounts, sortAccounts } from "../lib/acc
 type AccountTabsProps = {
   accounts: Account[];
   selectedAccountId: string | null;
+  overviewSelected?: boolean;
   onChange: (accountId: string | null) => void;
 };
 
-export function AccountTabs({ accounts, selectedAccountId, onChange }: AccountTabsProps) {
+export function AccountTabs({ accounts, selectedAccountId, overviewSelected = false, onChange }: AccountTabsProps) {
   const investments = investmentAccounts(accounts);
-  if (accounts.length <= 1 && investments.length <= 1) {
-    return null;
-  }
-
   const sortedAccounts = sortAccounts(accounts);
   const showAllInvestments = investments.length > 1;
 
   return (
-    <nav
-      className="mb-5 flex flex-wrap gap-2 border-b border-ink-200 pb-4"
-      aria-label="Accounts"
-    >
+    <nav className="account-tabs-sidebar" aria-label="Accounts">
       {showAllInvestments ? (
         <AccountTab
-          active={selectedAccountId === null}
+          active={selectedAccountId === null && !overviewSelected}
           label="All Investments"
           onClick={() => onChange(null)}
         />
@@ -49,8 +43,8 @@ type AccountTabProps = {
 function AccountTab({ active, label, onClick }: AccountTabProps) {
   return (
     <button
-      className={`h-10 px-4 text-sm font-semibold transition ${
-        active ? "ui-active" : "border border-ink-200 bg-panel text-ink-600 hover:border-primary-400 hover:bg-primary-50 hover:text-primary-500"
+      className={`account-tab h-10 px-4 text-left text-sm font-semibold transition ${
+        active ? "ui-active" : "border border-ink-200 bg-panel text-ink-900 hover:border-primary-400 hover:bg-primary-50 hover:text-primary-500"
       }`}
       
       onClick={onClick}

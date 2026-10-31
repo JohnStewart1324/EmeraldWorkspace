@@ -1,0 +1,476 @@
+----------------------------------------
+/var/log/web.stdout.log
+----------------------------------------
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:    from app.application.csv_import_service import CsvBatchImportSummary, CsvImportService
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:  File "/var/app/current/app/application/csv_import_service.py", line 7, in <module>
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:    from app.infrastructure.repositories import SQLAlchemyCsvImportRepository
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:  File "/var/app/current/app/infrastructure/repositories.py", line 27, in <module>
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:    from app.infrastructure.models import (
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:  File "/var/app/current/app/infrastructure/models.py", line 20, in <module>
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:    from app.infrastructure.database import Base
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:  File "/var/app/current/app/infrastructure/database.py", line 16, in <module>
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:    DATABASE_URL = settings.resolved_database_url
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:  File "/var/app/current/app/core/config.py", line 73, in resolved_database_url
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:    host = values["host"]
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]:           ~~~~~~^^^^^^^^
+Oct 22 02:56:57 ip-172-31-17-64 web[175324]: KeyError: 'host'
+Oct 22 02:59:43 ip-172-31-17-64 web[175905]: INFO:     Started server process [175905]
+Oct 22 02:59:43 ip-172-31-17-64 web[175905]: INFO:     Waiting for application startup.
+Oct 22 02:59:43 ip-172-31-17-64 web[175905]: INFO:     Application startup complete.
+Oct 22 02:59:43 ip-172-31-17-64 web[175905]: INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+Oct 22 03:00:19 ip-172-31-17-64 web[175905]: INFO:     3.145.220.23:0 - "GET /health HTTP/1.1" 200 OK
+Oct 22 03:00:44 ip-172-31-17-64 web[175905]: INFO:     160.72.2.225:0 - "GET /health HTTP/1.1" 200 OK
+Oct 22 03:00:44 ip-172-31-17-64 web[175905]: INFO:     160.72.2.225:0 - "GET /ready HTTP/1.1" 200 OK
+Oct 22 03:04:14 ip-172-31-17-64 web[175905]: INFO:     Shutting down
+Oct 22 03:04:15 ip-172-31-17-64 web[175905]: INFO:     Waiting for application shutdown.
+Oct 22 03:04:15 ip-172-31-17-64 web[175905]: INFO:     Application shutdown complete.
+Oct 22 03:04:15 ip-172-31-17-64 web[175905]: INFO:     Finished server process [175905]
+Oct 22 03:04:17 ip-172-31-17-64 web[176647]: INFO:     Started server process [176647]
+Oct 22 03:04:17 ip-172-31-17-64 web[176647]: INFO:     Waiting for application startup.
+Oct 22 03:04:17 ip-172-31-17-64 web[176647]: INFO:     Application startup complete.
+Oct 22 03:04:17 ip-172-31-17-64 web[176647]: INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+Oct 22 03:04:47 ip-172-31-17-64 web[176647]: INFO:     3.145.220.59:0 - "GET /health HTTP/1.1" 200 OK
+Oct 22 03:05:41 ip-172-31-17-64 web[176647]: INFO:     142.111.38.121:0 - "GET /.env HTTP/1.1" 404 Not Found
+Oct 22 03:05:41 ip-172-31-17-64 web[176647]: INFO:     142.111.38.121:0 - "POST / HTTP/1.1" 404 Not Found
+Oct 22 03:05:43 ip-172-31-17-64 web[176647]: INFO:     185.73.23.168:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:15:33 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:16:59 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:17:57 ip-172-31-17-64 web[176647]: INFO:     185.73.23.168:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:19:12 ip-172-31-17-64 web[176647]: INFO:     185.73.23.168:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:21:35 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:21:37 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /manage/account/login HTTP/1.1" 404 Not Found
+Oct 22 03:21:38 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /admin/index.html HTTP/1.1" 404 Not Found
+Oct 22 03:21:39 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /index.html HTTP/1.1" 404 Not Found
+Oct 22 03:21:40 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /%2BCSCOE%2B/logon.html HTTP/1.1" 404 Not Found
+Oct 22 03:21:42 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /cgi-bin/login.cgi HTTP/1.1" 404 Not Found
+Oct 22 03:21:43 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /login.htm HTTP/1.1" 404 Not Found
+Oct 22 03:21:46 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /login.html HTTP/1.1" 404 Not Found
+Oct 22 03:21:46 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /login.jsp HTTP/1.1" 404 Not Found
+Oct 22 03:21:47 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /login HTTP/1.1" 404 Not Found
+Oct 22 03:21:50 ip-172-31-17-64 web[176647]: INFO:     216.180.246.76:0 - "GET /doc/index.html HTTP/1.1" 404 Not Found
+Oct 22 03:26:39 ip-172-31-17-64 web[176647]: INFO:     3.145.221.177:0 - "OPTIONS /api/portfolio/dashboard/batch HTTP/1.1" 200 OK
+Oct 22 03:26:39 ip-172-31-17-64 web[176647]: INFO:     3.145.223.100:0 - "GET /api/portfolio/dashboard/batch HTTP/1.1" 200 OK
+Oct 22 03:26:39 ip-172-31-17-64 web[176647]: INFO:     3.145.223.34:0 - "OPTIONS /api/portfolio/transactions?limit=10000 HTTP/1.1" 200 OK
+Oct 22 03:26:39 ip-172-31-17-64 web[176647]: INFO:     3.21.87.17:0 - "GET /api/portfolio/transactions?limit=10000 HTTP/1.1" 200 OK
+Oct 22 03:26:39 ip-172-31-17-64 web[176647]: INFO:     3.145.223.69:0 - "GET /api/portfolio/transactions?limit=10000 HTTP/1.1" 200 OK
+Oct 22 03:26:52 ip-172-31-17-64 web[176647]: INFO:     3.145.220.230:0 - "OPTIONS /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:26:52 ip-172-31-17-64 web[176647]: INFO:     3.21.87.17:0 - "GET /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:26:54 ip-172-31-17-64 web[176647]: INFO:     3.145.223.69:0 - "GET /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:26:56 ip-172-31-17-64 web[176647]: INFO:     3.145.31.41:0 - "GET /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:26:58 ip-172-31-17-64 web[176647]: INFO:     3.21.86.173:0 - "GET /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:27:00 ip-172-31-17-64 web[176647]: INFO:     3.145.220.140:0 - "GET /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:27:02 ip-172-31-17-64 web[176647]: INFO:     3.145.220.97:0 - "GET /api/import/inbox HTTP/1.1" 200 OK
+Oct 22 03:27:33 ip-172-31-17-64 web[176647]: INFO:     185.73.23.168:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 03:36:34 ip-172-31-17-64 web[176647]: INFO:     Shutting down
+Oct 22 03:36:35 ip-172-31-17-64 web[176647]: INFO:     Waiting for application shutdown.
+Oct 22 03:36:35 ip-172-31-17-64 web[176647]: INFO:     Application shutdown complete.
+Oct 22 03:36:35 ip-172-31-17-64 web[176647]: INFO:     Finished server process [176647]
+Oct 22 03:36:37 ip-172-31-17-64 web[178346]: INFO:     Started server process [178346]
+Oct 22 03:36:37 ip-172-31-17-64 web[178346]: INFO:     Waiting for application startup.
+Oct 22 03:36:38 ip-172-31-17-64 web[178346]: INFO:     Application startup complete.
+Oct 22 03:36:38 ip-172-31-17-64 web[178346]: INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+Oct 22 03:39:20 ip-172-31-17-64 web[178346]: INFO:     Shutting down
+Oct 22 03:39:20 ip-172-31-17-64 web[178346]: INFO:     Waiting for application shutdown.
+Oct 22 03:39:20 ip-172-31-17-64 web[178346]: INFO:     Application shutdown complete.
+Oct 22 03:39:20 ip-172-31-17-64 web[178346]: INFO:     Finished server process [178346]
+Oct 22 03:39:22 ip-172-31-17-64 web[179178]: INFO:     Started server process [179178]
+Oct 22 03:39:22 ip-172-31-17-64 web[179178]: INFO:     Waiting for application startup.
+Oct 22 03:39:23 ip-172-31-17-64 web[179178]: INFO:     Application startup complete.
+Oct 22 03:39:23 ip-172-31-17-64 web[179178]: INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+Oct 22 03:43:56 ip-172-31-17-64 web[179178]: INFO:     3.145.221.183:0 - "GET /health HTTP/1.1" 200 OK
+Oct 22 03:43:56 ip-172-31-17-64 web[179178]: INFO:     160.72.2.225:0 - "GET /ready HTTP/1.1" 200 OK
+Oct 22 03:53:08 ip-172-31-17-64 web[179178]: INFO:     Shutting down
+Oct 22 03:53:09 ip-172-31-17-64 web[179178]: INFO:     Waiting for application shutdown.
+Oct 22 03:53:09 ip-172-31-17-64 web[179178]: INFO:     Application shutdown complete.
+Oct 22 03:53:09 ip-172-31-17-64 web[179178]: INFO:     Finished server process [179178]
+Oct 22 03:53:12 ip-172-31-17-64 web[181318]: INFO:     Started server process [181318]
+Oct 22 03:53:12 ip-172-31-17-64 web[181318]: INFO:     Waiting for application startup.
+Oct 22 03:53:12 ip-172-31-17-64 web[181318]: INFO:     Application startup complete.
+Oct 22 03:53:12 ip-172-31-17-64 web[181318]: INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+Oct 22 03:53:54 ip-172-31-17-64 web[181318]: INFO:     3.21.87.225:0 - "GET /health HTTP/1.1" 200 OK
+Oct 22 03:53:54 ip-172-31-17-64 web[181318]: INFO:     160.72.2.225:0 - "GET /ready HTTP/1.1" 200 OK
+Oct 22 04:00:59 ip-172-31-17-64 web[181318]: INFO:     185.73.23.168:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 04:05:21 ip-172-31-17-64 web[181318]: INFO:     71.6.154.144:0 - "GET / HTTP/1.1" 404 Not Found
+Oct 22 04:06:55 ip-172-31-17-64 web[181318]: INFO:     Shutting down
+Oct 22 04:06:55 ip-172-31-17-64 web[181318]: INFO:     Waiting for application shutdown.
+Oct 22 04:06:55 ip-172-31-17-64 web[181318]: INFO:     Application shutdown complete.
+Oct 22 04:06:55 ip-172-31-17-64 web[181318]: INFO:     Finished server process [181318]
+Oct 22 04:06:58 ip-172-31-17-64 web[182362]: INFO:     Started server process [182362]
+Oct 22 04:06:58 ip-172-31-17-64 web[182362]: INFO:     Waiting for application startup.
+Oct 22 04:06:59 ip-172-31-17-64 web[182362]: INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+Oct 22 04:06:59 ip-172-31-17-64 web[182362]: INFO  [alembic.runtime.migration] Will assume transactional DDL.
+Oct 22 04:06:59 ip-172-31-17-64 web[182362]: INFO  [alembic.runtime.migration] Running stamp_revision  -> 20261019_0008
+
+
+----------------------------------------
+/var/log/eb-engine.log
+----------------------------------------
+2026/10/22 04:06:55.019090 [INFO] Executing instruction: stop X-Ray
+2026/10/22 04:06:55.019093 [INFO] stop X-Ray ...
+2026/10/22 04:06:55.019101 [INFO] Running command: systemctl show -p PartOf xray.service
+2026/10/22 04:06:55.032456 [WARN] stopProcess Warning: process xray is not registered 
+2026/10/22 04:06:55.032487 [INFO] Running command: systemctl stop xray.service
+2026/10/22 04:06:55.048519 [INFO] Executing instruction: stop proxy
+2026/10/22 04:06:55.048550 [INFO] Running command: systemctl show -p PartOf httpd.service
+2026/10/22 04:06:55.062285 [WARN] deregisterProcess Warning: process httpd is not registered, skipping...
+
+2026/10/22 04:06:55.062323 [INFO] Running command: systemctl show -p PartOf nginx.service
+2026/10/22 04:06:55.075262 [INFO] Running command: systemctl is-active nginx.service
+2026/10/22 04:06:55.082949 [INFO] Running command: systemctl show -p PartOf nginx.service
+2026/10/22 04:06:55.093459 [INFO] Running command: systemctl stop nginx.service
+2026/10/22 04:06:55.329527 [INFO] Running command: systemctl disable nginx.service
+2026/10/22 04:06:55.562058 [INFO] Running command: systemctl daemon-reload
+2026/10/22 04:06:55.789844 [INFO] Running command: systemctl reset-failed
+2026/10/22 04:06:55.799292 [INFO] Executing instruction: FlipApplication
+2026/10/22 04:06:55.799316 [INFO] Fetching environment variables...
+2026/10/22 04:06:55.799524 [INFO] Purge old process...
+2026/10/22 04:06:55.799544 [INFO] Running command: systemctl stop eb-app.target
+2026/10/22 04:06:55.808807 [INFO] Running command: systemctl show -p ConsistsOf eb-app.target | cut -d= -f2
+2026/10/22 04:06:55.819980 [INFO] web.service
+
+2026/10/22 04:06:55.820001 [INFO] deregistering process: web
+2026/10/22 04:06:55.820011 [INFO] Running command: systemctl show -p PartOf web.service
+2026/10/22 04:06:55.830188 [INFO] Running command: systemctl is-active web.service
+2026/10/22 04:06:55.839013 [INFO] Running command: systemctl disable web.service
+2026/10/22 04:06:56.094183 [INFO] Removed "/etc/systemd/system/multi-user.target.wants/web.service".
+
+2026/10/22 04:06:56.094259 [INFO] Running command: systemctl daemon-reload
+2026/10/22 04:06:56.449553 [INFO] Running command: systemctl reset-failed
+2026/10/22 04:06:56.458303 [INFO] Running command: systemctl is-active web.service
+2026/10/22 04:06:56.466226 [INFO] Process web has been fully terminated
+2026/10/22 04:06:56.466250 [INFO] All processes have been fully terminated
+2026/10/22 04:06:56.466254 [INFO] Removing /var/app/current/ if it exists
+2026/10/22 04:06:56.489213 [INFO] Renaming /var/app/staging/ to /var/app/current/
+2026/10/22 04:06:56.489267 [INFO] Register application processes...
+2026/10/22 04:06:56.489271 [INFO] Registering the proc: web
+
+2026/10/22 04:06:56.489280 [INFO] Running command: systemctl show -p PartOf web.service
+2026/10/22 04:06:56.503871 [INFO] Running command: systemctl daemon-reload
+2026/10/22 04:06:56.746661 [INFO] Running command: systemctl reset-failed
+2026/10/22 04:06:56.755767 [INFO] Running command: systemctl is-enabled eb-app.target
+2026/10/22 04:06:56.764123 [INFO] Running command: systemctl enable eb-app.target
+2026/10/22 04:06:57.007975 [INFO] Running command: systemctl start eb-app.target
+2026/10/22 04:06:57.018244 [INFO] Running command: systemctl enable web.service
+2026/10/22 04:06:57.255741 [INFO] Created symlink /etc/systemd/system/multi-user.target.wants/web.service â†’ /etc/systemd/system/web.service.
+
+2026/10/22 04:06:57.255772 [INFO] Running command: systemctl show -p PartOf web.service
+2026/10/22 04:06:57.267862 [INFO] Running command: systemctl is-active web.service
+2026/10/22 04:06:57.275485 [INFO] Running command: systemctl start web.service
+2026/10/22 04:06:59.327380 [INFO] Executing instruction: start X-Ray
+2026/10/22 04:06:59.327388 [INFO] X-Ray is not enabled.
+2026/10/22 04:06:59.327393 [INFO] Executing instruction: start proxy with new configuration
+2026/10/22 04:06:59.327429 [INFO] Running command: /usr/sbin/nginx -t -c /var/proxy/staging/nginx/nginx.conf
+2026/10/22 04:06:59.351123 [INFO] nginx: [warn] could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+nginx: the configuration file /var/proxy/staging/nginx/nginx.conf syntax is ok
+nginx: configuration file /var/proxy/staging/nginx/nginx.conf test is successful
+
+2026/10/22 04:06:59.351413 [INFO] Running command: cp -rp /var/proxy/staging/nginx/* /etc/nginx
+2026/10/22 04:06:59.357513 [INFO] Running command: systemctl show -p PartOf nginx.service
+2026/10/22 04:06:59.374990 [INFO] Running command: systemctl daemon-reload
+2026/10/22 04:06:59.621856 [INFO] Running command: systemctl reset-failed
+2026/10/22 04:06:59.629986 [INFO] Running command: systemctl show -p PartOf nginx.service
+2026/10/22 04:06:59.644389 [INFO] Running command: systemctl is-active nginx.service
+2026/10/22 04:06:59.653352 [INFO] Running command: systemctl start nginx.service
+2026/10/22 04:06:59.774083 [INFO] Executing instruction: configureSqsd
+2026/10/22 04:06:59.774101 [INFO] This is a web server environment instance, skip configure sqsd daemon ...
+2026/10/22 04:06:59.774107 [INFO] Executing instruction: startSqsd
+2026/10/22 04:06:59.774110 [INFO] This is a web server environment instance, skip start sqsd daemon ...
+2026/10/22 04:06:59.774116 [INFO] Executing instruction: Track pids in healthd
+2026/10/22 04:06:59.774120 [INFO] This is an enhanced health env...
+2026/10/22 04:06:59.774134 [INFO] Running command: systemctl show -p ConsistsOf aws-eb.target | cut -d= -f2
+2026/10/22 04:06:59.785397 [INFO] nginx.service cfn-hup.service healthd.service
+
+2026/10/22 04:06:59.785433 [INFO] Running command: systemctl show -p ConsistsOf eb-app.target | cut -d= -f2
+2026/10/22 04:06:59.795561 [INFO] web.service
+
+2026/10/22 04:06:59.795863 [INFO] Executing instruction: RunAppDeployPostDeployHooks
+2026/10/22 04:06:59.795885 [INFO] No hooks found in .platform/hooks/postdeploy/, skipping
+2026/10/22 04:06:59.795903 [INFO] Executing cleanup logic
+2026/10/22 04:06:59.796038 [INFO] CommandService Response: {"status":"SUCCESS","api_version":"1.0","results":[{"status":"SUCCESS","msg":"Engine execution has succeeded.","returncode":0,"events":[{"msg":"Instance deployment used the commands in your 'Procfile' to initiate startup of your application.","timestamp":1792642012232,"severity":"INFO"},{"msg":"Instance deployment completed successfully.","timestamp":1792642019795,"severity":"INFO"}]}]}
+
+2026/10/22 04:06:59.821891 [INFO] Platform Engine finished execution on command: app-deploy
+
+2026/10/22 04:07:19.277258 [INFO] Starting...
+2026/10/22 04:07:19.277320 [INFO] Starting EBPlatform-PlatformEngine
+2026/10/22 04:07:19.277354 [INFO] reading event message file
+2026/10/22 04:07:19.278043 [INFO] Engine received EB command cfn-hup-exec
+
+2026/10/22 04:07:19.359915 [INFO] Running command: /opt/aws/bin/cfn-get-metadata -s arn:aws:cloudformation:us-east-2:213851291197:stack/awseb-e-jmfb5uxm2b-stack/ea17ace0-cb48-11f1-9bf4-0aee08b5f8d3 -r AWSEBAutoScalingGroup --region us-east-2
+2026/10/22 04:07:19.544950 [INFO] Running command: /opt/aws/bin/cfn-get-metadata -s arn:aws:cloudformation:us-east-2:213851291197:stack/awseb-e-jmfb5uxm2b-stack/ea17ace0-cb48-11f1-9bf4-0aee08b5f8d3 -r AWSEBBeanstalkMetadata --region us-east-2
+2026/10/22 04:07:19.726352 [INFO] checking whether command tail-log is applicable to this instance...
+2026/10/22 04:07:19.726372 [INFO] this command is applicable to the instance, thus instance should execute command
+2026/10/22 04:07:19.726382 [INFO] Engine command: (tail-log)
+
+2026/10/22 04:07:19.726431 [INFO] Executing instruction: GetTailLogs
+2026/10/22 04:07:19.726434 [INFO] Tail Logs...
+2026/10/22 04:07:19.727013 [INFO] Running command: tail -n 100 /var/log/web.stdout.log
+2026/10/22 04:07:19.729903 [INFO] Running command: tail -n 100 /var/log/eb-engine.log
+
+
+----------------------------------------
+/var/log/eb-hooks.log
+----------------------------------------
+2026/10/22 00:27:28.461113 [INFO] Running command: .platform/hooks/postdeploy/10_migrate.sh
+2026/10/22 00:27:28.502371 [INFO] No Elastic Beanstalk application Python runtime found
+
+2026/10/22 03:38:08.580346 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 03:38:08.583034 [INFO] .platform/hooks/predeploy/10_alembic_upgrade.sh: line 5: python: command not found
+
+2026/10/22 03:40:42.805622 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 03:40:42.833085 [INFO] Elastic Beanstalk Python virtualenv was not found
+
+2026/10/22 03:45:16.591125 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 03:45:18.291418 [INFO] Traceback (most recent call last):
+  File "<stdin>", line 12, in <module>
+  File "/var/app/venv/staging-LQM1lest/lib64/python3.12/site-packages/alembic/command.py", line 793, in stamp
+    script.run_env()
+  File "/var/app/venv/staging-LQM1lest/lib64/python3.12/site-packages/alembic/script/base.py", line 550, in run_env
+    util.load_python_file(self.dir, "env.py")
+  File "/var/app/venv/staging-LQM1lest/lib64/python3.12/site-packages/alembic/util/pyfiles.py", line 114, in load_python_file
+    module = load_module_py(module_id, path)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/var/app/venv/staging-LQM1lest/lib64/python3.12/site-packages/alembic/util/pyfiles.py", line 132, in load_module_py
+    spec.loader.exec_module(module)  # type: ignore
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 999, in exec_module
+  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+  File "/var/app/staging/alembic/env.py", line 12, in <module>
+    config.set_main_option("sqlalchemy.url", settings.resolved_database_url)
+  File "/var/app/venv/staging-LQM1lest/lib64/python3.12/site-packages/alembic/config.py", line 354, in set_main_option
+    self.set_section_option(self.config_ini_section, name, value)
+  File "/var/app/venv/staging-LQM1lest/lib64/python3.12/site-packages/alembic/config.py", line 387, in set_section_option
+    self.file_config.set(section, name, value)
+  File "/usr/lib64/python3.12/configparser.py", line 1192, in set
+    super().set(section, option, value)
+  File "/usr/lib64/python3.12/configparser.py", line 878, in set
+    value = self._interpolation.before_set(self, section, option,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.12/configparser.py", line 374, in before_set
+    raise ValueError("invalid interpolation syntax in %r at "
+ValueError: invalid interpolation syntax in 'postgresql+psycopg://midas_admin:%24W%24hF-nDTu%3F9%28X3DgbXdp%3Aa65aAZ@midas-postgres.cp0weicecvrn.us-east-2.rds.amazonaws.com:5432/postgres?sslmode=require' at position 33
+
+2026/10/22 03:47:25.088669 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 03:47:25.094691 [INFO] Elastic Beanstalk Python virtualenv was not found
+
+2026/10/22 03:50:08.815564 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 03:50:08.820704 [INFO] Elastic Beanstalk Python virtualenv was not found
+
+2026/10/22 03:53:08.057462 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 03:53:08.063448 [INFO] Elastic Beanstalk Python virtualenv is not available during predeploy; migration will be retried on the next deployment.
+
+2026/10/22 04:06:55.010898 [INFO] Running command: .platform/hooks/predeploy/10_alembic_upgrade.sh
+2026/10/22 04:06:55.019015 [INFO] Elastic Beanstalk Python virtualenv is not available during predeploy; migration will be retried on the next deployment.
+
+
+
+----------------------------------------
+/var/log/nginx/access.log
+----------------------------------------
+66.132.195.112 - - [21/Oct/2026:21:33:03 +0000] "\x16\x03\x01\x05\xBA\x01\x00\x05\xB6\x03\x03*}\x83\xC6\xDA6v\x95I<\xF2'\x91\x17\x8A\x8D\x8B\x11\xA9)\x22\xF2N\x03" 400 150 "-" "-" "-"
+204.76.203.212 - - [21/Oct/2026:21:42:09 +0000] "CONNECT api.ipinfo.io:443 HTTP/1.1" 405 150 "-" "-" "-"
+204.76.203.212 - - [21/Oct/2026:21:42:09 +0000] "\x05\x01\x00" 400 150 "-" "-" "-"
+204.76.203.222 - - [21/Oct/2026:21:42:09 +0000] "CONNECT ipv4.icanhazip.com:443 HTTP/1.1" 405 150 "-" "-" "-"
+216.226.78.30 - - [21/Oct/2026:22:35:57 +0000] "\x16\x03\x01\x00\xEC\x01\x00\x00\xE8\x03\x03\xCC\xAC'\xF7\x05\xA8G\xE8\x0F\x90\x1EF\xDE\xF9@#3<\x8Ak\x92\xC5%z9%d\x0C:\x04\xAB3 \xBC\xB4(8\xD1]\xA3\xD1;#Jp\x9C\x11f5\x89\xC7\xF7\xEA\x1D\x8CT\xD8\x8D&77\xF7\xD6\x97\x1C\x00 \x1A\x1A\x13\x01\x13\x02\x13\x03\xC0+\xC0/\xC0,\xC00\xCC\xA9\xCC\xA8\xC0\x13\xC0\x14\x00\x9C\x00\x9D\x00/\x005\x01\x00\x00\x7F\x00\x05\x00\x05\x01\x00\x00\x00\x00\x00" 400 150 "-" "-" "-"
+216.226.78.30 - - [21/Oct/2026:22:52:33 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36" "-"
+216.226.78.30 - - [21/Oct/2026:22:56:07 +0000] "GET /favicon.ico HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36" "-"
+185.73.23.168 - - [21/Oct/2026:23:09:18 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [21/Oct/2026:23:14:42 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+3.21.86.192 - - [21/Oct/2026:23:25:35 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [21/Oct/2026:23:25:35 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.145.223.36 - - [21/Oct/2026:23:25:57 +0000] "OPTIONS /api/portfolio/dashboard HTTP/1.1" 200 2 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+45.90.163.37 - - [21/Oct/2026:23:37:34 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0" "-"
+43.157.50.58 - - [21/Oct/2026:23:39:19 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1" "-"
+185.73.23.168 - - [21/Oct/2026:23:44:06 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [21/Oct/2026:23:47:14 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+160.72.2.225 - - [21/Oct/2026:23:48:09 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [21/Oct/2026:23:48:09 +0000] "GET /ready HTTP/1.1" 200 18 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.145.220.192 - - [21/Oct/2026:23:48:10 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.21.86.188 - - [21/Oct/2026:23:48:16 +0000] "GET /health HTTP/1.1" 200 15 "-" "-" "-"
+3.145.222.109 - - [21/Oct/2026:23:48:16 +0000] "OPTIONS /api/import/csv HTTP/1.1" 200 2 "-" "-" "-"
+185.73.23.168 - - [21/Oct/2026:23:49:54 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+3.145.223.243 - - [21/Oct/2026:23:50:49 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [21/Oct/2026:23:50:49 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [21/Oct/2026:23:50:49 +0000] "GET /ready HTTP/1.1" 200 18 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.145.220.249 - - [21/Oct/2026:23:50:49 +0000] "OPTIONS /api/portfolio/dashboard HTTP/1.1" 200 2 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+185.73.23.168 - - [21/Oct/2026:23:54:20 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:00:01:56 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+34.140.3.155 - - [22/Oct/2026:00:02:33 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "-"
+3.145.221.156 - - [22/Oct/2026:00:10:18 +0000] "GET /health HTTP/1.1" 200 15 "-" "-" "-"
+3.21.87.237 - - [22/Oct/2026:00:10:19 +0000] "OPTIONS /api/import/csv HTTP/1.1" 200 2 "-" "-" "-"
+198.235.24.85 - - [22/Oct/2026:00:11:32 +0000] "GET /v1/metadata HTTP/1.1" 404 22 "-" "Hello from Palo Alto Networks, find out more about our scans in https://docs-cortex.paloaltonetworks.com/r/1/Cortex-Xpanse/Scanning-activity" "-"
+172.104.30.39 - - [22/Oct/2026:00:14:15 +0000] "\x16\x03\x01\x02\x00\x01\x00\x01\xFC\x03\x03p\xBB$\xCF_:.\x81\xCE\xC6_\xC0\xE1~\xC1G\xB1pX1\xCA\xF2?v\xD8$\xDC\xCBB\xE7,\x90 \xB3N\x22:%\xB2y8\x83\xAF\xB1_jH\x83%qb\xF3|\xEE\x8Ad\x7F]J\xE3r\x05\x0B\xE5\xAB\x00>\x13\x02\x13\x03\x13\x01\xC0,\xC00\x00\x9F\xCC\xA9\xCC\xA8\xCC\xAA\xC0+\xC0/\x00\x9E\xC0$\xC0(\x00k\xC0#\xC0'\x00g\xC0" 400 150 "-" "-" "-"
+172.104.30.39 - - [22/Oct/2026:00:14:15 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" "-"
+205.210.31.17 - - [22/Oct/2026:00:19:42 +0000] "\x16\x03\x01\x00\xCA\x01\x00\x00\xC6\x03\x03~\x14\x1B\x15\xFA\xA15\xF3X$+#\x13\x97\xDD\xA1Zj~\xE7B\xF0\x9A\x0CO\x851\x5Cbv\xC8\x08\x00\x00h\xCC\x14\xCC\x13\xC0/\xC0+\xC00\xC0,\xC0\x11\xC0\x07\xC0'\xC0#\xC0\x13\xC0\x09\xC0(\xC0$\xC0\x14\xC0" 400 150 "-" "-" "-"
+205.210.31.17 - - [22/Oct/2026:00:19:42 +0000] "\x16\x03\x01\x00\xEE\x01\x00\x00\xEA\x03\x03\xAE\xF3\x22b\xD4M\x92o\xD1NQ\x15\x8A|\xAB\x83N<\xB6\xB6\x0F\xE2\xA6\x87\x14\xD8}\x13\x03g\xE5\xF1 \xEA\xDE\x86\xFE:\xF7\xDE\x8D\xCE\xA6}o{\xD4\xC8\xD1^\xBF\x9E\x9BWC\x0C\xFF\x18\x19Bv\xE0:6\x09\x00&\xC0+\xC0/\xC0,\xC00\xCC\xA9\xCC\xA8\xC0\x09\xC0\x13\xC0" 400 150 "-" "-" "-"
+185.73.23.168 - - [22/Oct/2026:00:23:39 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:00:46:32 +0000] "GET /de-de HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:00:47:57 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:01:12:01 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:01:16:11 +0000] "GET /en-de HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+20.127.210.132 - - [22/Oct/2026:01:22:28 +0000] "GET /hudson HTTP/1.1" 404 22 "-" "Mozilla/5.0 zgrab/0.x" "-"
+185.73.23.168 - - [22/Oct/2026:01:29:47 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+49.51.70.232 - - [22/Oct/2026:01:33:07 +0000] "GET / HTTP/1.0" 404 22 "-" "authorized-fingerprint-check/1.0" "-"
+49.51.70.232 - - [22/Oct/2026:01:33:07 +0000] "GET / HTTP/1.0" 404 22 "-" "authorized-fingerprint-check/1.0" "-"
+185.73.23.168 - - [22/Oct/2026:01:34:22 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:02:02:04 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+209.38.41.132 - - [22/Oct/2026:02:08:03 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36 ForestEngine/1.0 (+https://forestengine.net/#opt-out)" "-"
+209.38.41.132 - - [22/Oct/2026:02:08:03 +0000] "GET /favicon.ico HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36 ForestEngine/1.0 (+https://forestengine.net/#opt-out)" "-"
+185.73.23.168 - - [22/Oct/2026:02:10:10 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+77.91.71.55 - - [22/Oct/2026:02:25:52 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6.7 Mobile/15E148 Safari/604.1" "-"
+185.73.23.168 - - [22/Oct/2026:02:31:42 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+185.73.23.168 - - [22/Oct/2026:02:35:26 +0000] "GET /en HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+205.210.31.131 - - [22/Oct/2026:02:38:11 +0000] "GET / HTTP/1.1" 404 22 "-" "Hello from Palo Alto Networks, find out more about our scans in https://docs-cortex.paloaltonetworks.com/r/1/Cortex-Xpanse/Scanning-activity" "-"
+185.73.23.168 - - [22/Oct/2026:02:49:55 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+43.153.107.22 - - [22/Oct/2026:02:52:58 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1" "-"
+185.73.23.168 - - [22/Oct/2026:02:55:37 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+3.21.87.115 - - [22/Oct/2026:02:57:28 +0000] "GET /health HTTP/1.1" 502 150 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.145.220.23 - - [22/Oct/2026:03:00:19 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [22/Oct/2026:03:00:44 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [22/Oct/2026:03:00:44 +0000] "GET /ready HTTP/1.1" 200 18 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.145.220.59 - - [22/Oct/2026:03:04:47 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+142.111.38.121 - - [22/Oct/2026:03:05:41 +0000] "GET /.env HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.5845.140 Safari/537.36" "-"
+142.111.38.121 - - [22/Oct/2026:03:05:41 +0000] "POST / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.5845.140 Safari/537.36" "-"
+185.73.23.168 - - [22/Oct/2026:03:05:43 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+216.180.246.76 - - [22/Oct/2026:03:15:33 +0000] "GET / HTTP/1.0" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:16:59 +0000] "GET / HTTP/1.0" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+185.73.23.168 - - [22/Oct/2026:03:17:57 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+216.180.246.76 - - [22/Oct/2026:03:18:55 +0000] "\x16\x03\x01\x00\xFD\x01\x00\x00\xF9\x03\x03i\xE8IC\x7FK\x5CZoG,\xAA\x9Au7eU\xCC\xF0\xA1i\xB1@\x18\xA0\xB8\xAB\x05p\xCCZq b\xA7~\xA4\xCD\xF8\xAD-\x01\xCF\x94\x1D\xB6\xD5\xC9\xEB\xC5\xC2\x95\xAC\x9D\xAF\x22?\xBD\xEE\xAC\xEAC\x8DO\xA5\x00&\xCC\xA8\xCC\xA9\xC0/\xC00\xC0+\xC0,\xC0\x13\xC0\x09\xC0\x14\xC0" 400 150 "-" "-" "-"
+185.73.23.168 - - [22/Oct/2026:03:19:12 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:35 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:37 +0000] "GET /manage/account/login HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:38 +0000] "GET /admin/index.html HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:39 +0000] "GET /index.html HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:40 +0000] "GET /+CSCOE+/logon.html HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:42 +0000] "GET /cgi-bin/login.cgi HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:43 +0000] "GET /login.htm HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:46 +0000] "GET /login.html HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:46 +0000] "GET /login.jsp HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:47 +0000] "GET /login HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+216.180.246.76 - - [22/Oct/2026:03:21:50 +0000] "GET /doc/index.html HTTP/1.1" 404 22 "-" "Mozilla/5.0 (compatible; GenomeCrawlerd/1.0; +https://www.nokia.com/genomecrawler)" "-"
+3.145.221.177 - - [22/Oct/2026:03:26:39 +0000] "OPTIONS /api/portfolio/dashboard/batch HTTP/1.1" 200 2 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.223.100 - - [22/Oct/2026:03:26:39 +0000] "GET /api/portfolio/dashboard/batch HTTP/1.1" 200 540 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.223.34 - - [22/Oct/2026:03:26:39 +0000] "OPTIONS /api/portfolio/transactions?limit=10000 HTTP/1.1" 200 2 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.21.87.17 - - [22/Oct/2026:03:26:39 +0000] "GET /api/portfolio/transactions?limit=10000 HTTP/1.1" 200 2 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.223.69 - - [22/Oct/2026:03:26:39 +0000] "GET /api/portfolio/transactions?limit=10000 HTTP/1.1" 200 2 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.220.230 - - [22/Oct/2026:03:26:52 +0000] "OPTIONS /api/import/inbox HTTP/1.1" 200 2 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.21.87.17 - - [22/Oct/2026:03:26:52 +0000] "GET /api/import/inbox HTTP/1.1" 200 49 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.223.69 - - [22/Oct/2026:03:26:54 +0000] "GET /api/import/inbox HTTP/1.1" 200 49 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.31.41 - - [22/Oct/2026:03:26:56 +0000] "GET /api/import/inbox HTTP/1.1" 200 49 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.21.86.173 - - [22/Oct/2026:03:26:58 +0000] "GET /api/import/inbox HTTP/1.1" 200 49 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.220.140 - - [22/Oct/2026:03:27:00 +0000] "GET /api/import/inbox HTTP/1.1" 200 49 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+3.145.220.97 - - [22/Oct/2026:03:27:02 +0000] "GET /api/import/inbox HTTP/1.1" 200 49 "https://main.d75hb5221n937.amplifyapp.com/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" "-"
+185.73.23.168 - - [22/Oct/2026:03:27:33 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+3.145.221.183 - - [22/Oct/2026:03:43:56 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [22/Oct/2026:03:43:56 +0000] "GET /ready HTTP/1.1" 200 18 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+3.21.87.225 - - [22/Oct/2026:03:53:54 +0000] "GET /health HTTP/1.1" 200 15 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+160.72.2.225 - - [22/Oct/2026:03:53:54 +0000] "GET /ready HTTP/1.1" 200 18 "-" "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26200; en-US) PowerShell/7.6.5" "-"
+185.73.23.168 - - [22/Oct/2026:04:00:59 +0000] "GET / HTTP/1.1" 404 22 "-" "Software Security Research/1.0 (+https://winston.softsec.ruhr-uni-bochum.de)" "-"
+71.6.154.144 - - [22/Oct/2026:04:05:21 +0000] "GET / HTTP/1.1" 404 22 "-" "Mozilla/5.0 zgrab/0.x" "-"
+
+
+----------------------------------------
+/var/log/nginx/error.log
+----------------------------------------
+2026/10/21 20:00:03 [warn] 41672#41672: *2196 using uninitialized "day" variable while logging request, client: 47.84.100.65, server: , request: " î  êI²ù¼™iÀYûøºe-ƒUd]·b8´gÆÝ9dZ8f gÁi³öòË°©NÖ½•g|püé<Z¡T·é¥8'O; &À+À/À,À0Ì©Ì¨À	ÀÀ"
+2026/10/21 20:00:03 [warn] 41672#41672: *2196 using uninitialized "hour" variable while logging request, client: 47.84.100.65, server: , request: " î  êI²ù¼™iÀYûøºe-ƒUd]·b8´gÆÝ9dZ8f gÁi³öòË°©NÖ½•g|püé<Z¡T·é¥8'O; &À+À/À,À0Ì©Ì¨À	ÀÀ"
+2026/10/21 20:39:24 [warn] 41673#41673: *2221 using uninitialized "year" variable while logging request, client: 3.130.168.2, server: , request: "   ü7ss[Õ¬ì´õÕ.}!Ëý8Ìº‰È—²«"
+2026/10/21 20:39:24 [warn] 41673#41673: *2221 using uninitialized "month" variable while logging request, client: 3.130.168.2, server: , request: "   ü7ss[Õ¬ì´õÕ.}!Ëý8Ìº‰È—²«"
+2026/10/21 20:39:24 [warn] 41673#41673: *2221 using uninitialized "day" variable while logging request, client: 3.130.168.2, server: , request: "   ü7ss[Õ¬ì´õÕ.}!Ëý8Ìº‰È—²«"
+2026/10/21 20:39:24 [warn] 41673#41673: *2221 using uninitialized "hour" variable while logging request, client: 3.130.168.2, server: , request: "   ü7ss[Õ¬ì´õÕ.}!Ëý8Ìº‰È—²«"
+2026/10/21 20:39:27 [warn] 41673#41673: *2220 using uninitialized "year" variable while logging request, client: 3.130.168.2, server: , request: "   ü#àb°`4ç_iríîù04PfFúh$w.‘-mš ®™S»¬oz-óV;1_9ÍciÊ>+vàJç &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/21 20:39:27 [warn] 41673#41673: *2220 using uninitialized "month" variable while logging request, client: 3.130.168.2, server: , request: "   ü#àb°`4ç_iríîù04PfFúh$w.‘-mš ®™S»¬oz-óV;1_9ÍciÊ>+vàJç &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/21 20:39:27 [warn] 41673#41673: *2220 using uninitialized "day" variable while logging request, client: 3.130.168.2, server: , request: "   ü#àb°`4ç_iríîù04PfFúh$w.‘-mš ®™S»¬oz-óV;1_9ÍciÊ>+vàJç &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/21 20:39:27 [warn] 41673#41673: *2220 using uninitialized "hour" variable while logging request, client: 3.130.168.2, server: , request: "   ü#àb°`4ç_iríîù04PfFúh$w.‘-mš ®™S»¬oz-óV;1_9ÍciÊ>+vàJç &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/21 20:40:19 [warn] 41673#41673: *2222 using uninitialized "year" variable while logging request, client: 3.130.168.2, server: , request: "  +&à     Cookie: mstshash=zgrab"
+2026/10/21 20:40:19 [warn] 41673#41673: *2222 using uninitialized "month" variable while logging request, client: 3.130.168.2, server: , request: "  +&à     Cookie: mstshash=zgrab"
+2026/10/21 20:40:19 [warn] 41673#41673: *2222 using uninitialized "day" variable while logging request, client: 3.130.168.2, server: , request: "  +&à     Cookie: mstshash=zgrab"
+2026/10/21 20:40:19 [warn] 41673#41673: *2222 using uninitialized "hour" variable while logging request, client: 3.130.168.2, server: , request: "  +&à     Cookie: mstshash=zgrab"
+2026/10/21 20:40:51 [warn] 41673#41673: *2223 using uninitialized "year" variable while logging request, client: 3.130.168.2, server: , request: " î  êã}La%J`¹&FÎÒN—/½­fCÂ|Ò@âÔiz6v ð.•€ùG7‹[8³ÆõgèÄ%ý"
+2026/10/21 20:40:51 [warn] 41673#41673: *2223 using uninitialized "month" variable while logging request, client: 3.130.168.2, server: , request: " î  êã}La%J`¹&FÎÒN—/½­fCÂ|Ò@âÔiz6v ð.•€ùG7‹[8³ÆõgèÄ%ý"
+2026/10/21 20:40:51 [warn] 41673#41673: *2223 using uninitialized "day" variable while logging request, client: 3.130.168.2, server: , request: " î  êã}La%J`¹&FÎÒN—/½­fCÂ|Ò@âÔiz6v ð.•€ùG7‹[8³ÆõgèÄ%ý"
+2026/10/21 20:40:51 [warn] 41673#41673: *2223 using uninitialized "hour" variable while logging request, client: 3.130.168.2, server: , request: " î  êã}La%J`¹&FÎÒN—/½­fCÂ|Ò@âÔiz6v ð.•€ùG7‹[8³ÆõgèÄ%ý"
+2026/10/21 20:41:57 [warn] 41673#41673: *2224 using uninitialized "year" variable while logging request, client: 3.130.168.2, server: 
+2026/10/21 20:41:57 [warn] 41673#41673: *2224 using uninitialized "month" variable while logging request, client: 3.130.168.2, server: 
+2026/10/21 20:41:57 [warn] 41673#41673: *2224 using uninitialized "day" variable while logging request, client: 3.130.168.2, server: 
+2026/10/21 20:41:57 [warn] 41673#41673: *2224 using uninitialized "hour" variable while logging request, client: 3.130.168.2, server: 
+2026/10/21 21:32:53 [warn] 41673#41673: *2234 using uninitialized "year" variable while logging request, client: 66.132.195.112, server: , request: "PRI * HTTP/2.0"
+2026/10/21 21:32:53 [warn] 41673#41673: *2234 using uninitialized "month" variable while logging request, client: 66.132.195.112, server: , request: "PRI * HTTP/2.0"
+2026/10/21 21:32:53 [warn] 41673#41673: *2234 using uninitialized "day" variable while logging request, client: 66.132.195.112, server: , request: "PRI * HTTP/2.0"
+2026/10/21 21:32:53 [warn] 41673#41673: *2234 using uninitialized "hour" variable while logging request, client: 66.132.195.112, server: , request: "PRI * HTTP/2.0"
+2026/10/21 21:32:58 [warn] 41673#41673: *2231 using uninitialized "year" variable while logging request, client: 66.132.195.112, server: , request: "º ¶ŠÁb :ðÜOñÒÇzá5"
+2026/10/21 21:32:58 [warn] 41673#41673: *2231 using uninitialized "month" variable while logging request, client: 66.132.195.112, server: , request: "º ¶ŠÁb :ðÜOñÒÇzá5"
+2026/10/21 21:32:58 [warn] 41673#41673: *2231 using uninitialized "day" variable while logging request, client: 66.132.195.112, server: , request: "º ¶ŠÁb :ðÜOñÒÇzá5"
+2026/10/21 21:32:58 [warn] 41673#41673: *2231 using uninitialized "hour" variable while logging request, client: 66.132.195.112, server: , request: "º ¶ŠÁb :ðÜOñÒÇzá5"
+2026/10/21 21:33:03 [warn] 41673#41673: *2235 using uninitialized "year" variable while logging request, client: 66.132.195.112, server: , request: "º ¶*}ƒÆÚ6v•I<ò'‘Š‹©)"òN"
+2026/10/21 21:33:03 [warn] 41673#41673: *2235 using uninitialized "month" variable while logging request, client: 66.132.195.112, server: , request: "º ¶*}ƒÆÚ6v•I<ò'‘Š‹©)"òN"
+2026/10/21 21:33:03 [warn] 41673#41673: *2235 using uninitialized "day" variable while logging request, client: 66.132.195.112, server: , request: "º ¶*}ƒÆÚ6v•I<ò'‘Š‹©)"òN"
+2026/10/21 21:33:03 [warn] 41673#41673: *2235 using uninitialized "hour" variable while logging request, client: 66.132.195.112, server: , request: "º ¶*}ƒÆÚ6v•I<ò'‘Š‹©)"òN"
+2026/10/21 21:42:09 [warn] 41672#41672: *2239 using uninitialized "year" variable while logging request, client: 204.76.203.212, server: , request: "CONNECT api.ipinfo.io:443 HTTP/1.1", host: "api.ipinfo.io:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2239 using uninitialized "month" variable while logging request, client: 204.76.203.212, server: , request: "CONNECT api.ipinfo.io:443 HTTP/1.1", host: "api.ipinfo.io:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2239 using uninitialized "day" variable while logging request, client: 204.76.203.212, server: , request: "CONNECT api.ipinfo.io:443 HTTP/1.1", host: "api.ipinfo.io:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2239 using uninitialized "hour" variable while logging request, client: 204.76.203.212, server: , request: "CONNECT api.ipinfo.io:443 HTTP/1.1", host: "api.ipinfo.io:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2238 using uninitialized "year" variable while logging request, client: 204.76.203.212, server: , request: " "
+2026/10/21 21:42:09 [warn] 41672#41672: *2238 using uninitialized "month" variable while logging request, client: 204.76.203.212, server: , request: " "
+2026/10/21 21:42:09 [warn] 41672#41672: *2238 using uninitialized "day" variable while logging request, client: 204.76.203.212, server: , request: " "
+2026/10/21 21:42:09 [warn] 41672#41672: *2238 using uninitialized "hour" variable while logging request, client: 204.76.203.212, server: , request: " "
+2026/10/21 21:42:09 [warn] 41672#41672: *2240 using uninitialized "year" variable while logging request, client: 204.76.203.222, server: , request: "CONNECT ipv4.icanhazip.com:443 HTTP/1.1", host: "ipv4.icanhazip.com:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2240 using uninitialized "month" variable while logging request, client: 204.76.203.222, server: , request: "CONNECT ipv4.icanhazip.com:443 HTTP/1.1", host: "ipv4.icanhazip.com:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2240 using uninitialized "day" variable while logging request, client: 204.76.203.222, server: , request: "CONNECT ipv4.icanhazip.com:443 HTTP/1.1", host: "ipv4.icanhazip.com:443"
+2026/10/21 21:42:09 [warn] 41672#41672: *2240 using uninitialized "hour" variable while logging request, client: 204.76.203.222, server: , request: "CONNECT ipv4.icanhazip.com:443 HTTP/1.1", host: "ipv4.icanhazip.com:443"
+2026/10/21 22:35:57 [warn] 41672#41672: *2241 using uninitialized "year" variable while logging request, client: 216.226.78.30, server: , request: " ì  èÌ¬'÷¨GèFÞù@#3<Šk’Å%z9%d:«3 ¼´(8Ñ]£Ñ;#Jpœf5‰Ç÷êŒTØ&77÷Ö—  À+À/À,À0Ì©Ì¨ÀÀ œ  / 5         "
+2026/10/21 22:35:57 [warn] 41672#41672: *2241 using uninitialized "month" variable while logging request, client: 216.226.78.30, server: , request: " ì  èÌ¬'÷¨GèFÞù@#3<Šk’Å%z9%d:«3 ¼´(8Ñ]£Ñ;#Jpœf5‰Ç÷êŒTØ&77÷Ö—  À+À/À,À0Ì©Ì¨ÀÀ œ  / 5         "
+2026/10/21 22:35:57 [warn] 41672#41672: *2241 using uninitialized "day" variable while logging request, client: 216.226.78.30, server: , request: " ì  èÌ¬'÷¨GèFÞù@#3<Šk’Å%z9%d:«3 ¼´(8Ñ]£Ñ;#Jpœf5‰Ç÷êŒTØ&77÷Ö—  À+À/À,À0Ì©Ì¨ÀÀ œ  / 5         "
+2026/10/21 22:35:57 [warn] 41672#41672: *2241 using uninitialized "hour" variable while logging request, client: 216.226.78.30, server: , request: " ì  èÌ¬'÷¨GèFÞù@#3<Šk’Å%z9%d:«3 ¼´(8Ñ]£Ñ;#Jpœf5‰Ç÷êŒTØ&77÷Ö—  À+À/À,À0Ì©Ì¨ÀÀ œ  / 5         "
+2026/10/21 23:47:51 [warn] 164984#164984: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/21 23:47:51 [warn] 165017#165017: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/21 23:47:51 [warn] 165018#165018: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/21 23:49:53 [warn] 165505#165505: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/21 23:49:53 [warn] 165538#165538: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/21 23:49:53 [warn] 165539#165539: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 00:14:15 [warn] 165542#165542: *23 using uninitialized "year" variable while logging request, client: 172.104.30.39, server: , request: "  üp»$Ï_:.ÎÆ_Àá~ÁG±pX1Êò?vØ$ÜËBç, ³N":%²y8ƒ¯±_jHƒ%qbó|îŠd]Jãrå« >À,À0 ŸÌ©Ì¨ÌªÀ+À/ žÀ$À( kÀ#À' gÀ"
+2026/10/22 00:14:15 [warn] 165542#165542: *23 using uninitialized "month" variable while logging request, client: 172.104.30.39, server: , request: "  üp»$Ï_:.ÎÆ_Àá~ÁG±pX1Êò?vØ$ÜËBç, ³N":%²y8ƒ¯±_jHƒ%qbó|îŠd]Jãrå« >À,À0 ŸÌ©Ì¨ÌªÀ+À/ žÀ$À( kÀ#À' gÀ"
+2026/10/22 00:14:15 [warn] 165542#165542: *23 using uninitialized "day" variable while logging request, client: 172.104.30.39, server: , request: "  üp»$Ï_:.ÎÆ_Àá~ÁG±pX1Êò?vØ$ÜËBç, ³N":%²y8ƒ¯±_jHƒ%qbó|îŠd]Jãrå« >À,À0 ŸÌ©Ì¨ÌªÀ+À/ žÀ$À( kÀ#À' gÀ"
+2026/10/22 00:14:15 [warn] 165542#165542: *23 using uninitialized "hour" variable while logging request, client: 172.104.30.39, server: , request: "  üp»$Ï_:.ÎÆ_Àá~ÁG±pX1Êò?vØ$ÜËBç, ³N":%²y8ƒ¯±_jHƒ%qbó|îŠd]Jãrå« >À,À0 ŸÌ©Ì¨ÌªÀ+À/ žÀ$À( kÀ#À' gÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *27 using uninitialized "year" variable while logging request, client: 205.210.31.17, server: , request: " Ê  Æ~ú¡5óX$+#—Ý¡Zj~çBðšO…1\bvÈ  hÌÌÀ/À+À0À,ÀÀÀ'À#ÀÀ	À(À$ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *27 using uninitialized "month" variable while logging request, client: 205.210.31.17, server: , request: " Ê  Æ~ú¡5óX$+#—Ý¡Zj~çBðšO…1\bvÈ  hÌÌÀ/À+À0À,ÀÀÀ'À#ÀÀ	À(À$ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *27 using uninitialized "day" variable while logging request, client: 205.210.31.17, server: , request: " Ê  Æ~ú¡5óX$+#—Ý¡Zj~çBðšO…1\bvÈ  hÌÌÀ/À+À0À,ÀÀÀ'À#ÀÀ	À(À$ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *27 using uninitialized "hour" variable while logging request, client: 205.210.31.17, server: , request: " Ê  Æ~ú¡5óX$+#—Ý¡Zj~çBðšO…1\bvÈ  hÌÌÀ/À+À0À,ÀÀÀ'À#ÀÀ	À(À$ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *26 using uninitialized "year" variable while logging request, client: 205.210.31.17, server: , request: " î  ê®ó"bÔM’oÑNQŠ|«ƒN<¶¶â¦‡Ø}gåñ êÞ†þ:÷ÞÎ¦}o{ÔÈÑ^¿ž›WCÿBvà:6	 &À+À/À,À0Ì©Ì¨À	ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *26 using uninitialized "month" variable while logging request, client: 205.210.31.17, server: , request: " î  ê®ó"bÔM’oÑNQŠ|«ƒN<¶¶â¦‡Ø}gåñ êÞ†þ:÷ÞÎ¦}o{ÔÈÑ^¿ž›WCÿBvà:6	 &À+À/À,À0Ì©Ì¨À	ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *26 using uninitialized "day" variable while logging request, client: 205.210.31.17, server: , request: " î  ê®ó"bÔM’oÑNQŠ|«ƒN<¶¶â¦‡Ø}gåñ êÞ†þ:÷ÞÎ¦}o{ÔÈÑ^¿ž›WCÿBvà:6	 &À+À/À,À0Ì©Ì¨À	ÀÀ"
+2026/10/22 00:19:42 [warn] 165542#165542: *26 using uninitialized "hour" variable while logging request, client: 205.210.31.17, server: , request: " î  ê®ó"bÔM’oÑNQŠ|«ƒN<¶¶â¦‡Ø}gåñ êÞ†þ:÷ÞÎ¦}o{ÔÈÑ^¿ž›WCÿBvà:6	 &À+À/À,À0Ì©Ì¨À	ÀÀ"
+2026/10/22 00:27:27 [warn] 168555#168555: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 00:27:28 [warn] 168588#168588: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 00:27:28 [warn] 168589#168589: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 00:29:56 [warn] 169198#169198: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 00:29:56 [warn] 169231#169231: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 00:29:56 [warn] 169232#169232: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 02:56:48 [warn] 175247#175247: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 02:56:48 [warn] 175280#175280: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 02:56:48 [warn] 175281#175281: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 02:57:28 [error] 175285#175285: *1 connect() failed (111: Connection refused) while connecting to upstream, client: 3.21.87.115, server: , request: "GET /health HTTP/1.1", upstream: "http://127.0.0.1:8000/health", host: "midas-api.eba-2ixpaqzg.us-east-2.elasticbeanstalk.com"
+2026/10/22 02:59:44 [warn] 175913#175913: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 02:59:44 [warn] 175946#175946: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 02:59:44 [warn] 175947#175947: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:04:18 [warn] 176655#176655: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:04:18 [warn] 176689#176689: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:04:18 [warn] 176690#176690: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:18:55 [warn] 176693#176693: *15 using uninitialized "year" variable while logging request, client: 216.180.246.76, server: , request: " ý  ùièICK\ZoG,ªšu7eUÌð¡i±@ ¸«pÌZq b§~¤Íø­-Ï”¶ÕÉëÅÂ•¬¯"?½î¬êCO¥ &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/22 03:18:55 [warn] 176693#176693: *15 using uninitialized "month" variable while logging request, client: 216.180.246.76, server: , request: " ý  ùièICK\ZoG,ªšu7eUÌð¡i±@ ¸«pÌZq b§~¤Íø­-Ï”¶ÕÉëÅÂ•¬¯"?½î¬êCO¥ &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/22 03:18:55 [warn] 176693#176693: *15 using uninitialized "day" variable while logging request, client: 216.180.246.76, server: , request: " ý  ùièICK\ZoG,ªšu7eUÌð¡i±@ ¸«pÌZq b§~¤Íø­-Ï”¶ÕÉëÅÂ•¬¯"?½î¬êCO¥ &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/22 03:18:55 [warn] 176693#176693: *15 using uninitialized "hour" variable while logging request, client: 216.180.246.76, server: , request: " ý  ùièICK\ZoG,ªšu7eUÌð¡i±@ ¸«pÌZq b§~¤Íø­-Ï”¶ÕÉëÅÂ•¬¯"?½î¬êCO¥ &Ì¨Ì©À/À0À+À,ÀÀ	ÀÀ"
+2026/10/22 03:36:38 [warn] 178354#178354: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:36:38 [warn] 178387#178387: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:36:39 [warn] 178388#178388: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:39:23 [warn] 179186#179186: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:39:24 [warn] 179220#179220: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:39:24 [warn] 179221#179221: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:53:12 [warn] 181322#181322: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:53:12 [warn] 181360#181360: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 03:53:12 [warn] 181361#181361: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 04:06:59 [warn] 182370#182370: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 04:06:59 [warn] 182403#182403: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+2026/10/22 04:06:59 [warn] 182404#182404: could not build optimal types_hash, you should increase either types_hash_max_size: 1024 or types_hash_bucket_size: 64; ignoring types_hash_bucket_size
+
+

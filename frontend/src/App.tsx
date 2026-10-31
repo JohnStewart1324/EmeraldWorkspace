@@ -3,20 +3,27 @@ import {
   Activity,
   ArrowUpRight,
   Banknote,
+  Check,
+  CircleHelp,
   LayoutDashboard,
-  PieChart,
   RefreshCw,
+  Settings,
   ShieldCheck,
   TrendingUp,
   Upload,
+  X,
+  UserRound,
   WalletCards
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { AccountDailyGains } from "./components/AccountDailyGains";
+import { AccountDetailsPanel } from "./components/AccountDetailsPanel";
 import { AccountTabs } from "./components/AccountTabs";
 import { AllocationChart } from "./components/AllocationChart";
 import { BackendErrorState } from "./components/BackendErrorState";
 import { CheckingActivityPanel } from "./components/CheckingActivityPanel";
+import { CheckingReconciliationPanel } from "./components/CheckingReconciliationPanel";
+import { DataExportButton } from "./components/DataExportButton";
 import { EmptyPortfolioState } from "./components/EmptyPortfolioState";
 import { HoldingsTable } from "./components/HoldingsTable";
 import { ImportPanel } from "./components/ImportPanel";
@@ -26,22 +33,47 @@ import { PerformanceChart } from "./components/PerformanceChart";
 import { SecurityDetailPanel } from "./components/SecurityDetailPanel";
 import { TransactionsTable } from "./components/TransactionsTable";
 import { ActivityPeriodFilter } from "./components/ActivityPeriodFilter";
-import { formatAccountLabel, investmentAccounts } from "./lib/accounts";
+import { formatAccountLabel, investmentAccounts, sortAccounts } from "./lib/accounts";
 import {
   formatActivityPeriodRange,
   formatMonthLabel,
   getActivityPeriodRange,
+  currentQuarterKey,
+  currentYearKey,
+  todayDateKey,
   type ActivityMonthOption,
-  type ActivityPeriod
+  type ActivityPeriod,
+  type PerformancePeriod
 } from "./lib/activityPeriods";
+import {
+  authRequired,
+  completeCognitoRedirect,
+  getIdentityToken,
+  getSignedInEmail,
+  getStoredIdToken,
+  logoutWithCognito,
+  loginWithCognito,
+  signupWithCognito
+} from "./lib/auth";
+import { PublicLanding } from "./components/PublicLanding";
+import { LegalPage } from "./components/LegalPage";
+import { EmeraldMark } from "./components/EmeraldMark";
+import { EmeraldAIChat } from "./components/EmeraldAIChat";
 import {
   fetchActivityMonths,
   fetchCheckingStatements,
   fetchDashboardBatch,
+  setIdentityTokenProvider,
+  fetchImportInbox,
   fetchTransactions,
+  updateTransactionCategory,
+  analyzePortfolio,
+  requestDataExport,
   getErrorMessage
 } from "./lib/api";
 import { emptyDashboard } from "./lib/emptyState";
+import { supportsFolderImports } from "./lib/workspaceMode";
+import { portfolioLoadState } from "./lib/portfolioLoadState";
 import { resolveImportFeedback, runLaunchCsvImport } from "./lib/launchImport";
 import {
   ALL_INVESTMENTS_KEY,
@@ -50,14 +82,16 @@ import {
   filterInvestmentTransactions,
   type PortfolioCache
 } from "./lib/portfolioCache";
-import { formatDate, formatMoney, formatPercent } from "./lib/format";
-import type { PortfolioDashboard, Transaction, Holding, CheckingStatement } from "./types/portfolio";
+import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
+import type { PortfolioAIAnalysis, PortfolioDashboard, Transaction, Holding, CheckingStatement } from "./types/portfolio";
+import { subscriptionPlans } from "./lib/plans";
 
-type View = "overview" | "holdings" | "activity";
+type View = "overview" | "activity";
+type AccountSection = "details" | "privacy" | "subscription";
+const SELECTED_ACCOUNT_STORAGE_KEY = "midas.selectedAccountId";
 
 const views: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "holdings", label: "Holdings", icon: PieChart },
   { id: "activity", label: "Activity", icon: Activity }
 ];
 
@@ -65,7 +99,12 @@ export default function App() {
   const [dashboard, setDashboard] = useState<PortfolioDashboard>(emptyDashboard);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [activeView, setActiveView] = useState<View>("overview");
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [performancePeriod, setPerformancePeriod] = useState<PerformancePeriod>("monthly");
+  const [overviewSelected, setOverviewSelected] = useState(false);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return window.sessionStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY);
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [launchNotice, setLaunchNotice] = useState<string | null>(null);
@@ -74,11 +113,54 @@ export default function App() {
   const [activityPeriod, setActivityPeriod] = useState<ActivityPeriod>("monthly");
   const [availableActivityMonths, setAvailableActivityMonths] = useState<ActivityMonthOption[]>([]);
   const [selectedActivityMonth, setSelectedActivityMonth] = useState<string | null>(null);
+  const [selectedActivityDate, setSelectedActivityDate] = useState<string | null>(null);
+  const [selectedActivityQuarter, setSelectedActivityQuarter] = useState<string | null>(null);
+  const [selectedActivityYear, setSelectedActivityYear] = useState<string | null>(null);
   const [checkingStatements, setCheckingStatements] = useState<CheckingStatement[]>([]);
   const [selectedCheckingStatementId, setSelectedCheckingStatementId] = useState<string | null>(null);
   const [portfolioCache, setPortfolioCache] = useState<PortfolioCache | null>(null);
+  const requiresAuth = authRequired();
+  const folderImports = supportsFolderImports();
+  const [signedIn, setSignedIn] = useState(() => !requiresAuth || Boolean(getStoredIdToken()));
+  const [authChecking, setAuthChecking] = useState(() => requiresAuth);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [accountWindowOpen, setAccountWindowOpen] = useState(false);
+  const [accountSidebarOpen, setAccountSidebarOpen] = useState(true);
+  const [accountSection, setAccountSection] = useState<AccountSection>("details");
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  const [dataExportBusy, setDataExportBusy] = useState(false);
+  const [aiAnalyses, setAiAnalyses] = useState<Record<string, PortfolioAIAnalysis>>({});
   const bootstrapStarted = useRef(false);
   const skipInitialActivityRefresh = useRef(true);
+  const latestWatchedImportId = useRef<string | null>(null);
+
+  const handleDataExport = useCallback(async () => {
+    setDataExportBusy(true);
+    setAccountNotice(null);
+    try {
+      const exportResult = await requestDataExport();
+      const link = document.createElement("a");
+      link.href = exportResult.download_url;
+      link.download = "emerald-portfolio-export.zip";
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      const sourceNote = exportResult.source_files_included === 1
+        ? "1 original source file"
+        : `${exportResult.source_files_included} original source files`;
+      setAccountNotice(`Your export is ready. The download link expires in ${Math.round(exportResult.expires_in_seconds / 60)} minutes and includes ${sourceNote}.`);
+    } catch (error) {
+      setAccountNotice(getErrorMessage(error));
+    } finally {
+      setDataExportBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!requiresAuth) return;
+    setIdentityTokenProvider(() => getIdentityToken());
+  }, [requiresAuth]);
 
   const applyAccountView = useCallback((accountId: string | null, cache: PortfolioCache) => {
     const key = dashboardCacheKey(accountId);
@@ -92,8 +174,15 @@ export default function App() {
     if (activityPeriod === "monthly") {
       return null;
     }
-    return getActivityPeriodRange(activityPeriod, new Date(), selectedActivityMonth);
-  }, [activityPeriod, selectedActivityMonth]);
+    return getActivityPeriodRange(
+      activityPeriod,
+      new Date(),
+      selectedActivityMonth,
+      selectedActivityDate,
+      selectedActivityQuarter,
+      selectedActivityYear
+    );
+  }, [activityPeriod, selectedActivityDate, selectedActivityMonth, selectedActivityQuarter, selectedActivityYear]);
 
   const loadAllPortfolioData = useCallback(
     async (accountId: string | null = selectedAccountId) => {
@@ -111,7 +200,9 @@ export default function App() {
       const batch = await fetchDashboardBatch();
       const transactionResults = await Promise.all([
         fetchTransactions(null, transactionFilters),
-        ...batch.accounts.map((account) => fetchTransactions(account.id, transactionFilters))
+        ...batch.accounts.map((account) => fetchTransactions(
+          account.id, account.account_type === "checking" ? { limit: 10000 } : transactionFilters
+        ))
       ]);
 
       const transactionsByKey: Record<string, Transaction[]> = {
@@ -124,12 +215,19 @@ export default function App() {
       const cache = createPortfolioCache(batch, transactionsByKey);
       setPortfolioCache(cache);
 
-      const investments = investmentAccounts(batch.accounts);
-      const resolvedAccountId =
-        accountId ??
-        (investments.length === 1 ? investments[0]?.id ?? null : null);
-      if (resolvedAccountId !== accountId) {
+      const preferredAccountId = accountId && batch.accounts.some((account) => account.id === accountId)
+        ? accountId
+        : null;
+      const resolvedAccountId = preferredAccountId ?? sortAccounts(batch.accounts)[0]?.id ?? null;
+      if (resolvedAccountId !== selectedAccountId) {
         setSelectedAccountId(resolvedAccountId);
+      }
+      if (typeof window !== "undefined") {
+        if (resolvedAccountId) {
+          window.sessionStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, resolvedAccountId);
+        } else {
+          window.sessionStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
+        }
       }
       applyAccountView(resolvedAccountId, cache);
     },
@@ -165,7 +263,10 @@ export default function App() {
       return;
     }
 
-    const accountTransactions = await fetchTransactions(selectedAccountId, transactionFilters);
+    const account = portfolioCache.accounts.find((item) => item.id === selectedAccountId);
+    const accountTransactions = await fetchTransactions(
+      selectedAccountId, account?.account_type === "checking" ? { limit: 10000 } : transactionFilters
+    );
     portfolioCache.transactions.set(selectedAccountId, accountTransactions);
     setTransactions(accountTransactions);
   }, [activityDateRange, activityPeriod, portfolioCache, selectedAccountId]);
@@ -203,6 +304,19 @@ export default function App() {
       }
     },
     [loadAllPortfolioData, portfolioCache, selectedAccountId]
+  );
+
+  const categorizeTransaction = useCallback(
+    async (transactionId: string, category: string) => {
+      const update = await updateTransactionCategory(transactionId, category);
+      await loadAllPortfolioData(selectedAccountId);
+      setError(null);
+      setLaunchNotice(
+        `${update.updated_transactions} ${update.updated_transactions === 1 ? "transaction" : "transactions"} updated for ${update.merchant}.`
+      );
+      return update;
+    },
+    [loadAllPortfolioData, selectedAccountId]
   );
 
   const reimportAndRefresh = useCallback(
@@ -244,13 +358,53 @@ export default function App() {
 
   const handleAccountChange = useCallback(
     (accountId: string | null) => {
+      setOverviewSelected(false);
+      setSelectedCheckingStatementId(null);
+      setSelectedActivityMonth(null);
       setSelectedAccountId(accountId);
+      if (typeof window !== "undefined") {
+        if (accountId) {
+          window.sessionStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, accountId);
+        } else {
+          window.sessionStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
+        }
+      }
       if (portfolioCache) {
         applyAccountView(accountId, portfolioCache);
       }
     },
     [applyAccountView, portfolioCache]
   );
+
+  const handleOverviewChange = useCallback(() => {
+    setOverviewSelected(true);
+    setActiveView("overview");
+    setSelectedCheckingStatementId(null);
+    setSelectedActivityMonth(null);
+    setSelectedAccountId(null);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
+    }
+    if (portfolioCache) {
+      applyAccountView(null, portfolioCache);
+    }
+  }, [applyAccountView, portfolioCache]);
+
+  const handleStatementChange = (statementId: string | null) => {
+    setSelectedCheckingStatementId(statementId);
+    const statement = checkingStatements.find((item) => item.id === statementId);
+    setSelectedActivityMonth(statement?.period_end.slice(0, 7) ?? null);
+    setActivityPeriod("monthly");
+  };
+
+  const handleActivityPeriodChange = (period: ActivityPeriod) => {
+    setSelectedCheckingStatementId(null);
+    setSelectedActivityMonth(null);
+      setSelectedActivityDate(period === "daily" || period === "weekly" ? todayDateKey() : null);
+      setSelectedActivityQuarter(period === "quarterly" ? currentQuarterKey() : null);
+      setSelectedActivityYear(period === "yearly" ? currentYearKey() : null);
+    setActivityPeriod(period);
+  };
 
   useEffect(() => {
     if (activityPeriod !== "monthly") {
@@ -266,8 +420,16 @@ export default function App() {
           return;
         }
         setAvailableActivityMonths(months);
+        const account = (portfolioCache?.accounts ?? dashboard.accounts)
+          .find((item) => item.id === selectedAccountId);
         setSelectedActivityMonth((current) =>
-          current && months.some((month) => month.id === current) ? current : months[0]?.id ?? null
+          current && months.some((month) => month.id === current)
+            ? current
+            : account?.account_type === "checking"
+              ? null
+              : account
+                ? months[0]?.id ?? null
+                : current
         );
       })
       .catch(() => {
@@ -280,7 +442,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [activityPeriod, selectedAccountId]);
+  }, [activityPeriod, dashboard.accounts, portfolioCache, selectedAccountId]);
 
   useEffect(() => {
     const account = selectedAccountId
@@ -334,6 +496,31 @@ export default function App() {
 
     void (async () => {
       setLoading(true);
+      setAuthError(null);
+      try {
+        if (requiresAuth) {
+          setAuthChecking(true);
+          const ok = await completeCognitoRedirect();
+          setSignedIn(ok);
+          setAuthChecking(false);
+          if (!ok) {
+            setLoading(false);
+            setImportOpen(false);
+            return;
+          }
+        } else {
+          setAuthChecking(false);
+          setSignedIn(true);
+        }
+      } catch (redirectError) {
+        setSignedIn(false);
+        setAuthChecking(false);
+        setAuthError(getErrorMessage(redirectError));
+        setLoading(false);
+        setImportOpen(false);
+        return;
+      }
+
       let importFeedback: { error: string | null; notice: string | null } = {
         error: null,
         notice: null
@@ -347,7 +534,7 @@ export default function App() {
       }
 
       try {
-        await loadAllPortfolioData(null);
+        await loadAllPortfolioData(selectedAccountId);
         if (importFeedback.error) {
           setError(importFeedback.error);
         } else {
@@ -365,7 +552,48 @@ export default function App() {
         setLoading(false);
       }
     })();
-  }, [loadAllPortfolioData]);
+  }, [loadAllPortfolioData, requiresAuth]);
+
+  useEffect(() => {
+    if (!signedIn || !folderImports) return;
+
+    let cancelled = false;
+    let refreshing = false;
+
+    async function checkForAutomaticImports() {
+      try {
+        const inbox = await fetchImportInbox();
+        if (cancelled) return;
+        const latestImported = inbox.items
+          .filter((item) => item.status === "imported")
+          .sort((left, right) => (right.imported_at ?? "").localeCompare(left.imported_at ?? ""))[0];
+        if (latestWatchedImportId.current === null) {
+          latestWatchedImportId.current = latestImported?.id ?? "";
+          return;
+        }
+        if (!latestImported) return;
+        if (latestWatchedImportId.current !== latestImported.id && !refreshing) {
+          latestWatchedImportId.current = latestImported.id;
+          refreshing = true;
+          await loadAllPortfolioData(selectedAccountId);
+          if (!cancelled) {
+            setLaunchNotice(`Auto-imported ${latestImported.file_name} from your watch folder.`);
+          }
+        }
+      } catch {
+        // Regular API loading surfaces backend errors; watcher polling stays quiet.
+      } finally {
+        refreshing = false;
+      }
+    }
+
+    void checkForAutomaticImports();
+    const timer = window.setInterval(() => void checkForAutomaticImports(), 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [folderImports, loadAllPortfolioData, selectedAccountId, signedIn]);
 
   useEffect(() => {
     if (selectedAccountId && !dashboard.accounts.some((account) => account.id === selectedAccountId)) {
@@ -373,17 +601,8 @@ export default function App() {
     }
   }, [dashboard.accounts, selectedAccountId]);
 
-  useEffect(() => {
-    const account = selectedAccountId
-      ? dashboard.accounts.find((item) => item.id === selectedAccountId)
-      : null;
-    if (account?.account_type === "checking" && activeView === "holdings") {
-      setActiveView("overview");
-    }
-  }, [activeView, dashboard.accounts, selectedAccountId]);
-
-  const gainTone = dashboard.total_unrealized_gain_loss.amount >= 0 ? "text-primary-700" : "text-red-700";
-  const dailyGainTone = dashboard.total_daily_gain_loss.amount >= 0 ? "text-primary-700" : "text-red-700";
+  const gainTone = signedToneClass(dashboard.total_unrealized_gain_loss.amount);
+  const dailyGainTone = signedToneClass(dashboard.total_daily_gain_loss.amount);
   const lastUpdated = useMemo(() => formatDate(dashboard.last_updated_at), [dashboard.last_updated_at]);
   const selectedAccountLabel = useMemo(() => {
     if (!selectedAccountId) {
@@ -393,61 +612,359 @@ export default function App() {
     return account ? formatAccountLabel(account) : null;
   }, [dashboard.accounts, selectedAccountId]);
 
-  const metricsDetail = selectedAccountLabel ?? "All investment accounts";
   const tabAccounts = portfolioCache?.accounts ?? dashboard.accounts;
+  useEffect(() => {
+    if (overviewSelected) return;
+    if (!tabAccounts.length || investmentAccounts(tabAccounts).length > 1) {
+      return;
+    }
+    const storedAccountId = typeof window !== "undefined"
+      ? window.sessionStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY)
+      : null;
+    const candidate = selectedAccountId ?? storedAccountId;
+    const candidateAccount = candidate
+      ? tabAccounts.find((account) => account.id === candidate) ?? null
+      : null;
+    const resolvedAccountId = candidateAccount && (candidateAccount.account_type !== "checking" || investmentAccounts(tabAccounts).length === 0)
+      ? candidateAccount.id
+      : investmentAccounts(tabAccounts)[0]?.id ?? sortAccounts(tabAccounts)[0]?.id ?? null;
+    if (resolvedAccountId !== selectedAccountId) {
+      setSelectedAccountId(resolvedAccountId);
+    }
+    if (typeof window !== "undefined" && resolvedAccountId) {
+      window.sessionStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, resolvedAccountId);
+    }
+  }, [overviewSelected, selectedAccountId, tabAccounts]);
   const selectedAccount = selectedAccountId
     ? dashboard.accounts.find((account) => account.id === selectedAccountId) ?? null
     : null;
   const isCheckingView = selectedAccount?.account_type === "checking";
-  const visibleViews = isCheckingView ? views.filter((view) => view.id !== "holdings") : views;
+  const cashAccountCount = dashboard.accounts.filter((account) => account.account_type === "checking").length;
+  const investedHoldings = dashboard.holdings.filter(
+    (holding) => !["cash", "money_market"].includes(holding.security_type)
+  );
+  const investmentMoney = {
+    amount: selectedAccount?.account_type === "checking"
+      ? 0
+      : overviewSelected
+        ? dashboard.total_market_value.amount
+        : investedHoldings.reduce((total, holding) => total + holding.market_value.amount, 0),
+    currency: dashboard.total_market_value.currency
+  };
+  const checkingCashValue = (portfolioCache?.accounts ?? dashboard.accounts)
+    .filter((account) => account.account_type === "checking")
+    .reduce((total, account) => total + (portfolioCache?.dashboards.get(account.id)?.cash_value.amount ?? 0), 0);
+  const checkingCashMoney = {
+    amount: overviewSelected
+      ? checkingCashValue
+      : selectedAccount?.account_type === "checking" ? dashboard.cash_value.amount : 0,
+    currency: dashboard.total_market_value.currency
+  };
+  const totalBalanceMoney = {
+    amount: dashboard.total_market_value.amount + (overviewSelected ? checkingCashValue : 0),
+    currency: dashboard.total_market_value.currency
+  };
+  const accountIsChecking = selectedAccount?.account_type === "checking";
+  const visibleViews = views;
   const hasRealAccounts = !loading && (portfolioCache?.accounts.length ?? dashboard.accounts.length) > 0;
-  const showBackendError = !loading && Boolean(error) && !hasRealAccounts;
-  const showEmptyImportState = !loading && !error && !hasRealAccounts;
+  const loadState = portfolioLoadState(loading, portfolioCache?.accounts.length ?? dashboard.accounts.length, error);
+  const showBackendError = loadState === "error";
+  const showEmptyImportState = loadState === "empty";
   const loadingMessage = launchNotice?.startsWith("Re-importing")
-    ? "Re-importing CSV files and refreshing portfolio..."
+    ? "Checking the import folder and refreshing portfolio..."
     : "Loading portfolio data...";
+  const aiScopeKey = selectedAccountId ?? "all";
+  const generateAIAnalysis = useCallback(async () => {
+    const cached = aiAnalyses[aiScopeKey];
+    if (cached) return cached;
+    const result = await analyzePortfolio(selectedAccountId);
+    setAiAnalyses((current) => ({ ...current, [aiScopeKey]: result }));
+    return result;
+  }, [aiAnalyses, aiScopeKey, selectedAccountId]);
+
+  const publicPath = window.location.pathname.replace(/\/$/, "") as "/terms" | "/privacy" | "/cookies" | "";
+  if (["/terms", "/privacy", "/cookies"].includes(publicPath)) {
+    return <LegalPage kind={publicPath.slice(1) as "terms" | "privacy" | "cookies"} />;
+  }
+
+  if (requiresAuth && (authChecking || !signedIn)) {
+    if (authChecking) {
+      return (
+        <div className="flex min-h-screen items-center justify-center">
+          <LoadingPanel message="Checking your session..." />
+        </div>
+      );
+    }
+    return (
+      <PublicLanding
+        onSignIn={() => {
+          loginWithCognito();
+        }}
+        onSignUp={() => {
+          signupWithCognito();
+        }}
+      />
+    );
+  }
+
+  const periodSelector = (
+    <ActivityPeriodFilter
+      period={activityPeriod}
+      onChange={handleActivityPeriodChange}
+      disabled={loading}
+    />
+  );
+
+  const reconciliationPanel = isCheckingView ? (
+    <CheckingReconciliationPanel
+      transactions={transactions}
+      activityPeriod={activityPeriod}
+      selectedMonth={selectedActivityMonth}
+      selectedDate={selectedActivityDate}
+      onSelectDate={setSelectedActivityDate}
+      selectedQuarter={selectedActivityQuarter}
+      onSelectQuarter={setSelectedActivityQuarter}
+      selectedYear={selectedActivityYear}
+      onSelectYear={setSelectedActivityYear}
+      statements={checkingStatements}
+      selectedStatementId={selectedCheckingStatementId}
+      onSelectStatement={handleStatementChange}
+    />
+  ) : null;
+
+  const checkingActivityPanel = isCheckingView ? (
+    <CheckingActivityPanel
+      transactions={transactions}
+      currentBalance={dashboard.cash_value.amount}
+      periodLabel={activityPeriodLabel}
+      activityPeriod={activityPeriod}
+      selectedMonth={selectedActivityMonth}
+      onSelectMonth={setSelectedActivityMonth}
+      selectedDate={selectedActivityDate}
+      onSelectDate={setSelectedActivityDate}
+      selectedQuarter={selectedActivityQuarter}
+      onSelectQuarter={setSelectedActivityQuarter}
+      selectedYear={selectedActivityYear}
+      onSelectYear={setSelectedActivityYear}
+      statements={checkingStatements}
+      selectedStatementId={selectedCheckingStatementId}
+      onSelectStatement={handleStatementChange}
+      periodSelector={periodSelector}
+      showTransactions
+      showAnalysis
+    />
+  ) : null;
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-ink-200 bg-ink-50/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-5 px-3 py-4">
+    <div className="midas-workspace min-h-screen">
+      <header className="midas-header border-b border-ink-200 bg-ink-50/95 backdrop-blur">
+        <div className="flex w-full items-center justify-between gap-5 px-4 py-4">
           <div className="flex min-w-0 items-center gap-4">
-            <div
-              className="flex h-11 w-11 items-center justify-center border border-primary-500/30 bg-ink-100 text-primary-500 rounded-sm"
-            >
-              <WalletCards size={23} aria-hidden="true" />
-            </div>
+            <EmeraldMark compact />
             <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold text-ink-900">Portfolio Tracker</h1>
-              <p className="truncate text-sm text-ink-500">Real account tracking workspace</p>
+              <h1 className="midas-header-wordmark truncate text-ink-900">Emerald</h1>
+              <p className="midas-header-caption truncate text-ink-500">Your personal portfolio workspace</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button className="icon-button" onClick={() => setImportOpen(true)} title="Import CSV">
+            <DataExportButton
+              accounts={tabAccounts}
+              selectedAccountId={selectedAccountId}
+              dashboard={dashboard}
+              portfolioCache={portfolioCache}
+              analysis={aiAnalyses[aiScopeKey] ?? null}
+              onGenerateAnalysis={generateAIAnalysis}
+              disabled={loading || !hasRealAccounts || overviewSelected || !selectedAccountId}
+              onNotice={(message) => {
+                setError(null);
+                setLaunchNotice(message);
+              }}
+              onError={(message) => {
+                setLaunchNotice(null);
+                setError(message);
+              }}
+            />
+            <button className="icon-button" onClick={() => setImportOpen(true)} title="Import files">
               <Upload size={18} aria-hidden="true" />
             </button>
             <button
               className="icon-button"
-              onClick={() => void reimportAndRefresh()}
+              onClick={() => void (folderImports ? reimportAndRefresh() : refresh())}
               disabled={loading}
-              title={loading ? "Re-importing from watch folder..." : "Re-import from watch folder"}
+              title={folderImports ? (loading ? "Re-importing from watch folder..." : "Re-import from watch folder") : "Refresh portfolio"}
             >
               <RefreshCw size={18} aria-hidden="true" className={loading ? "animate-spin" : undefined} />
             </button>
+            <div className="relative z-[70]">
+                <button
+                  className="icon-button"
+                  onClick={() => {
+                    setAccountSection("details");
+                    setAccountNotice(null);
+                    setAccountWindowOpen(true);
+                  }}
+                  title="Account settings"
+                  aria-label="Open account settings"
+                >
+                  <Settings size={20} aria-hidden="true" />
+                </button>
+            </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-3 py-6">
-        {!loading ? (
-          <AccountTabs
-            accounts={tabAccounts}
-            selectedAccountId={selectedAccountId}
-            onChange={handleAccountChange}
-          />
-        ) : null}
+      {!loading ? (
+        <aside
+          className={`app-account-sidebar ${accountSidebarOpen ? "is-open" : "is-collapsed"}`}
+          aria-label="Portfolio accounts"
+        >
+          <div className="app-account-sidebar-top">
+            <p className="account-filter-eyebrow">Portfolio view</p>
+            <button
+              type="button"
+              className={`app-account-sidebar-overview account-tab ${overviewSelected ? "ui-active" : ""}`}
+              aria-current={overviewSelected ? "page" : undefined}
+              onClick={handleOverviewChange}
+            >
+              <LayoutDashboard size={17} aria-hidden="true" />
+              <span>Overview</span>
+            </button>
+            <button
+              type="button"
+              className="app-account-sidebar-toggle"
+              aria-expanded={accountSidebarOpen}
+              aria-controls="uploaded-accounts-list"
+              onClick={() => setAccountSidebarOpen((open) => !open)}
+            >
+              <span className="app-account-sidebar-toggle-label">Accounts</span>
+              <span className={`app-account-sidebar-toggle-icon ${accountSidebarOpen ? "is-expanded" : ""}`} aria-hidden="true" />
+            </button>
+          </div>
+          {accountSidebarOpen ? (
+            <div id="uploaded-accounts-list" className="app-account-sidebar-list">
+              <AccountTabs
+                accounts={tabAccounts}
+                selectedAccountId={selectedAccountId}
+                overviewSelected={overviewSelected}
+                onChange={handleAccountChange}
+              />
+            </div>
+          ) : null}
+        </aside>
+      ) : null}
 
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      {accountWindowOpen ? (
+        <div className="account-modal-backdrop" role="presentation" onClick={() => setAccountWindowOpen(false)}>
+          <section
+            className="account-settings-window"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-window-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <aside className="account-settings-sidebar">
+              <div className="account-sidebar-profile">
+                <div className="min-w-0">
+                  <p>Account</p>
+                  <span>{getSignedInEmail() ?? "Signed-in account"}</span>
+                </div>
+              </div>
+              <nav className="account-sidebar-nav" aria-label="Account settings sections">
+                <button type="button" className={accountSection === "details" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("details"); }}>
+                  <UserRound size={17} aria-hidden="true" /> Account Details
+                </button>
+                <button type="button" className={accountSection === "privacy" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("privacy"); }}>
+                  <CircleHelp size={17} aria-hidden="true" /> Data &amp; Privacy
+                </button>
+                <button type="button" className={accountSection === "subscription" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("subscription"); }}>
+                  <WalletCards size={17} aria-hidden="true" /> Manage Subscription
+                </button>
+              </nav>
+              <button type="button" className="account-sidebar-signout" onClick={() => logoutWithCognito()}>
+                <ArrowUpRight size={17} aria-hidden="true" /> Sign out
+              </button>
+            </aside>
+            <div className="account-settings-content">
+              <div className="account-settings-titlebar">
+                <div>
+                  <p className="account-modal-eyebrow">Emerald account</p>
+                  <h2 id="account-window-title">
+                    {accountSection === "details" ? "Account Details" : accountSection === "privacy" ? "Data & Privacy" : "Manage Subscription"}
+                  </h2>
+                </div>
+                <button type="button" className="icon-button" onClick={() => setAccountWindowOpen(false)} aria-label="Close account window">
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              {accountNotice ? <p className="account-inline-notice" role="status">{accountNotice}</p> : null}
+
+              {accountSection === "details" ? (
+                <AccountDetailsPanel
+                  email={getSignedInEmail()}
+                  authEnabled={requiresAuth}
+                  onDeleted={() => window.location.assign("/")}
+                />
+              ) : accountSection === "privacy" ? (
+                <div className="account-details-content">
+                  <section className="account-detail-section">
+                    <h3>Data &amp; Privacy</h3>
+                    <p className="account-section-copy">Your imported statements, holdings, and transactions are kept with your account and protected by authenticated access.</p>
+                    <div className="account-detail-row">
+                      <span>Portfolio data</span>
+                      <small>Stored for your account only</small>
+                    </div>
+                    <div className="account-detail-row">
+                      <span>Source statements</span>
+                      <small>Available in your private import library</small>
+                    </div>
+                    <button type="button" className="secondary-button" onClick={handleDataExport} disabled={dataExportBusy}>
+                      {dataExportBusy ? "Preparing export…" : "Request data export"}
+                    </button>
+                    <div className="account-ai-disclosure">
+                      <strong>Emerald AI disclosures</strong>
+                      <p>Emerald AI may process limited portfolio facts from your imported data to provide general educational explanations. It is not a registered investment adviser, broker-dealer, financial planner, tax adviser, or fiduciary, and does not provide personalized recommendations to buy, sell, or hold securities. Review its limitations before relying on any output.</p>
+                    </div>
+                  </section>
+                </div>
+              ) : (
+                <div className="subscription-content">
+                  <p className="account-section-copy">Start with the essentials, then add more room for accounts, history, and insight as your financial picture grows.</p>
+                  <div className="subscription-grid">
+                    {subscriptionPlans.map((plan) => (
+                      <article key={plan.id} className={`subscription-tier${plan.featured ? " subscription-tier-featured" : ""}`}>
+                        <div>
+                          <p className="subscription-tier-label">{plan.name}</p>
+                          <p className="subscription-price">{plan.price} <small>/ month</small></p>
+                          <p className="subscription-annual-price">or {plan.annualPrice} / year</p>
+                          <p className="subscription-description">{plan.description}</p>
+                        </div>
+                        <ul>
+                          {plan.features.map((feature) => (
+                            <li key={feature}><Check size={15} aria-hidden="true" /> {feature}</li>
+                          ))}
+                        </ul>
+                        {plan.id === "basic" ? (
+                          <span className="subscription-current">Current plan</span>
+                        ) : (
+                          <button type="button" className={`${plan.featured ? "secondary-button" : "command-button"} subscription-action`} onClick={() => setAccountNotice(`${plan.name} checkout is coming soon. Your account remains on Basic until billing is connected.`)}>
+                            Choose {plan.name}
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                  <p className="subscription-footnote">Annual plans save the equivalent of two months. Checkout, billing, and plan enforcement will be connected before paid access is enabled.</p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      <main className={`app-main px-3 py-6 ${isCheckingView ? "checking-page-main" : ""} ${accountSidebarOpen ? "account-sidebar-open" : "account-sidebar-collapsed"}`}>
+        <div className={`account-workspace ${isCheckingView ? "checking-page-layout" : ""}`}>
+          <div className="account-workspace-content">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           {!loading && hasRealAccounts ? (
             <nav className="flex gap-1 border border-ink-200 bg-panel p-1">
               {visibleViews.map((view) => {
@@ -457,7 +974,7 @@ export default function App() {
                   <button
                     key={view.id}
                     className={`flex h-10 items-center gap-2 px-4 text-sm font-semibold transition ${
-                      active ? "ui-active" : "text-ink-600 hover:bg-primary-50 hover:text-primary-500"
+                      active ? "ui-active" : "text-ink-900 hover:bg-primary-50 hover:text-primary-500"
                     }`}
                     
                     onClick={() => setActiveView(view.id)}
@@ -472,7 +989,7 @@ export default function App() {
             <div className="h-10" aria-hidden="true" />
           )}
           <div className="text-sm text-ink-500">
-            {loading ? "Loading..." : `Updated ${lastUpdated}`}
+            {loading ? "Loading..." : lastUpdated === "Pending" ? "Update pending" : `Updated ${lastUpdated}`}
           </div>
         </div>
 
@@ -495,52 +1012,62 @@ export default function App() {
         ) : showEmptyImportState ? (
           <EmptyPortfolioState onImport={() => setImportOpen(true)} />
         ) : (
-          <>
-            <ActivityPeriodFilter
-              period={activityPeriod}
-              onChange={setActivityPeriod}
-              selectedMonth={selectedActivityMonth}
-              disabled={loading}
-            />
-
+          <div className={isCheckingView ? "checking-activity-layout" : undefined}>
             {activeView === "overview" ? (
+              isCheckingView ? checkingActivityPanel : (
               <div className="space-y-5">
-                {isCheckingView ? (
-                  <CheckingActivityPanel
-                    transactions={transactions}
-                    accountLabel={selectedAccountLabel}
-                    currentBalance={dashboard.cash_value.amount}
-                    periodLabel={activityPeriodLabel}
-                    activityPeriod={activityPeriod}
-                    selectedMonth={selectedActivityMonth}
-                    onSelectMonth={setSelectedActivityMonth}
-                    statements={checkingStatements}
-                    selectedStatementId={selectedCheckingStatementId}
-                    onSelectStatement={setSelectedCheckingStatementId}
-                  />
-                ) : (
-                  <>
-                    <section className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
+                <>
+                    <section className="portfolio-summary portfolio-summary-three surface" aria-label="Portfolio overview">
                       <MetricCard
-                        label="Market Value"
-                        value={formatMoney(dashboard.total_market_value)}
-                        detail={metricsDetail}
+                        label="Total Balance"
+                        value={formatMoney(totalBalanceMoney)}
+                        detail={overviewSelected ? "Investments, investment cash, and checking cash" : "Investments and cash in this account"}
                         icon={WalletCards}
                         tone="green"
                       />
                       <MetricCard
+                        label={accountIsChecking ? "Cash Balance" : "Investments"}
+                        value={formatMoney(accountIsChecking ? dashboard.total_market_value : investmentMoney)}
+                        detail={accountIsChecking
+                          ? "Checking account balance"
+                          : overviewSelected
+                            ? `${dashboard.holdings.length} holdings · investment cash included`
+                            : `${investedHoldings.length} holdings · cash shown separately`}
+                        icon={accountIsChecking ? ShieldCheck : TrendingUp}
+                        tone={accountIsChecking ? "amber" : "blue"}
+                      />
+                      {overviewSelected || !accountIsChecking ? (
+                        <MetricCard
+                          label={overviewSelected ? "Checking Cash" : "Cash Holdings"}
+                          value={formatMoney(overviewSelected ? checkingCashMoney : dashboard.cash_value)}
+                          detail={overviewSelected
+                            ? `${cashAccountCount} checking ${cashAccountCount === 1 ? "account" : "accounts"} combined`
+                            : "Cash and money-market positions in this account"}
+                          icon={ShieldCheck}
+                          tone="amber"
+                        />
+                      ) : null}
+                    </section>
+
+                    <PerformanceChart
+                      points={dashboard.performance}
+                      accountLabel={selectedAccountLabel}
+                      period={performancePeriod}
+                      onPeriodChange={setPerformancePeriod}
+                    />
+
+                    <section className="portfolio-summary portfolio-summary-three surface" aria-label="Portfolio performance details">
+                      <MetricCard
                         label="Today's Gain"
-                        value={
-                          <span className={dailyGainTone}>{formatMoney(dashboard.total_daily_gain_loss)}</span>
-                        }
-                        detail={formatPercent(dashboard.total_daily_gain_loss_percent)}
+                        value={<span className={dailyGainTone}>{formatMoney(dashboard.total_daily_gain_loss)}</span>}
+                        detail={<span className={signedToneClass(dashboard.total_daily_gain_loss_percent)}>{formatPercent(dashboard.total_daily_gain_loss_percent)}</span>}
                         icon={TrendingUp}
                         tone="blue"
                       />
                       <MetricCard
                         label="Unrealized Gain"
                         value={<span className={gainTone}>{formatMoney(dashboard.total_unrealized_gain_loss)}</span>}
-                        detail={formatPercent(dashboard.total_unrealized_gain_loss_percent)}
+                        detail={<span className={signedToneClass(dashboard.total_unrealized_gain_loss_percent)}>{formatPercent(dashboard.total_unrealized_gain_loss_percent)}</span>}
                         icon={ArrowUpRight}
                         tone="blue"
                       />
@@ -551,53 +1078,38 @@ export default function App() {
                         icon={Banknote}
                         tone="slate"
                       />
-                      <MetricCard
-                        label="Cash"
-                        value={formatMoney(dashboard.cash_value)}
-                        detail="Core and money market"
-                        icon={ShieldCheck}
-                        tone="amber"
-                      />
                     </section>
 
                     {!selectedAccountId && dashboard.account_daily_gains.length > 0 ? (
                       <AccountDailyGains gains={dashboard.account_daily_gains} />
                     ) : null}
 
-                    <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(360px,0.9fr)] gap-5">
-                      <PerformanceChart points={dashboard.performance} accountLabel={selectedAccountLabel} />
+                    <HoldingsTable holdings={dashboard.holdings} onSelectHolding={setSelectedHolding} />
+
+                    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(420px,1fr)]">
                       <AllocationChart allocation={dashboard.allocation} />
                     </div>
-
-                    <HoldingsTable holdings={dashboard.holdings} onSelectHolding={setSelectedHolding} />
-                  </>
-                )}
+                </>
               </div>
+              )
             ) : null}
 
-            {activeView === "holdings" && !isCheckingView ? (
-              <HoldingsTable holdings={dashboard.holdings} onSelectHolding={setSelectedHolding} />
-            ) : null}
             {activeView === "activity" ? (
               isCheckingView ? (
-                <CheckingActivityPanel
-                  transactions={transactions}
-                  accountLabel={selectedAccountLabel}
-                  currentBalance={dashboard.cash_value.amount}
-                  periodLabel={activityPeriodLabel}
-                  activityPeriod={activityPeriod}
-                  selectedMonth={selectedActivityMonth}
-                  onSelectMonth={setSelectedActivityMonth}
-                  statements={checkingStatements}
-                  selectedStatementId={selectedCheckingStatementId}
-                  onSelectStatement={setSelectedCheckingStatementId}
-                />
+                checkingActivityPanel
               ) : (
                 <TransactionsTable transactions={detailTransactions} />
               )
             ) : null}
-          </>
+          </div>
         )}
+          </div>
+          {isCheckingView && !loading ? (
+            <aside className="account-reconciliation-column" aria-label="Statement reconciliation">
+              {reconciliationPanel}
+            </aside>
+          ) : null}
+        </div>
       </main>
 
       <ImportPanel
@@ -607,6 +1119,7 @@ export default function App() {
       />
 
       <SecurityDetailPanel holding={selectedHolding} onClose={() => setSelectedHolding(null)} />
+      <EmeraldAIChat key={aiScopeKey} accountId={selectedAccountId} disabled={loading || !hasRealAccounts} />
     </div>
   );
 }

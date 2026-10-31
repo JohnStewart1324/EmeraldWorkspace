@@ -13,7 +13,7 @@ import type { Holding } from "../types/portfolio";
 import type { MarketRange, SecurityMarketData } from "../types/market";
 import { marketRangeOptions } from "../types/market";
 import { fetchSecurityMarketData, getErrorMessage } from "../lib/api";
-import { formatMoney, formatPercent } from "../lib/format";
+import { formatMoney, formatPercent, signedToneClass } from "../lib/format";
 import { chartValueDomain, formatChartMoneyAxis } from "../lib/chartDomain";
 import { chartTheme } from "../lib/theme";
 
@@ -82,7 +82,7 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
   }
 
   const isPositive = (marketData?.change ?? 0) >= 0;
-  const changeTone = isPositive ? "text-primary-700" : "text-red-700";
+  const changeTone = signedToneClass(marketData?.change_percent ?? marketData?.change ?? 0);
   const strokeColor = isPositive ? chartTheme.gainStroke : chartTheme.lossStroke;
   const fillId = isPositive ? "securityGainFill" : "securityLossFill";
 
@@ -197,12 +197,12 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
                       borderRadius: 2,
                       border: `1px solid ${chartTheme.tooltipBorder}`,
                       backgroundColor: chartTheme.tooltipBg,
-                      color: "#e8f4ff",
+                      color: chartTheme.text,
                       boxShadow: chartTheme.tooltipShadow
                     }}
                   />
                   <Area
-                    type="monotone"
+                    type="linear"
                     dataKey="close"
                     stroke={strokeColor}
                     strokeWidth={2}

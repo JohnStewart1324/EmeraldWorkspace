@@ -2,10 +2,21 @@ from datetime import UTC, date, datetime
 from uuid import UUID as PyUUID
 from uuid import uuid4
 
-from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.authentication import LOCAL_OWNER_ID
 from app.infrastructure.database import Base
 
 
@@ -13,10 +24,29 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-class IntegrationConnectionModel(Base):
+class UserOwned:
+    owner_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, default=LOCAL_OWNER_ID, index=True
+    )
+
+
+class PortfolioAIUsageModel(UserOwned, Base):
+    __tablename__ = "portfolio_ai_usage"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    scope_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    free_breakdown_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    free_chat_prompts_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class IntegrationConnectionModel(UserOwned, Base):
     __tablename__ = "integration_connections"
 
-    id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     provider: Mapped[str] = mapped_column(String(64), index=True)
     institution_name: Mapped[str] = mapped_column(String(160))
     external_item_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -31,19 +61,20 @@ class IntegrationConnectionModel(Base):
     accounts: Mapped[list["AccountModel"]] = relationship(back_populates="connection")
 
 
-class AccountModel(Base):
+class AccountModel(UserOwned, Base):
     __tablename__ = "accounts"
     __table_args__ = (
         UniqueConstraint(
+            "owner_id",
             "provider",
             "provider_account_id",
             name="uq_accounts_provider_account",
         ),
     )
 
-    id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     connection_id: Mapped[PyUUID | None] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("integration_connections.id", ondelete="SET NULL"),
         nullable=True,
     )
@@ -69,17 +100,18 @@ class AccountModel(Base):
     )
 
 
-class SecurityModel(Base):
+class SecurityModel(UserOwned, Base):
     __tablename__ = "securities"
     __table_args__ = (
         UniqueConstraint(
+            "owner_id",
             "provider",
             "provider_security_id",
             name="uq_securities_provider_security",
         ),
     )
 
-    id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     provider: Mapped[str] = mapped_column(String(64))
     provider_security_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
     symbol: Mapped[str] = mapped_column(String(32), index=True)
@@ -99,10 +131,11 @@ class SecurityModel(Base):
     )
 
 
-class HoldingModel(Base):
+class HoldingModel(UserOwned, Base):
     __tablename__ = "holdings"
     __table_args__ = (
         UniqueConstraint(
+            "owner_id",
             "account_id",
             "security_id",
             "as_of",
@@ -110,9 +143,13 @@ class HoldingModel(Base):
         ),
     )
 
-    id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    account_id: Mapped[PyUUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
-    security_id: Mapped[PyUUID] = mapped_column(ForeignKey("securities.id", ondelete="CASCADE"))
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    account_id: Mapped[PyUUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE")
+    )
+    security_id: Mapped[PyUUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("securities.id", ondelete="CASCADE")
+    )
     quantity: Mapped[Numeric] = mapped_column(Numeric(28, 8))
     cost_basis: Mapped[Numeric] = mapped_column(Numeric(18, 4))
     market_value: Mapped[Numeric] = mapped_column(Numeric(18, 4))
@@ -126,15 +163,20 @@ class HoldingModel(Base):
     security: Mapped[SecurityModel] = relationship(back_populates="holdings")
 
 
-class InvestmentTransactionModel(Base):
+class InvestmentTransactionModel(UserOwned, Base):
     __tablename__ = "investment_transactions"
     __table_args__ = (
-        UniqueConstraint("provider", "provider_transaction_id", name="uq_transactions_provider_id"),
+        UniqueConstraint(
+            "owner_id", "provider", "provider_transaction_id", name="uq_transactions_provider_id"
+        ),
     )
 
-    id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    account_id: Mapped[PyUUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    account_id: Mapped[PyUUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE")
+    )
     security_id: Mapped[PyUUID | None] = mapped_column(
+        Uuid(as_uuid=True),
         ForeignKey("securities.id", ondelete="SET NULL"),
         nullable=True,
     )
@@ -155,18 +197,44 @@ class InvestmentTransactionModel(Base):
     security: Mapped[SecurityModel | None] = relationship(back_populates="transactions")
 
 
-class CheckingStatementModel(Base):
+class MerchantCategoryRuleModel(UserOwned, Base):
+    __tablename__ = "merchant_category_rules"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_id",
+            "account_id",
+            "merchant_key",
+            name="uq_merchant_category_rule",
+        ),
+    )
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    account_id: Mapped[PyUUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    merchant_key: Mapped[str] = mapped_column(String(240))
+    category: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class CheckingStatementModel(UserOwned, Base):
     __tablename__ = "checking_statements"
     __table_args__ = (
         UniqueConstraint(
+            "owner_id",
             "account_id",
             "source_file_name",
             name="uq_checking_statements_account_file",
         ),
     )
 
-    id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    account_id: Mapped[PyUUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    account_id: Mapped[PyUUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE")
+    )
     provider: Mapped[str] = mapped_column(String(64), index=True)
     source_file_name: Mapped[str] = mapped_column(String(240))
     period_start: Mapped[date] = mapped_column(Date, index=True)
@@ -181,3 +249,26 @@ class CheckingStatementModel(Base):
     )
 
     account: Mapped[AccountModel] = relationship(back_populates="checking_statements")
+
+
+class ImportFileModel(UserOwned, Base):
+    __tablename__ = "import_files"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "file_path", "content_hash", name="uq_import_files_path_hash"),
+    )
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    file_path: Mapped[str] = mapped_column(String(1024))
+    storage_key: Mapped[str | None] = mapped_column(String(1024), nullable=True, index=True)
+    file_name: Mapped[str] = mapped_column(String(240), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    modified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    accounts: Mapped[int] = mapped_column(Integer, default=0)
+    holdings: Mapped[int] = mapped_column(Integer, default=0)
+    transactions: Mapped[int] = mapped_column(Integer, default=0)
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

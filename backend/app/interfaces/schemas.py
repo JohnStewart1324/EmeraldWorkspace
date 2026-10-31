@@ -160,9 +160,7 @@ class PortfolioDashboardResponse(BaseModel):
             total_unrealized_gain_loss=MoneyResponse.from_domain(
                 snapshot.total_unrealized_gain_loss
             ),
-            total_unrealized_gain_loss_percent=_float(
-                snapshot.total_unrealized_gain_loss_percent
-            ),
+            total_unrealized_gain_loss_percent=_float(snapshot.total_unrealized_gain_loss_percent),
             total_daily_gain_loss=MoneyResponse.from_domain(
                 daily_gain_summary.total if daily_gain_summary else Money.usd("0")
             ),
@@ -173,7 +171,9 @@ class PortfolioDashboardResponse(BaseModel):
             holdings=[
                 HoldingResponse.from_domain(
                     holding,
-                    daily_gain=holding_gains[holding.id].amount if holding.id in holding_gains else None,
+                    daily_gain=holding_gains[holding.id].amount
+                    if holding.id in holding_gains
+                    else None,
                     daily_gain_percent=(
                         holding_gains[holding.id].percent if holding.id in holding_gains else None
                     ),
@@ -207,6 +207,35 @@ class PortfolioDashboardBatchResponse(BaseModel):
     dashboards: dict[str, PortfolioDashboardResponse]
 
 
+class PortfolioAIAnalysisRequest(BaseModel):
+    account_id: UUID | None = None
+
+
+class PortfolioAIAnalysisResponse(BaseModel):
+    headline: str
+    summary: str
+    highlights: list[str]
+    watchouts: list[str]
+    next_steps: list[str]
+    disclaimer: str
+    generated_at: datetime
+    data_as_of: datetime | None
+    free_breakdown_used: bool = True
+
+
+class PortfolioAIChatRequest(BaseModel):
+    account_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=1200)
+
+
+class PortfolioAIChatResponse(BaseModel):
+    reply: str
+    visuals: list[dict]
+    disclaimer: str
+    free_chat_prompts_used: int
+    free_chat_prompts_remaining: int
+
+
 class TransactionResponse(BaseModel):
     id: UUID
     account_name: str
@@ -237,6 +266,16 @@ class TransactionResponse(BaseModel):
             fees=MoneyResponse.from_domain(transaction.fees),
             description=transaction.description,
         )
+
+
+class TransactionCategoryUpdateRequest(BaseModel):
+    category: str = Field(min_length=1, max_length=80, pattern=r"^[a-z_]+$")
+
+
+class TransactionCategoryUpdateResponse(BaseModel):
+    merchant: str
+    category: str
+    updated_transactions: int
 
 
 class LinkTokenRequest(BaseModel):
@@ -323,11 +362,40 @@ class CsvDirectorySettingsUpdateRequest(BaseModel):
     directory_path: str
 
 
+class ImportInboxItemResponse(BaseModel):
+    id: UUID
+    file_name: str
+    file_path: str
+    size_bytes: int
+    modified_at: datetime
+    status: str
+    message: str | None
+    kind: str | None
+    accounts: int
+    holdings: int
+    transactions: int
+    discovered_at: datetime
+    imported_at: datetime | None
+
+
+class ImportInboxResponse(BaseModel):
+    watching: bool
+    directory_path: str
+    items: list[ImportInboxItemResponse]
+
+
 class ImportDataClearResponse(BaseModel):
     accounts: int
     securities: int
     holdings: int
     transactions: int
+
+
+class DataExportResponse(BaseModel):
+    download_url: str
+    expires_at: datetime
+    expires_in_seconds: int
+    source_files_included: int
 
 
 class CsvBatchImportResponse(BaseModel):
@@ -409,6 +477,17 @@ class CheckingStatementResponse(BaseModel):
             net_spending=float(statement.net_spending.amount),
             reconciled=balance_change == transaction_net,
         )
+
+
+class PortfolioReportEmailRequest(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    html_body: str = Field(min_length=1, max_length=900_000)
+    text_body: str = Field(min_length=1, max_length=200_000)
+
+
+class PortfolioReportEmailResponse(BaseModel):
+    delivered_to: str
+    message_id: str
 
 
 class MarketHistoryPointResponse(BaseModel):

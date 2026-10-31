@@ -1,19 +1,20 @@
-from dataclasses import dataclass
 import calendar
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import Select, desc, func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
+from app.application.merchant_category_rules import merchant_fingerprint
+from app.application.transaction_categories import resolve_checking_category
 from app.application.ports import (
     IntegrationRepository,
     InvestmentSyncResult,
     StoredConnection,
 )
-from app.domain.accounts.entities import BrokerageAccount, is_investment_account
+from app.domain.accounts.entities import CASH_ACCOUNT_TYPES, BrokerageAccount
 from app.domain.common import Money
 from app.domain.portfolio.entities import (
     AllocationSlice,
@@ -29,8 +30,10 @@ from app.infrastructure.models import (
     AccountModel,
     CheckingStatementModel,
     HoldingModel,
+    ImportFileModel,
     IntegrationConnectionModel,
     InvestmentTransactionModel,
+    MerchantCategoryRuleModel,
     SecurityModel,
 )
 
@@ -124,7 +127,14 @@ class SQLAlchemyPortfolioReadRepository:
 
     def _investment_account_ids(self) -> list[UUID]:
         rows = self._session.scalars(
-            select(AccountModel.id).where(AccountModel.account_type != "checking")
+            select(AccountModel.id).where(AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES))
+        ).all()
+        return list(rows)
+
+    def _portfolio_value_account_ids(self) -> list[UUID]:
+        cash_only_types = CASH_ACCOUNT_TYPES - {"checking"}
+        rows = self._session.scalars(
+            select(AccountModel.id).where(AccountModel.account_type.notin_(cash_only_types))
         ).all()
         return list(rows)
 
@@ -196,7 +206,7 @@ class SQLAlchemyPortfolioReadRepository:
                 & (HoldingModel.as_of == latest_holdings.c.latest_as_of),
             )
             .join(AccountModel, AccountModel.id == HoldingModel.account_id)
-            .where(AccountModel.account_type != "checking")
+                .where(AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES))
             .options(joinedload(HoldingModel.account), joinedload(HoldingModel.security))
             .order_by(desc(HoldingModel.market_value))
         )
@@ -255,15 +265,17 @@ class SQLAlchemyPortfolioReadRepository:
         )
         if account_id is not None:
             query = query.where(CheckingStatementModel.account_id == account_id)
-        return [self._checking_statement_from_model(row) for row in self._session.scalars(query).all()]
+        return [
+            self._checking_statement_from_model(row) for row in self._session.scalars(query).all()
+        ]
 
     def _performance_points(self, account_id: UUID | None = None) -> list[PerformancePoint]:
         if account_id is not None:
             return self._performance_points_for_accounts([account_id])
-        investment_ids = self._investment_account_ids()
-        if not investment_ids:
+        portfolio_value_ids = self._portfolio_value_account_ids()
+        if not portfolio_value_ids:
             return []
-        return self._performance_points_for_accounts(investment_ids)
+        return self._performance_points_for_accounts(portfolio_value_ids)
 
     def _performance_points_for_accounts(self, account_ids: list[UUID]) -> list[PerformancePoint]:
         rows = self._session.execute(
@@ -359,7 +371,12 @@ class SQLAlchemyPortfolioReadRepository:
             account_name=row.account.name,
             security=self._security_from_model(row.security) if row.security else None,
             transaction_type=row.transaction_type,
-            category=row.category,
+            category=resolve_checking_category(
+                row.description,
+                row.transaction_type,
+                Decimal(row.amount),
+                row.category,
+            ),
             trade_date=row.trade_date,
             settle_date=row.settle_date,
             quantity=Decimal(row.quantity) if row.quantity is not None else None,
@@ -495,7 +512,13 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
 
 
 class SQLAlchemyCsvImportRepository:
-    IMPORT_PROVIDERS = {"fidelity_csv", "chase_csv", "chase_pdf", "chase_import"}
+    IMPORT_PROVIDERS = {
+        "fidelity_csv",
+        "chase_csv",
+        "chase_pdf",
+        "chase_import",
+        "ofx_import",
+    }
 
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -573,14 +596,21 @@ class SQLAlchemyCsvImportRepository:
             ).all()
         )
 
-        transaction_count = self._session.query(InvestmentTransactionModel).filter(
-            InvestmentTransactionModel.provider.in_(self.IMPORT_PROVIDERS)
-        ).delete(synchronize_session=False)
+        transaction_count = (
+            self._session.query(InvestmentTransactionModel)
+            .filter(InvestmentTransactionModel.provider.in_(self.IMPORT_PROVIDERS))
+            .delete(synchronize_session=False)
+        )
         holding_count = 0
         if account_ids:
-            holding_count = self._session.query(HoldingModel).filter(
-                HoldingModel.account_id.in_(account_ids)
+            self._session.query(CheckingStatementModel).filter(
+                CheckingStatementModel.account_id.in_(account_ids)
             ).delete(synchronize_session=False)
+            holding_count = (
+                self._session.query(HoldingModel)
+                .filter(HoldingModel.account_id.in_(account_ids))
+                .delete(synchronize_session=False)
+            )
             self._session.query(AccountModel).filter(AccountModel.id.in_(account_ids)).delete(
                 synchronize_session=False
             )
@@ -588,6 +618,11 @@ class SQLAlchemyCsvImportRepository:
             self._session.query(SecurityModel).filter(SecurityModel.id.in_(security_ids)).delete(
                 synchronize_session=False
             )
+
+        # Keep the ledger so the watcher does not immediately reimport cleared files.
+        self._session.query(ImportFileModel).filter(
+            ImportFileModel.status.in_(["imported", "duplicate", "detected"])
+        ).update({"status": "cleared", "message": "Local imported data was cleared."})
 
         self._session.commit()
         return {
@@ -610,7 +645,7 @@ class SQLAlchemyCsvImportRepository:
         self._writer.insert_holdings(account_ids, security_ids, result)
         self._writer.upsert_transactions(provider, account_ids, security_ids, result)
         self._writer.upsert_checking_statements(provider, account_ids, result)
-        self._session.commit()
+        self._session.flush()
         return {
             "accounts": len(result.accounts),
             "securities": len(result.securities),
@@ -631,29 +666,34 @@ class SQLAlchemyInvestmentDataWriter:
     ) -> dict[str, UUID]:
         ids: dict[str, UUID] = {}
         for account in result.accounts:
-            stmt = insert(AccountModel).values(
-                connection_id=connection_id,
-                provider=provider,
-                provider_account_id=account.provider_account_id,
-                name=account.name,
-                mask=account.mask,
-                account_type=account.account_type,
-                institution_name=account.institution_name,
-                currency=account.currency,
+            row = self._session.scalar(
+                select(AccountModel).where(
+                    AccountModel.provider == provider,
+                    AccountModel.provider_account_id == account.provider_account_id,
+                )
             )
-            stmt = stmt.on_conflict_do_update(
-                constraint="uq_accounts_provider_account",
-                set_={
-                    "connection_id": connection_id,
-                    "name": account.name,
-                    "mask": account.mask,
-                    "account_type": account.account_type,
-                    "institution_name": account.institution_name,
-                    "currency": account.currency,
-                    "updated_at": datetime.now(UTC),
-                },
-            ).returning(AccountModel.id)
-            ids[account.provider_account_id] = self._session.execute(stmt).scalar_one()
+            if row is None:
+                row = AccountModel(
+                    connection_id=connection_id,
+                    provider=provider,
+                    provider_account_id=account.provider_account_id,
+                    name=account.name,
+                    mask=account.mask,
+                    account_type=account.account_type,
+                    institution_name=account.institution_name,
+                    currency=account.currency,
+                )
+                self._session.add(row)
+            else:
+                row.connection_id = connection_id
+                row.name = account.name
+                row.mask = account.mask
+                row.account_type = account.account_type
+                row.institution_name = account.institution_name
+                row.currency = account.currency
+                row.updated_at = datetime.now(UTC)
+            self._session.flush()
+            ids[account.provider_account_id] = row.id
         return ids
 
     def upsert_securities(
@@ -663,29 +703,34 @@ class SQLAlchemyInvestmentDataWriter:
     ) -> dict[str, UUID]:
         ids: dict[str, UUID] = {}
         for security in result.securities:
-            stmt = insert(SecurityModel).values(
-                provider=provider,
-                provider_security_id=security.provider_security_id,
-                symbol=security.symbol,
-                name=security.name,
-                security_type=security.security_type,
-                cusip=security.cusip,
-                isin=security.isin,
-                currency=security.currency,
+            row = self._session.scalar(
+                select(SecurityModel).where(
+                    SecurityModel.provider == provider,
+                    SecurityModel.provider_security_id == security.provider_security_id,
+                )
             )
-            stmt = stmt.on_conflict_do_update(
-                constraint="uq_securities_provider_security",
-                set_={
-                    "symbol": security.symbol,
-                    "name": security.name,
-                    "security_type": security.security_type,
-                    "cusip": security.cusip,
-                    "isin": security.isin,
-                    "currency": security.currency,
-                    "updated_at": datetime.now(UTC),
-                },
-            ).returning(SecurityModel.id)
-            ids[security.provider_security_id] = self._session.execute(stmt).scalar_one()
+            if row is None:
+                row = SecurityModel(
+                    provider=provider,
+                    provider_security_id=security.provider_security_id,
+                    symbol=security.symbol,
+                    name=security.name,
+                    security_type=security.security_type,
+                    cusip=security.cusip,
+                    isin=security.isin,
+                    currency=security.currency,
+                )
+                self._session.add(row)
+            else:
+                row.symbol = security.symbol
+                row.name = security.name
+                row.security_type = security.security_type
+                row.cusip = security.cusip
+                row.isin = security.isin
+                row.currency = security.currency
+                row.updated_at = datetime.now(UTC)
+            self._session.flush()
+            ids[security.provider_security_id] = row.id
         return ids
 
     def insert_holdings(
@@ -699,29 +744,26 @@ class SQLAlchemyInvestmentDataWriter:
             security_id = security_ids.get(holding.provider_security_id)
             if account_id is None or security_id is None:
                 continue
-            stmt = insert(HoldingModel).values(
-                account_id=account_id,
-                security_id=security_id,
-                quantity=holding.quantity,
-                cost_basis=holding.cost_basis,
-                market_value=holding.market_value,
-                price=holding.price,
-                daily_gain_loss=holding.daily_gain_loss,
-                daily_gain_loss_percent=holding.daily_gain_loss_percent,
-                as_of=holding.as_of,
+            row = self._session.scalar(
+                select(HoldingModel).where(
+                    HoldingModel.account_id == account_id,
+                    HoldingModel.security_id == security_id,
+                    HoldingModel.as_of == holding.as_of,
+                )
             )
-            stmt = stmt.on_conflict_do_update(
-                constraint="uq_holdings_snapshot",
-                set_={
-                    "quantity": holding.quantity,
-                    "cost_basis": holding.cost_basis,
-                    "market_value": holding.market_value,
-                    "price": holding.price,
-                    "daily_gain_loss": holding.daily_gain_loss,
-                    "daily_gain_loss_percent": holding.daily_gain_loss_percent,
-                },
-            )
-            self._session.execute(stmt)
+            if row is None:
+                row = HoldingModel(
+                    account_id=account_id,
+                    security_id=security_id,
+                    as_of=holding.as_of,
+                )
+                self._session.add(row)
+            row.quantity = holding.quantity
+            row.cost_basis = holding.cost_basis
+            row.market_value = holding.market_value
+            row.price = holding.price
+            row.daily_gain_loss = holding.daily_gain_loss
+            row.daily_gain_loss_percent = holding.daily_gain_loss_percent
 
     def upsert_transactions(
         self,
@@ -730,6 +772,10 @@ class SQLAlchemyInvestmentDataWriter:
         security_ids: dict[str, UUID],
         result: InvestmentSyncResult,
     ) -> None:
+        rule_categories = {
+            (rule.account_id, rule.merchant_key): rule.category
+            for rule in self._session.scalars(select(MerchantCategoryRuleModel)).all()
+        }
         for transaction in result.transactions:
             account_id = account_ids.get(transaction.provider_account_id)
             if account_id is None:
@@ -739,38 +785,34 @@ class SQLAlchemyInvestmentDataWriter:
                 if transaction.provider_security_id
                 else None
             )
-            stmt = insert(InvestmentTransactionModel).values(
-                account_id=account_id,
-                security_id=security_id,
-                provider=provider,
-                provider_transaction_id=transaction.provider_transaction_id,
-                transaction_type=transaction.transaction_type,
-                category=transaction.category,
-                trade_date=transaction.trade_date,
-                settle_date=transaction.settle_date,
-                quantity=transaction.quantity,
-                price=transaction.price,
-                amount=transaction.amount,
-                fees=transaction.fees,
-                description=transaction.description,
+            row = self._session.scalar(
+                select(InvestmentTransactionModel).where(
+                    InvestmentTransactionModel.provider == provider,
+                    InvestmentTransactionModel.provider_transaction_id
+                    == transaction.provider_transaction_id,
+                )
             )
-            stmt = stmt.on_conflict_do_update(
-                constraint="uq_transactions_provider_id",
-                set_={
-                    "account_id": account_id,
-                    "security_id": security_id,
-                    "transaction_type": transaction.transaction_type,
-                    "category": transaction.category,
-                    "trade_date": transaction.trade_date,
-                    "settle_date": transaction.settle_date,
-                    "quantity": transaction.quantity,
-                    "price": transaction.price,
-                    "amount": transaction.amount,
-                    "fees": transaction.fees,
-                    "description": transaction.description,
-                },
-            )
-            self._session.execute(stmt)
+            if row is None:
+                row = InvestmentTransactionModel(
+                    provider=provider,
+                    provider_transaction_id=transaction.provider_transaction_id,
+                )
+                self._session.add(row)
+            row.account_id = account_id
+            row.security_id = security_id
+            row.transaction_type = transaction.transaction_type
+            merchant_key = merchant_fingerprint(transaction.description)
+            row.category = rule_categories.get((account_id, merchant_key), transaction.category)
+            row.trade_date = transaction.trade_date
+            row.settle_date = transaction.settle_date
+            row.quantity = transaction.quantity
+            row.price = transaction.price
+            row.amount = transaction.amount
+            row.fees = transaction.fees
+            row.description = transaction.description
+            # SessionLocal disables autoflush. Flush before the next lookup so an
+            # existing transaction in this batch is updated instead of inserted twice.
+            self._session.flush()
 
     def upsert_checking_statements(
         self,
@@ -782,28 +824,23 @@ class SQLAlchemyInvestmentDataWriter:
             account_id = account_ids.get(statement.provider_account_id)
             if account_id is None:
                 continue
-            stmt = insert(CheckingStatementModel).values(
-                account_id=account_id,
-                provider=provider,
-                source_file_name=statement.source_file_name,
-                period_start=statement.period_start,
-                period_end=statement.period_end,
-                beginning_balance=statement.beginning_balance,
-                ending_balance=statement.ending_balance,
-                transaction_count=statement.transaction_count,
-                transaction_net=statement.transaction_net,
+            row = self._session.scalar(
+                select(CheckingStatementModel).where(
+                    CheckingStatementModel.account_id == account_id,
+                    CheckingStatementModel.source_file_name == statement.source_file_name,
+                )
             )
-            stmt = stmt.on_conflict_do_update(
-                constraint="uq_checking_statements_account_file",
-                set_={
-                    "provider": provider,
-                    "period_start": statement.period_start,
-                    "period_end": statement.period_end,
-                    "beginning_balance": statement.beginning_balance,
-                    "ending_balance": statement.ending_balance,
-                    "transaction_count": statement.transaction_count,
-                    "transaction_net": statement.transaction_net,
-                    "updated_at": datetime.now(UTC),
-                },
-            )
-            self._session.execute(stmt)
+            if row is None:
+                row = CheckingStatementModel(
+                    account_id=account_id,
+                    source_file_name=statement.source_file_name,
+                )
+                self._session.add(row)
+            row.provider = provider
+            row.period_start = statement.period_start
+            row.period_end = statement.period_end
+            row.beginning_balance = statement.beginning_balance
+            row.ending_balance = statement.ending_balance
+            row.transaction_count = statement.transaction_count
+            row.transaction_net = statement.transaction_net
+            row.updated_at = datetime.now(UTC)

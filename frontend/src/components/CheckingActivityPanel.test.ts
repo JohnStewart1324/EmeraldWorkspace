@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { buildMonthlyActivity } from "./CheckingActivityPanel";
+import type { CheckingStatement, Transaction } from "../types/portfolio";
+
+function transaction(id: string, tradeDate: string, amount: number): Transaction {
+  return {
+    id,
+    account_name: "Demo checking",
+    symbol: null,
+    transaction_type: "checking_activity",
+    category: "income",
+    trade_date: tradeDate,
+    settle_date: null,
+    quantity: null,
+    price: null,
+    amount: { amount, currency: "USD" },
+    fees: { amount: 0, currency: "USD" },
+    description: id
+  };
+}
+
+describe("buildMonthlyActivity", () => {
+  it("shows positive net income above zero instead of inverting it as spending", () => {
+    const activity = buildMonthlyActivity([
+      transaction("paycheck", "2026-04-03", 4200),
+      transaction("groceries", "2026-04-05", -1040.41)
+    ], [], "2026-04", true);
+
+    expect(activity).toEqual([expect.objectContaining({ id: "2026-04", amount: 3159.59, selected: true })]);
+  });
+
+  it("normalizes a statement net-spending value to the same cash-flow convention", () => {
+    const statement: CheckingStatement = {
+      id: "statement", account_id: "checking", source_file_name: "statement.pdf",
+      period_start: "2026-04-01", period_end: "2026-04-30", beginning_balance: 1000,
+      ending_balance: 1300, transaction_count: 2, transaction_net: 300, balance_change: 300,
+      net_spending: -300, reconciled: true
+    };
+
+    const activity = buildMonthlyActivity([], [statement], null, false);
+    expect(activity).toEqual([expect.objectContaining({ id: "2026-04", amount: 300 })]);
+  });
+});

@@ -1,7 +1,13 @@
 export type ActivityPeriod = "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "ytd";
+export type PerformancePeriod = Exclude<ActivityPeriod, "daily">;
 
 export type ActivityPeriodOption = {
   id: ActivityPeriod;
+  label: string;
+};
+
+export type PerformancePeriodOption = {
+  id: PerformancePeriod;
   label: string;
 };
 
@@ -13,6 +19,10 @@ export const activityPeriodOptions: ActivityPeriodOption[] = [
   { id: "yearly", label: "Yearly" },
   { id: "ytd", label: "YTD" }
 ];
+
+export const performancePeriodOptions: PerformancePeriodOption[] = activityPeriodOptions.filter(
+  (option): option is PerformancePeriodOption => option.id !== "daily"
+);
 
 export type ActivityDateRange = {
   startDate: string;
@@ -26,11 +36,29 @@ export type ActivityMonthOption = {
   end_date: string;
 };
 
-function formatLocalDate(date: Date) {
+export function formatLocalDate(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+export function todayDateKey(referenceDate = new Date()) {
+  return formatLocalDate(referenceDate);
+}
+
+export function currentQuarterKey(referenceDate = new Date()) {
+  return `${referenceDate.getFullYear()}-Q${Math.floor(referenceDate.getMonth() / 3) + 1}`;
+}
+
+export function currentYearKey(referenceDate = new Date()) {
+  return String(referenceDate.getFullYear());
+}
+
+export function quarterKeyForMonth(monthKey: string) {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return null;
+  return `${match[1]}-Q${Math.floor((Number(match[2]) - 1) / 3) + 1}`;
 }
 
 function startOfDay(date: Date) {
@@ -50,13 +78,50 @@ export function getCalendarMonthRange(monthKey: string): ActivityDateRange {
 export function getActivityPeriodRange(
   period: ActivityPeriod,
   referenceDate = new Date(),
-  selectedMonth: string | null = null
+  selectedMonth: string | null = null,
+  selectedDate: string | null = null,
+  selectedQuarter: string | null = null,
+  selectedYear: string | null = null
 ): ActivityDateRange | null {
   if (period === "monthly") {
     if (!selectedMonth) {
       return null;
     }
     return getCalendarMonthRange(selectedMonth);
+  }
+
+  if (period === "daily" && selectedDate) {
+    return { startDate: selectedDate, endDate: selectedDate };
+  }
+
+  if (period === "weekly" && selectedDate) {
+    const selected = new Date(`${selectedDate}T00:00:00`);
+    const mondayOffset = (selected.getDay() + 6) % 7;
+    const start = new Date(selected);
+    start.setDate(selected.getDate() - mondayOffset);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    return { startDate: formatLocalDate(start), endDate: formatLocalDate(end) };
+  }
+
+  if (period === "quarterly" && selectedQuarter) {
+    const match = /^(\d{4})-Q([1-4])$/.exec(selectedQuarter);
+    if (match) {
+      const year = Number(match[1]);
+      const quarter = Number(match[2]);
+      return {
+        startDate: formatLocalDate(new Date(year, (quarter - 1) * 3, 1)),
+        endDate: formatLocalDate(new Date(year, quarter * 3, 0))
+      };
+    }
+  }
+
+  if (period === "yearly" && selectedYear && /^\d{4}$/.test(selectedYear)) {
+    const year = Number(selectedYear);
+    return {
+      startDate: formatLocalDate(new Date(year, 0, 1)),
+      endDate: formatLocalDate(new Date(year, 11, 31))
+    };
   }
 
   const end = startOfDay(referenceDate);

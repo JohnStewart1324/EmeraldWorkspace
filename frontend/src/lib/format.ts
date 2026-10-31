@@ -14,6 +14,11 @@ export function formatPercent(value: number) {
   return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
 }
 
+/** Green for gains, red for losses — use for signed % and P/L amounts. */
+export function signedToneClass(value: number) {
+  return value >= 0 ? "text-gain" : "text-loss";
+}
+
 export function formatQuantity(value: number) {
   return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 4
@@ -26,5 +31,5 @@ export function formatDate(value: string | null) {
     month: "short",
     day: "numeric",
     year: "numeric"
-  }).format(new Date(value));
+  }).format(new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value));
 }

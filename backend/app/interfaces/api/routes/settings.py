@@ -1,10 +1,13 @@
 from fastapi import APIRouter, Depends
 
+from app.core.authentication import require_local_user
 from app.core.config import Settings, get_settings, reload_settings
 from app.core.env_file import ENV_KEYS, update_env_file
 from app.interfaces.schemas import IntegrationSettingsResponse, IntegrationSettingsUpdateRequest
 
-router = APIRouter(prefix="/settings", tags=["settings"])
+router = APIRouter(
+    prefix="/settings", tags=["settings"], dependencies=[Depends(require_local_user)]
+)
 
 
 def _is_secret_set(value: str, default: str) -> bool:
@@ -12,7 +15,9 @@ def _is_secret_set(value: str, default: str) -> bool:
 
 
 @router.get("/integrations", response_model=IntegrationSettingsResponse)
-def get_integration_settings(settings: Settings = Depends(get_settings)) -> IntegrationSettingsResponse:
+def get_integration_settings(
+    settings: Settings = Depends(get_settings),
+) -> IntegrationSettingsResponse:
     return IntegrationSettingsResponse(
         app_secret_key_set=_is_secret_set(
             settings.app_secret_key, "change-me-before-syncing-real-accounts"

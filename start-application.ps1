@@ -47,8 +47,7 @@ function Start-Window {
 }
 
 Write-Step "Checking required tools"
-Ensure-Command -CommandName "docker" -HelpText "Install Docker Desktop and make sure it is running."
-Ensure-Command -CommandName "python" -HelpText "Install Python 3.11+ and add it to PATH."
+Ensure-Command -CommandName "py" -HelpText "Install Python 3.11+ with the Windows Python launcher."
 Ensure-Command -CommandName "powershell.exe" -HelpText "PowerShell is required to launch the app windows."
 if (-not (Test-Path $Npm)) {
     throw "npm was not found at $Npm. Install Node.js 20+ first."
@@ -64,20 +63,20 @@ if (-not (Test-Path $EnvFile)) {
     Copy-Item $EnvExample $EnvFile
 }
 
-Write-Step "Starting PostgreSQL with Docker"
-Push-Location $Root
-try {
-    docker info | Out-Null
-    docker compose up -d postgres
-} finally {
-    Pop-Location
+$LegacyDatabaseUrl = "DATABASE_URL=postgresql+psycopg://midas:midas@localhost:5432/midas"
+$SqliteDatabaseUrl = "DATABASE_URL=sqlite+pysqlite:///../data/midas.sqlite3"
+$EnvText = Get-Content $EnvFile -Raw
+if ($EnvText.Contains($LegacyDatabaseUrl)) {
+    Write-Step "Switching the default local database from PostgreSQL to embedded SQLite"
+    $EnvText.Replace($LegacyDatabaseUrl, $SqliteDatabaseUrl) | Set-Content $EnvFile
+    Write-Host "The previous Docker volume is unchanged and can still be recovered." -ForegroundColor Yellow
 }
 
 if (-not (Test-Path $BackendPython)) {
     Write-Step "Creating backend virtual environment"
     Push-Location $Backend
     try {
-        python -m venv .venv
+        py -3 -m venv .venv
     } finally {
         Pop-Location
     }
@@ -104,26 +103,18 @@ if (-not (Test-Path $FrontendNodeModules)) {
     }
 }
 
-Write-Step "Running database migrations"
-Push-Location $Backend
-try {
-    & $BackendPython -m alembic upgrade head
-} finally {
-    Pop-Location
-}
-
 Write-Step "Launching backend API window"
 Start-Window `
-    -Title "Portfolio Tracker Backend" `
+    -Title "Midas Backend" `
     -WorkingDirectory $Backend `
     -Command "& '$BackendActivate'; python -m uvicorn app.main:app --reload"
 
 Write-Step "Launching Electron app window"
 Start-Window `
-    -Title "Portfolio Tracker Frontend" `
+    -Title "Midas Frontend" `
     -WorkingDirectory $Frontend `
     -Command "& '$Npm' run electron:dev"
 
 Write-Step "Application launch started"
 Write-Host "Backend window and Electron window are opening now." -ForegroundColor Cyan
-Write-Host "If this is your first run, give Docker and npm a minute to settle." -ForegroundColor Cyan
+Write-Host "If this is your first run, dependency installation may take a minute." -ForegroundColor Cyan

@@ -1,4 +1,5 @@
 import type { Account, PortfolioDashboard, Transaction } from "../types/portfolio";
+import { isInvestmentAccount } from "./accounts";
 
 export const ALL_INVESTMENTS_KEY = "all";
 
@@ -28,7 +29,9 @@ export function createPortfolioCache(
 
 export function filterInvestmentTransactions(transactions: Transaction[], accounts: Account[]) {
   const investmentNames = new Set(
-    accounts.filter((account) => account.account_type !== "checking").map((account) => account.name)
+    accounts
+      .filter(isInvestmentAccount)
+      .map((account) => account.name)
   );
   return transactions.filter((transaction) => investmentNames.has(transaction.account_name));
 }

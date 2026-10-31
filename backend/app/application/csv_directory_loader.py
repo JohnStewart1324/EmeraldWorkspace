@@ -21,11 +21,15 @@ def load_csv_files_from_directory(directory_path: str) -> list[CsvFilePayload]:
         raise ValueError(f"Path is not a directory: {directory_path}")
 
     import_paths = sorted(
-        [*root.glob("*.csv"), *root.glob("*.pdf")],
+        (
+            path
+            for path in root.iterdir()
+            if path.is_file() and path.suffix.lower() in {".csv", ".pdf", ".ofx", ".qfx"}
+        ),
         key=_import_path_sort_key,
     )
     if not import_paths:
-        raise ValueError(f"No CSV or PDF files found in {root}")
+        raise ValueError(f"No CSV, PDF, OFX, or QFX files found in {root}")
 
     payloads: list[CsvFilePayload] = []
     for path in import_paths:

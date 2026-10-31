@@ -23,7 +23,7 @@ export function AllocationChart({ allocation }: AllocationChartProps) {
         <p className="text-sm text-ink-500">Current position weights</p>
       </div>
       {allocation.length > 0 ? (
-        <div className="grid min-h-72 grid-cols-[minmax(180px,1fr)_180px] items-center gap-4">
+        <div className="grid min-h-72 grid-cols-[minmax(220px,1fr)_minmax(190px,auto)] items-center gap-5">
           <ResponsiveContainer width="100%" height={250}>
             <PieChart>
               <Pie
@@ -46,23 +46,23 @@ export function AllocationChart({ allocation }: AllocationChartProps) {
                   borderRadius: 2,
                   border: `1px solid ${chartTheme.tooltipBorder}`,
                   backgroundColor: chartTheme.tooltipBg,
-                  color: "#e8f4ff",
+                  color: chartTheme.text,
                   boxShadow: "none"
                 }}
               />
             </PieChart>
           </ResponsiveContainer>
-          <div className="space-y-3">
+          <div className="allocation-legend">
             {allocation.map((slice, index) => (
-              <div key={`${slice.label}-${index}`} className="flex items-center justify-between gap-3">
+              <div key={`${slice.label}-${index}`} className="allocation-legend-row">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
                     className="h-2.5 w-2.5 shrink-0"
                     style={{ backgroundColor: colors[index % colors.length] }}
                   />
-                  <span className="truncate text-sm font-medium text-ink-700">{slice.label}</span>
+                  <span className="truncate text-sm font-medium text-ink-900">{slice.label}</span>
                 </div>
-                <span className="shrink-0 text-sm tabular-nums text-ink-500">
+                <span className="shrink-0 text-sm tabular-nums text-ink-800">
                   {slice.percent.toFixed(1)}%
                 </span>
               </div>

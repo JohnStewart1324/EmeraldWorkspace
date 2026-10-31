@@ -5,7 +5,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ["Orbitron", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["Cormorant Garamond", "Georgia", "serif"],
         sans: [
           "Inter",
           "ui-sans-serif",
@@ -18,37 +18,37 @@ export default {
       },
       colors: {
         primary: {
-          50: "rgba(0, 212, 255, 0.08)",
-          100: "rgba(0, 212, 255, 0.14)",
-          200: "rgba(0, 212, 255, 0.22)",
-          300: "rgba(0, 212, 255, 0.38)",
-          400: "#33ddff",
-          500: "#00d4ff",
-          600: "#00b8e0",
-          700: "#00d4ff",
-          800: "#66e5ff",
-          900: "#b3f2ff"
+          50: "rgba(91, 149, 119, 0.07)",
+          100: "rgba(91, 149, 119, 0.12)",
+          200: "rgba(91, 149, 119, 0.19)",
+          300: "rgba(91, 149, 119, 0.30)",
+          400: "#8bbba4",
+          500: "#6fa98d",
+          600: "#4c896f",
+          700: "#8bbba4",
+          800: "#b9d9c8",
+          900: "#dceee4"
         },
         ink: {
-          50: "#141c28",
-          100: "#1a2233",
-          200: "rgba(0, 212, 255, 0.16)",
-          300: "rgba(0, 212, 255, 0.28)",
-          400: "#9eb4cc",
-          500: "#7a9bb5",
-          600: "#9eb4cc",
-          700: "#b8cce0",
-          800: "#d4e8ff",
-          900: "#e8f4ff",
-          950: "#080b10"
+          50: "#101614",
+          100: "#17201c",
+          200: "rgba(121, 161, 143, 0.18)",
+          300: "rgba(121, 161, 143, 0.32)",
+          400: "#9bb9ad",
+          500: "#7f9d91",
+          600: "#a9c8ba",
+          700: "#c8eadb",
+          800: "#def7eb",
+          900: "#e7f7ef",
+          950: "#071712"
         },
-        panel: "#161d2a",
-        canvas: "#0a0e14"
+        panel: "#111916",
+        canvas: "#050908"
       },
       boxShadow: {
         soft: "0 12px 40px rgba(0, 0, 0, 0.55)",
-        tron: "0 0 0 1px rgba(0, 212, 255, 0.12), 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(0, 212, 255, 0.06)",
-        "tron-glow": "0 0 18px rgba(0, 212, 255, 0.35), 0 0 4px rgba(0, 212, 255, 0.5)"
+        tron: "0 0 0 1px rgba(78, 202, 146, 0.16), 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(139, 230, 191, 0.1)",
+        "tron-glow": "0 0 18px rgba(78, 202, 146, 0.28), 0 0 4px rgba(139, 230, 191, 0.42)"
       }
     }
   },

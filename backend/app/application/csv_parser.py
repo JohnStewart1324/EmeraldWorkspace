@@ -10,8 +10,11 @@ from app.application.fidelity_csv import (
     FidelityCsvKind,
     detect_fidelity_csv_kind,
     extract_download_date,
+    extract_fidelity_filename_date,
     parse_fidelity_csv,
 )
+from app.application.institution_csv import detect_institution_csv, parse_institution_csv
+from app.application.ofx_parser import detect_ofx, extract_ofx_date_range, parse_ofx
 from app.application.ports import InvestmentSyncResult
 
 
@@ -20,6 +23,8 @@ class CsvImportKind(StrEnum):
     FIDELITY_ACTIVITY = "fidelity_activity"
     CHASE_CHECKING = "chase_checking"
     CHASE_CHECKING_PDF = "chase_checking_pdf"
+    OFX_BANKING = "ofx_banking"
+    INSTITUTION_CSV = "institution_csv"
 
 
 @dataclass(frozen=True)
@@ -40,7 +45,12 @@ def parse_csv_import(
 
     fidelity_kind = detect_fidelity_csv_kind(content)
     if fidelity_kind != FidelityCsvKind.UNKNOWN:
-        parsed = parse_fidelity_csv(content, as_of=extract_download_date(content) or fallback)
+        parsed = parse_fidelity_csv(
+            content,
+            as_of=extract_download_date(content)
+            or extract_fidelity_filename_date(file_name)
+            or fallback,
+        )
         imported_at = parsed.result.synced_at
         return ParsedCsvImport(
             kind=(
@@ -67,7 +77,20 @@ def parse_csv_import(
             imported_at=imported_at,
         )
 
-    raise ValueError("Unsupported CSV format. Import Fidelity or Chase checking history CSV files.")
+    if detect_institution_csv(file_name, content):
+        parsed = parse_institution_csv(file_name, content, as_of=fallback)
+        return ParsedCsvImport(
+            kind=CsvImportKind.INSTITUTION_CSV,
+            provider="institution_csv",
+            result=parsed,
+            sort_at=parsed.synced_at,
+            imported_at=parsed.synced_at,
+        )
+
+    raise ValueError(
+        "Unsupported CSV format. Import Fidelity, Chase, supported institution CSV, "
+        "or banking OFX/QFX files."
+    )
 
 
 def parse_file_import(
@@ -76,6 +99,24 @@ def parse_file_import(
     fallback_at: datetime | None = None,
 ) -> ParsedCsvImport:
     fallback = fallback_at or datetime.now(UTC)
+    if file_name.lower().endswith((".ofx", ".qfx")):
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = content.decode("windows-1252")
+        if not detect_ofx(text):
+            raise ValueError(
+                "Unsupported OFX/QFX format. Export a banking statement in OFX format."
+            )
+        date_range = extract_ofx_date_range(text)
+        parsed = parse_ofx(text, file_name=file_name, as_of=fallback)
+        return ParsedCsvImport(
+            kind=CsvImportKind.OFX_BANKING,
+            provider="ofx_import",
+            result=parsed,
+            sort_at=date_range[0] if date_range is not None else parsed.synced_at,
+            imported_at=date_range[1] if date_range is not None else parsed.synced_at,
+        )
     if file_name.lower().endswith(".pdf"):
         date_range = extract_chase_pdf_date_range(file_name, content, fallback_at=fallback)
         parsed = parse_chase_pdf(content, file_name=file_name, as_of=fallback)

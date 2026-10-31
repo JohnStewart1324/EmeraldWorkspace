@@ -74,7 +74,7 @@ class YahooFinanceProvider:
         if self._client is None:
             self._client = httpx.Client(
                 timeout=15.0,
-                headers={"User-Agent": "PortfolioTracker/0.1"},
+                headers={"User-Agent": "Midas/0.2"},
             )
         return self._client
 

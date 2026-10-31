@@ -1,5 +1,5 @@
 import type { AccountDailyGain } from "../types/portfolio";
-import { formatMoney, formatPercent } from "../lib/format";
+import { formatMoney, formatPercent, signedToneClass } from "../lib/format";
 
 type AccountDailyGainsProps = {
   gains: AccountDailyGain[];
@@ -11,25 +11,37 @@ export function AccountDailyGains({ gains }: AccountDailyGainsProps) {
   }
 
   return (
-    <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {gains.map((gain) => {
-        const tone = gain.daily_gain_loss.amount >= 0 ? "text-primary-700" : "text-red-700";
-        return (
-          <article
-            key={gain.account_id}
-            className="surface p-4"
-          >
-            <p className="text-sm font-medium text-ink-500">Today&apos;s Gain</p>
-            <p className="mt-1 text-base font-semibold text-ink-900">{gain.account_name}</p>
-            <p className={`mt-2 text-2xl font-semibold tabular-nums ${tone}`}>
-              {formatMoney(gain.daily_gain_loss)}
-            </p>
-            <p className={`text-sm tabular-nums ${tone}`}>
-              {formatPercent(gain.daily_gain_loss_percent)}
-            </p>
-          </article>
-        );
-      })}
+    <section className="account-daily-summary surface" aria-labelledby="account-daily-summary-title">
+      <div className="account-daily-summary-header">
+        <div>
+          <p className="account-daily-summary-eyebrow">Account performance</p>
+          <h2 id="account-daily-summary-title">Today&apos;s gain by account</h2>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="account-daily-summary-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Today&apos;s gain</th>
+              <th>Return</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gains.map((gain) => {
+              const moneyTone = signedToneClass(gain.daily_gain_loss.amount);
+              const percentTone = signedToneClass(gain.daily_gain_loss_percent);
+              return (
+                <tr key={gain.account_id}>
+                  <td>{gain.account_name}</td>
+                  <td className={`tabular-nums ${moneyTone}`}>{formatMoney(gain.daily_gain_loss)}</td>
+                  <td className={`tabular-nums ${percentTone}`}>{formatPercent(gain.daily_gain_loss_percent)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import hashlib
+import mimetypes
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Lock
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.application.csv_directory_loader import CsvFilePayload
+from app.application.csv_import_service import CsvBatchImportSummary, CsvImportService
+from app.application.csv_parser import parse_file_import
+from app.domain.imports.entities import ImportSource, ImportStatus
+from app.domain.imports.repositories import ImportSourceRepository, ObjectStorage
+from app.infrastructure.import_source_repository import new_import_source
+from app.infrastructure.repositories import SQLAlchemyCsvImportRepository
+
+SUPPORTED_IMPORT_EXTENSIONS = {".csv", ".pdf", ".ofx", ".qfx"}
+_import_lock = Lock()
+
+
+@dataclass(frozen=True)
+class ImportLibrarySnapshot:
+    watching: bool
+    directory_path: str
+    items: list[ImportSource]
+
+
+class UploadImportService:
+    """Website-oriented import use case: persist raw files, then parse into the portfolio."""
+
+    def __init__(
+        self,
+        session: Session,
+        sources: ImportSourceRepository,
+        storage: ObjectStorage,
+        owner_id: str,
+    ) -> None:
+        self._session = session
+        self._sources = sources
+        self._storage = storage
+        self._owner_id = owner_id
+        self._importer = CsvImportService(SQLAlchemyCsvImportRepository(session))
+
+    def list_library(self, *, watching: bool = False, directory_path: str = "") -> ImportLibrarySnapshot:
+        return ImportLibrarySnapshot(
+            watching=watching,
+            directory_path=directory_path,
+            items=self._sources.list_recent(),
+        )
+
+    def upload_and_import(self, files: list[tuple[str, bytes]]) -> CsvBatchImportSummary:
+        if not files:
+            raise ValueError("Select at least one CSV, PDF, OFX, or QFX file to import.")
+        summaries = []
+        with _import_lock:
+            for file_name, content in files:
+                summary = self._ingest_one(file_name, content)
+                if summary is not None:
+                    summaries.append(summary)
+        return self._batch(summaries)
+
+    def retry(self, import_id: UUID) -> CsvBatchImportSummary:
+        source = self._sources.get(import_id)
+        if source is None:
+            raise LookupError("Import not found.")
+        if source.status not in {ImportStatus.ERROR, ImportStatus.DETECTED}:
+            raise ValueError("Only failed or interrupted imports can be retried.")
+        if not self._storage.exists(source.storage_key):
+            raise FileNotFoundError("The original file is unavailable. Upload it again to retry.")
+        content = self._storage.get(source.storage_key)
+        with _import_lock:
+            summary = self._ingest_one(source.file_name, content, existing=source)
+        return self._batch([summary] if summary else [])
+
+    def reprocess(self, import_id: UUID) -> CsvBatchImportSummary:
+        """Reparse an imported file with current parsing rules, preserving old rows."""
+        source = self._sources.get(import_id)
+        if source is None:
+            raise LookupError("Import not found.")
+        if source.status != ImportStatus.IMPORTED:
+            raise ValueError("Only imported files can be reprocessed.")
+        if not self._storage.exists(source.storage_key):
+            raise FileNotFoundError("The original file is unavailable. Upload it again to reprocess.")
+        content = self._storage.get(source.storage_key)
+        with _import_lock:
+            summary = self._ingest_one(source.file_name, content, existing=source)
+        return self._batch([summary] if summary else [])
+
+    def remove_library_item(self, import_id: UUID) -> str:
+        """Remove a library row and its stored bytes when unused. Portfolio rows stay intact."""
+        source = self._sources.get(import_id)
+        if source is None:
+            raise LookupError("Import not found.")
+        storage_key = source.storage_key
+        file_name = source.file_name
+        if not self._sources.delete(import_id):
+            raise LookupError("Import not found.")
+        if storage_key and self._sources.count_with_storage_key(storage_key) == 0:
+            try:
+                self._storage.delete(storage_key)
+            except Exception:
+                # Library row is already gone; orphaned bytes can be cleaned later.
+                pass
+        return file_name
+
+    def scan_local_directory(self, directory_path: str) -> CsvBatchImportSummary:
+        """Desktop compatibility: discover files on disk, then store + import them."""
+        root = Path(directory_path).expanduser()
+        root.mkdir(parents=True, exist_ok=True)
+        files: list[tuple[str, bytes]] = []
+        for path in sorted(root.iterdir()):
+            if path.is_file() and path.suffix.lower() in SUPPORTED_IMPORT_EXTENSIONS:
+                try:
+                    files.append((path.name, path.read_bytes()))
+                except OSError:
+                    continue
+        return self.upload_and_import(files)
+
+    def _ingest_one(
+        self,
+        file_name: str,
+        content: bytes,
+        existing: ImportSource | None = None,
+    ):
+        safe_name = Path(file_name).name
+        if Path(safe_name).suffix.lower() not in SUPPORTED_IMPORT_EXTENSIONS:
+            raise ValueError(f"Unsupported file type: {safe_name}")
+
+        content_hash = hashlib.sha256(content).hexdigest()
+        # One object per content hash; library rows are unique per owner/hash/name.
+        storage_key = f"{content_hash[:2]}/{content_hash}"
+        modified_at = datetime.now(UTC)
+
+        imported = self._sources.find_imported_by_content_hash(content_hash)
+        known = existing or self._sources.find_by_content_hash_and_name(content_hash, safe_name)
+
+        # Same bytes already imported under this exact name → no-op.
+        if (
+            existing is None
+            and known is not None
+            and known.status == ImportStatus.IMPORTED
+            and known.content_hash == content_hash
+        ):
+            return None
+
+        # Same bytes already imported under another name → library duplicate row.
+        if existing is None and imported is not None and (
+            known is None or known.id != imported.id
+        ):
+            source = known or new_import_source(
+                owner_id=self._owner_id,
+                file_name=safe_name,
+                content_hash=content_hash,
+                size_bytes=len(content),
+                storage_key=storage_key,
+                modified_at=modified_at,
+            )
+            if not self._storage.exists(storage_key):
+                self._storage.put(
+                    storage_key, content, content_type=mimetypes.guess_type(safe_name)[0]
+                )
+            source.storage_key = storage_key
+            source.file_name = safe_name
+            source.mark_duplicate(imported.file_name)
+            self._sources.save(source)
+            return None
+
+        source = known or new_import_source(
+            owner_id=self._owner_id,
+            file_name=safe_name,
+            content_hash=content_hash,
+            size_bytes=len(content),
+            storage_key=storage_key,
+            modified_at=modified_at,
+        )
+
+        if not self._storage.exists(storage_key):
+            content_type = mimetypes.guess_type(safe_name)[0]
+            self._storage.put(storage_key, content, content_type=content_type)
+        source.storage_key = storage_key
+        source.file_name = safe_name
+        source.size_bytes = len(content)
+        source.modified_at = modified_at
+
+        source.status = ImportStatus.DETECTED
+        source.message = None
+        source = self._sources.save(source)
+
+        try:
+            parsed = parse_file_import(safe_name, content, fallback_at=modified_at)
+            summary = self._importer.import_payloads(
+                [
+                    CsvFilePayload(
+                        file_name=safe_name,
+                        content=content,
+                        sort_at=parsed.sort_at,
+                        imported_at=parsed.imported_at,
+                    )
+                ]
+            )
+            file_summary = summary.files[0]
+            source.mark_imported(
+                kind=file_summary.kind.value,
+                accounts=file_summary.accounts,
+                holdings=file_summary.holdings,
+                transactions=file_summary.transactions,
+                imported_at=datetime.now(UTC),
+            )
+            self._sources.save(source)
+            return file_summary
+        except Exception as exc:
+            source.mark_error(str(exc))
+            self._sources.save(source)
+            return None
+
+    def _batch(self, summaries: list) -> CsvBatchImportSummary:
+        return CsvBatchImportSummary(
+            files_processed=len(summaries),
+            accounts=max((item.accounts for item in summaries), default=0),
+            securities=max((item.securities for item in summaries), default=0),
+            holdings=sum(item.holdings for item in summaries),
+            transactions=sum(item.transactions for item in summaries),
+            files=summaries,
+        )

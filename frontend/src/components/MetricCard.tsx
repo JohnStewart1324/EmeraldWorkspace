@@ -10,25 +10,23 @@ type MetricCardProps = {
 };
 
 const toneClass = {
-  green: "border border-ink-200 bg-ink-100 text-primary-500",
-  blue: "border border-ink-200 bg-ink-100 text-primary-500",
-  amber: "border border-ink-200 bg-ink-100 text-amber-400",
-  slate: "border border-ink-200 bg-ink-100 text-ink-500"
+  green: "text-primary-500",
+  blue: "text-primary-500",
+  amber: "text-amber-400",
+  slate: "text-ink-500"
 };
 
 export function MetricCard({ label, value, detail, icon: Icon, tone = "green" }: MetricCardProps) {
   return (
-    <section className="surface p-5">
+    <section className="portfolio-summary-metric">
       <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-ink-500">{label}</p>
-          <div className="mt-2 truncate text-2xl font-semibold text-ink-900">{value}</div>
-        </div>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-sm ${toneClass[tone]}`}>
+        <p className="min-w-0 text-sm font-medium text-ink-500">{label}</p>
+        <div className={`flex h-7 w-7 shrink-0 items-center justify-center ${toneClass[tone]}`}>
           <Icon size={20} aria-hidden="true" />
         </div>
       </div>
-      <div className="mt-4 text-sm text-ink-500">{detail}</div>
+      <div className="midas-metric-value mt-2 whitespace-nowrap text-2xl font-semibold text-ink-900">{value}</div>
+      <div className="mt-2 text-sm text-ink-500">{detail}</div>
     </section>
   );
 }

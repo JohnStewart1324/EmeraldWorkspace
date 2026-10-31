@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronRight, HelpCircle, List, ReceiptText } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { ChevronRight, ReceiptText } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -12,20 +12,36 @@ import {
   YAxis
 } from "recharts";
 import type { Transaction, CheckingStatement } from "../types/portfolio";
-import { formatMonthLabel, getCalendarMonthRange, type ActivityPeriod } from "../lib/activityPeriods";
+import { formatMonthLabel, getCalendarMonthRange, quarterKeyForMonth, type ActivityPeriod } from "../lib/activityPeriods";
 import { formatDate, formatMoney } from "../lib/format";
+import { categorySpending, resolvedCheckingCategory, selectCheckingActivity } from "../lib/checkingActivity";
+import { chartTheme } from "../lib/theme";
 
 type CheckingActivityPanelProps = {
   transactions: Transaction[];
-  accountLabel: string | null;
   currentBalance: number;
   periodLabel: string;
   activityPeriod: ActivityPeriod;
   selectedMonth: string | null;
   onSelectMonth: (monthId: string) => void;
+  selectedDate: string | null;
+  onSelectDate: (date: string | null) => void;
+  selectedQuarter: string | null;
+  onSelectQuarter: (quarter: string) => void;
+  selectedYear: string | null;
+  onSelectYear: (year: string) => void;
   statements: CheckingStatement[];
   selectedStatementId: string | null;
   onSelectStatement: (statementId: string | null) => void;
+  periodSelector?: ReactNode;
+  reconciliationPanel?: ReactNode;
+  showTransactions?: boolean;
+  showAnalysis?: boolean;
+  onCategorizeTransaction?: (transactionId: string, category: string) => Promise<{
+    merchant: string;
+    category: string;
+    updated_transactions: number;
+  }>;
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -50,7 +66,9 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "Personal"
 };
 
-const CATEGORY_NUMERIC_COL = "-translate-x-[30px] transform";
+// Keep numeric columns in their own space. A translate here made amounts overlap
+// the category column when the activity panel was narrower than the chart.
+const CATEGORY_NUMERIC_COL = "";
 
 const CATEGORY_TABLE_COLGROUP = (
   <colgroup>
@@ -58,38 +76,69 @@ const CATEGORY_TABLE_COLGROUP = (
     <col />
     <col className="w-[7.25rem]" />
     <col className="w-14" />
+    <col className="w-14" />
   </colgroup>
 );
 
-const CATEGORY_COLORS = [
-  "#00d4ff",
-  "#00ffa3",
-  "#ff8c00",
-  "#a855f7",
-  "#ff3366",
-  "#38bdf8",
-  "#66e5ff",
-  "#14b8a6",
-  "#f472b6",
-  "#eab308",
-  "#818cf8",
-  "#22d3ee"
-];
+// Keep colors tied to a category rather than its position in a sorted list. That
+// way groceries, housing, and so on do not change color when a category is filtered.
+const CATEGORY_COLORS: Record<string, string> = {
+  transfer: "#5d91e8",
+  other: "#a980d4",
+  housing: "#d4934b",
+  groceries: "#56b987",
+  travel: "#43b7c8",
+  taxes: "#d86676",
+  gas: "#e0ad45",
+  eating_out: "#f17b62",
+  retail: "#9b78d3",
+  entertainment: "#d574a7",
+  zelle: "#7779d9",
+  fitness: "#75bc7e",
+  cash_withdrawal: "#a89879",
+  healthcare: "#e46c76",
+  automotive: "#6e9bd6",
+  bills_utilities: "#c6a354",
+  income: "#57b98b",
+  refund: "#54bfc1",
+  credit: "#7797d8"
+};
+const FALLBACK_CATEGORY_COLORS = chartTheme.categories;
+const INITIAL_TRANSACTION_COUNT = 5;
+const TRANSACTION_PAGE_SIZE = 30;
+function categoryColor(category: string, index = 0) {
+  return CATEGORY_COLORS[category] ?? FALLBACK_CATEGORY_COLORS[index % FALLBACK_CATEGORY_COLORS.length];
+}
 
 export function CheckingActivityPanel({
   transactions,
-  accountLabel,
   currentBalance,
   periodLabel,
   activityPeriod,
   selectedMonth,
   onSelectMonth,
+  selectedDate,
+  onSelectDate,
+  selectedQuarter,
+  onSelectQuarter,
+  selectedYear,
+  onSelectYear,
   statements,
   selectedStatementId,
-  onSelectStatement
+  onSelectStatement,
+  periodSelector,
+  reconciliationPanel,
+  showTransactions = false,
+  showAnalysis = true,
+  onCategorizeTransaction
 }: CheckingActivityPanelProps) {
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
+  const [visibleTransactionCount, setVisibleTransactionCount] = useState(INITIAL_TRANSACTION_COUNT);
+  const [draggedTransaction, setDraggedTransaction] = useState<Transaction | null>(null);
+  const [categoryUpdateMessage, setCategoryUpdateMessage] = useState<string | null>(null);
+  const [updatingCategory, setUpdatingCategory] = useState(false);
+  const [transactionSearch, setTransactionSearch] = useState("");
 
   const selectedStatement = useMemo(
     () => statements.find((statement) => statement.id === selectedStatementId) ?? null,
@@ -97,85 +146,52 @@ export function CheckingActivityPanel({
   );
 
   const isMonthlyView = activityPeriod === "monthly";
-  const allActivityTransactions = transactions;
-
-  const statementForMonth = useMemo(
-    () => (selectedMonth ? findStatementForMonth(statements, selectedMonth) : null),
-    [selectedMonth, statements]
-  );
-
-  const reconciliationTransactions = useMemo(() => {
-    if (!selectedStatement) {
-      return [];
-    }
-    return transactions.filter(
-      (transaction) =>
-        transaction.trade_date >= selectedStatement.period_start &&
-        transaction.trade_date <= selectedStatement.period_end
-    );
-  }, [selectedStatement, transactions]);
 
   const detailSource = useMemo(() => {
-    if (isMonthlyView && selectedMonth && statementForMonth) {
-      return transactions.filter(
-        (transaction) =>
-          transaction.trade_date >= statementForMonth.period_start &&
-          transaction.trade_date <= statementForMonth.period_end
-      );
-    }
-    if (isMonthlyView && selectedMonth) {
-      return transactions.filter((transaction) => transaction.trade_date.startsWith(selectedMonth));
-    }
-    if (selectedStatement) {
-      return reconciliationTransactions;
-    }
-    return transactions;
+    return selectCheckingActivity(transactions, selectedStatement, activityPeriod, selectedMonth, selectedDate);
   }, [
-    isMonthlyView,
-    reconciliationTransactions,
+    activityPeriod,
+    selectedDate,
     selectedMonth,
     selectedStatement,
-    statementForMonth,
     transactions
   ]);
 
   const visibleTransactions = detailSource;
   const activityTransactions = visibleTransactions;
-
-  const statementTransactionNet = useMemo(
-    () => reconciliationTransactions.reduce((sum, transaction) => sum + transaction.amount.amount, 0),
-    [reconciliationTransactions]
-  );
-  const statementOutflows = useMemo(
-    () =>
-      reconciliationTransactions.reduce(
-        (sum, transaction) => sum + (transaction.amount.amount < 0 ? Math.abs(transaction.amount.amount) : 0),
-        0
-      ),
-    [reconciliationTransactions]
-  );
-  const statementInflows = useMemo(
-    () =>
-      reconciliationTransactions.reduce(
-        (sum, transaction) => sum + (transaction.amount.amount > 0 ? transaction.amount.amount : 0),
-        0
-      ),
-    [reconciliationTransactions]
-  );
+  const searchedActivityTransactions = useMemo(() => {
+    const query = transactionSearch.trim().toLowerCase();
+    if (!query) return activityTransactions;
+    return activityTransactions.filter((transaction) => {
+      const category = resolvedCheckingCategory(transaction);
+      return `${transaction.description} ${transaction.transaction_type} ${category}`
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [activityTransactions, transactionSearch]);
 
   const categoryKeys = useMemo(
-    () => [...new Set(activityTransactions.map((transaction) => transaction.category ?? "other"))].sort(),
-    [activityTransactions]
+    () => [...new Set(searchedActivityTransactions.filter((transaction) => transaction.amount.amount < 0)
+      .map((transaction) => resolvedCheckingCategory(transaction)))].sort(),
+    [searchedActivityTransactions]
   );
 
   useEffect(() => {
     setSelectedCategories(new Set(categoryKeys));
   }, [categoryKeys.join("|")]);
 
-  const filteredActivityTransactions = activityTransactions.filter((transaction) =>
-    selectedCategories.has(transaction.category ?? "other")
+  const spendingTransactions = searchedActivityTransactions.filter((transaction) => transaction.amount.amount < 0);
+  const incomeTransactions = activityTransactions
+    .filter((transaction) => transaction.amount.amount > 0)
+    .sort((left, right) => right.trade_date.localeCompare(left.trade_date));
+  const totalIncome = incomeTransactions.reduce(
+    (sum, transaction) => sum + transaction.amount.amount,
+    0
   );
-  const activityNetTotal = filteredActivityTransactions.reduce(
+  const filteredActivityTransactions = spendingTransactions.filter((transaction) =>
+    selectedCategories.has(resolvedCheckingCategory(transaction))
+  );
+  const activityNetTotal = activityTransactions.reduce(
     (sum, transaction) => sum + transaction.amount.amount,
     0
   );
@@ -184,32 +200,34 @@ export function CheckingActivityPanel({
       sum + (transaction.amount.amount < 0 ? Math.abs(transaction.amount.amount) : 0),
     0
   );
-  const monthlySpending = buildMonthlyActivity(allActivityTransactions, statements, selectedMonth, isMonthlyView);
+  const monthlySpending = buildMonthlyActivity(
+    isMonthlyView ? transactions : detailSource,
+    [],
+    selectedMonth,
+    isMonthlyView
+  );
   const fullActivityTotal = activityTransactions.reduce(
     (sum, transaction) =>
       sum + (transaction.amount.amount < 0 ? Math.abs(transaction.amount.amount) : 0),
     0
   );
-  const categoryRows = buildCategoryRows(activityTransactions, fullActivityTotal);
+  const categoryRows = buildCategoryRows(spendingTransactions, fullActivityTotal);
   const chartCategoryRows = buildCategoryRows(filteredActivityTransactions, categoryOutflowTotal);
-  const allCategoriesSelected =
-    categoryKeys.length > 0 && categoryKeys.every((key) => selectedCategories.has(key));
 
   const titlePrefix =
-    isMonthlyView && statementForMonth
-      ? formatStatementPeriod(statementForMonth.period_start, statementForMonth.period_end)
+    selectedStatement
+      ? formatStatementPeriod(selectedStatement.period_end)
       : isMonthlyView && selectedMonth
         ? periodLabel
-        : selectedStatement
-          ? formatStatementPeriod(selectedStatement.period_start, selectedStatement.period_end)
-          : periodLabel || "Selected period";
+        : periodLabel || "All";
   const spendingHeading = `${titlePrefix} activity`;
   const headlineAmount = Math.abs(activityNetTotal);
-  const headlineLabel =
-    activityNetTotal < 0 ? "Net spending" : activityNetTotal > 0 ? "Net income" : "Net change";
+  const headlineLabel = selectedStatement
+    ? activityNetTotal < 0 ? "Net loss" : activityNetTotal > 0 ? "Net gain" : "No net change"
+    : activityNetTotal < 0 ? "Net spending" : activityNetTotal > 0 ? "Net income" : "Net change";
   const headlineDetail =
-    isMonthlyView && statementForMonth
-      ? `${activityTransactions.length} PDF transactions; signed total matches statement net`
+    selectedStatement
+      ? `${activityTransactions.length} transactions in the selected statement period`
       : isMonthlyView && selectedMonth
         ? `Transactions in ${periodLabel}`
         : isMonthlyView
@@ -217,11 +235,14 @@ export function CheckingActivityPanel({
           : `Activity in ${titlePrefix}`;
 
   const handleMonthSelect = (monthId: string) => {
+    if (activityPeriod === "quarterly") {
+      const quarter = quarterKeyForMonth(monthId);
+      if (quarter) onSelectQuarter(quarter);
+      return;
+    }
     onSelectMonth(monthId);
     const matchingStatement = findStatementForMonth(statements, monthId);
-    if (matchingStatement) {
-      onSelectStatement(matchingStatement.id);
-    }
+    if (matchingStatement) onSelectStatement(matchingStatement.id);
   };
 
   const toggleCategory = (category: string) => {
@@ -236,8 +257,28 @@ export function CheckingActivityPanel({
     });
   };
 
-  const toggleSelectAllCategories = () => {
-    setSelectedCategories(allCategoriesSelected ? new Set() : new Set(categoryKeys));
+  const applyDraggedCategory = async (category: string) => {
+    if (!draggedTransaction || !onCategorizeTransaction || updatingCategory) return;
+
+    setUpdatingCategory(true);
+    setCategoryUpdateMessage(null);
+    try {
+      const update = await onCategorizeTransaction(draggedTransaction.id, category);
+      const label = CATEGORY_LABELS[update.category] ?? update.category;
+      setCategoryUpdateMessage(
+        `${update.updated_transactions} ${update.updated_transactions === 1 ? "transaction" : "transactions"} for ${update.merchant} moved to ${label}.`
+      );
+    } catch {
+      setCategoryUpdateMessage("The category could not be updated. Please try again.");
+    } finally {
+      setDraggedTransaction(null);
+      setUpdatingCategory(false);
+    }
+  };
+
+  const handleCategoryDrop = (event: DragEvent<HTMLTableCellElement>, category: string) => {
+    event.preventDefault();
+    void applyDraggedCategory(category);
   };
 
   useEffect(() => {
@@ -246,82 +287,22 @@ export function CheckingActivityPanel({
     }
   }, [categoryRows, expandedCategory]);
 
+  useEffect(() => {
+    setVisibleTransactionCount(INITIAL_TRANSACTION_COUNT);
+  }, [activityPeriod, selectedMonth, selectedStatementId]);
+
+  const displayedTransactions = searchedActivityTransactions.slice(0, visibleTransactionCount);
+
   return (
-    <div className="space-y-5">
-      <section className="flex flex-wrap items-center justify-between gap-3 border border-ink-200 bg-white px-4 py-3" >
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-ink-900">{accountLabel ?? "Chase Checking"}</div>
-          <div className="text-xs text-ink-500">Current balance {formatMoney(currentBalance)}</div>
-        </div>
+    <div className="checking-activity-root space-y-5">
+      {showAnalysis ? (
+        <>
+      <section className="checking-balance midas-current-balance" aria-label={`Current balance ${formatMoney(currentBalance)}`}>
+        <div className="midas-current-balance-label">Current balance</div>
+        <div className="midas-current-balance-value">{formatMoney(currentBalance)}</div>
       </section>
 
-      {statements.length ? (
-        <section className="surface p-4">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-ink-900">Statement reconciliation</h2>
-              <p className="mt-1 text-sm text-ink-500">
-                Compare imported activity to the beginning and ending balances from each PDF.
-              </p>
-            </div>
-            <label className="flex min-w-[280px] flex-col gap-1 text-sm">
-              <span className="font-medium text-ink-700">Statement period</span>
-              <select
-                className="border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900"
-                value={selectedStatementId ?? ""}
-                onChange={(event) => onSelectStatement(event.target.value || null)}
-              >
-                <option value="">All activity</option>
-                {statements.map((statement) => (
-                  <option key={statement.id} value={statement.id}>
-                    {formatStatementPeriod(statement.period_start, statement.period_end)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {selectedStatement ? (
-            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <ReconciliationMetric label="Beginning balance" value={selectedStatement.beginning_balance} />
-              <ReconciliationMetric label="Ending balance" value={selectedStatement.ending_balance} />
-              <ReconciliationMetric label="Net spending" value={selectedStatement.net_spending} />
-              <ReconciliationMetric
-                label="Imported transaction net"
-                value={statementTransactionNet}
-                detail={
-                  Math.abs(statementTransactionNet - selectedStatement.balance_change) < 0.01
-                    ? "Matches PDF balance change"
-                    : "Does not match PDF balance change"
-                }
-                tone={
-                  Math.abs(statementTransactionNet - selectedStatement.balance_change) < 0.01
-                    ? "good"
-                    : "bad"
-                }
-              />
-            </div>
-          ) : (
-            <p className="mt-4 text-sm text-ink-500">
-              Select a statement to compare imported activity against the PDF beginning and ending balances.
-            </p>
-          )}
-
-          {selectedStatement ? (
-            <div className="mt-4 flex flex-wrap gap-4 text-sm text-ink-600">
-              <span>Outflows {formatMoney({ amount: statementOutflows, currency: "USD" })}</span>
-              <span>Inflows {formatMoney({ amount: statementInflows, currency: "USD" })}</span>
-              <span>
-                {selectedStatement.reconciled && Math.abs(statementTransactionNet - selectedStatement.balance_change) < 0.01
-                  ? "Reconciled with PDF"
-                  : "Reconciliation mismatch"}
-              </span>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      <div className="grid grid-cols-[minmax(322px,0.92fr)_minmax(0,2.08fr)] gap-4">
+      <div className="checking-activity-content grid gap-4">
         <section className="surface p-4">
           <h2 className="text-base font-semibold text-ink-900">{spendingHeading}</h2>
           <div className="mt-5">
@@ -331,14 +312,16 @@ export function CheckingActivityPanel({
             <div className="mt-1 text-sm text-ink-700">{headlineLabel}</div>
             <div className="mt-1 text-xs text-ink-500">{headlineDetail}</div>
           </div>
-          <div
-            className="month-spending-chart mt-8 h-[331px]"
+          {!selectedStatement ? (
+            <>
+              <div
+                className="month-spending-chart mt-8 h-[331px]"
             onMouseDown={(event) => {
               // Keep bar clicks working without moving focus to the chart SVG (orange focus ring).
               event.preventDefault();
             }}
-          >
-            {monthlySpending.length ? (
+              >
+                {monthlySpending.length ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   accessibilityLayer={false}
@@ -348,14 +331,14 @@ export function CheckingActivityPanel({
                   <XAxis
                     dataKey="label"
                     tickLine={false}
-                    axisLine={{ stroke: "rgba(0, 212, 255, 0.25)" }}
-                    tick={{ fill: "#7a9bb5", fontSize: 12 }}
+                    axisLine={{ stroke: chartTheme.grid }}
+                    tick={{ fill: chartTheme.axis, fontSize: 12 }}
                   />
                   <YAxis
                     orientation="right"
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fill: "#7a9bb5", fontSize: 12 }}
+                    tick={{ fill: chartTheme.axis, fontSize: 12 }}
                     tickFormatter={(value) => compactMoney(Number(value))}
                   />
                   <Tooltip
@@ -370,9 +353,9 @@ export function CheckingActivityPanel({
                     dataKey="amount"
                     radius={[0, 0, 0, 0]}
                     activeBar={false}
-                    cursor={isMonthlyView ? "pointer" : "default"}
+                    cursor={isMonthlyView || activityPeriod === "quarterly" ? "pointer" : "default"}
                     onClick={
-                      isMonthlyView
+                      isMonthlyView || activityPeriod === "quarterly"
                         ? (entry) => {
                             const monthId = entry?.payload?.id;
                             if (typeof monthId === "string") {
@@ -385,44 +368,89 @@ export function CheckingActivityPanel({
                     {monthlySpending.map((entry) => (
                       <Cell
                         key={entry.id}
-                        fill={entry.selected ? "#00d4ff" : "rgba(0, 212, 255, 0.45)"}
+                        fill={entry.selected ? chartTheme.performanceStroke : chartTheme.mutedBar}
                       />
                     ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-ink-500">
-                No monthly spending data yet.
+                ) : (
+                  <div className="flex h-full items-center justify-center text-sm text-ink-500">
+                    No monthly spending data yet.
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          {isMonthlyView ? (
-            <p className="mt-3 text-xs text-ink-500">Click a month to view its spending breakdown.</p>
+              <p className="mt-2 text-xs text-ink-500">Monthly net spending history</p>
+              {isMonthlyView ? (
+                <p className="mt-3 text-xs text-ink-500">Click a month to view its spending breakdown.</p>
+              ) : null}
+            </>
           ) : null}
-          <div className="mt-5 flex items-center justify-between text-sm">
-            <div className="flex items-center gap-2 font-medium text-blue-700">
-              <span className="h-2.5 w-2.5 bg-blue-700" />
-              Activity
-              <ChevronRight size={16} aria-hidden="true" />
-            </div>
-            <div className="tabular-nums text-ink-900">{formatMoney({ amount: categoryOutflowTotal, currency: "USD" })}</div>
-          </div>
-          <div className="mt-5 flex items-center justify-between text-sm">
-            <div className="font-semibold text-ink-900">Average monthly activity</div>
-            <div className="tabular-nums text-ink-900">{formatMoney(averageMonthlySpending(monthlySpending))}</div>
-          </div>
-          <div className="mt-12 flex items-center justify-between text-blue-700">
-            <HelpCircle size={18} aria-hidden="true" />
-            <button className="flex items-center gap-2 text-sm font-semibold">
-              <List size={16} aria-hidden="true" />
-              See chart as table
-            </button>
-          </div>
         </section>
 
         <section className="surface p-4">
-          <h2 className="text-base font-semibold text-ink-900">{titlePrefix} activity by category</h2>
+          {periodSelector ? <div className="checking-period-selector">{periodSelector}</div> : null}
+          <div className="checking-summary-grid mb-5 items-start gap-3 border-b border-ink-200 pb-5">
+            <details className="group border border-primary-500/25 bg-primary-50">
+              <summary className="cursor-pointer list-none px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 [&::-webkit-details-marker]:hidden">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-ink-500">Total income</span>
+                  <ChevronRight size={18} className="shrink-0 text-primary-700 transition-transform group-open:rotate-90" aria-hidden="true" />
+                </div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-primary-700">{formatMoney(totalIncome)}</div>
+                <p className="mt-1 text-xs text-ink-500">View sources · Includes incoming transfers</p>
+              </summary>
+              <div className="border-t border-primary-500/25 px-4 py-3">
+                <p className="mb-2 text-xs font-medium text-ink-500">Money received · {titlePrefix}</p>
+                {incomeTransactions.length ? (
+                  <ul className="max-h-80 divide-y divide-ink-200 overflow-y-auto" aria-label="Income sources">
+                    {incomeTransactions.map((transaction) => (
+                      <li key={transaction.id} className="flex items-start justify-between gap-3 py-3">
+                        <div className="min-w-0">
+                          <div className="break-words text-sm font-medium text-ink-900">{transaction.description}</div>
+                          <div className="mt-1 text-xs text-ink-500">
+                            {formatDate(transaction.trade_date)} · {CATEGORY_LABELS[resolvedCheckingCategory(transaction)] ?? "Other"}
+                          </div>
+                        </div>
+                        <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-primary-700">{formatMoney(transaction.amount)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="py-2 text-sm text-ink-500">No income received during this period.</p>
+                )}
+                <div className="mt-2 flex justify-between gap-3 border-t border-ink-200 pt-3 text-sm font-semibold text-ink-900">
+                  <span>{incomeTransactions.length} incoming payment{incomeTransactions.length === 1 ? "" : "s"}</span>
+                  <span className="tabular-nums">{formatMoney(totalIncome)}</span>
+                </div>
+              </div>
+            </details>
+            <div className="border border-ink-200 bg-ink-50 px-4 py-3">
+              <div className="text-xs font-semibold uppercase tracking-wide text-ink-500">Total spending</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-ink-900">{formatMoney(fullActivityTotal)}</div>
+              <p className="mt-1 text-xs text-ink-500">All outgoing payments and transfers during this period.</p>
+            </div>
+            {reconciliationPanel}
+          </div>
+          <h2 className="text-base font-semibold text-ink-900">{titlePrefix} spending by category</h2>
+          {onCategorizeTransaction ? (
+            <p className="mt-1 min-h-4 text-xs text-primary-800" role="status" aria-live="polite">
+              {updatingCategory
+                ? "Updating matching transactions…"
+                : categoryUpdateMessage ?? "Open a category, then drag a transaction onto another category to recategorize matching merchant activity."}
+            </p>
+          ) : null}
+          <label className="mt-3 block">
+            <span className="sr-only">Search transactions</span>
+            <input
+              type="search"
+              value={transactionSearch}
+              onChange={(event) => setTransactionSearch(event.target.value)}
+              placeholder="Search transactions, merchants, or categories"
+              aria-label="Search transactions, merchants, or categories"
+              className="w-full border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-500 focus:border-primary-500 focus:outline-none"
+            />
+          </label>
           <div className="mt-5 grid grid-cols-[minmax(0,1fr)_300px] gap-3 overflow-visible">
             <div className="min-w-0 overflow-visible pr-2">
               <table className="w-full table-fixed text-sm">
@@ -432,28 +460,14 @@ export function CheckingActivityPanel({
                     <th className="sr-only pb-2">Include</th>
                     <th className="pb-2 pr-3">Category</th>
                     <th className={`pb-2 text-right ${CATEGORY_NUMERIC_COL}`}>Amount spent</th>
+                    <th className={`pb-2 text-right ${CATEGORY_NUMERIC_COL}`}>Items</th>
                     <th className={`pb-2 text-right ${CATEGORY_NUMERIC_COL}`}>Percent of total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-200">
-                  <tr>
-                    <td className="py-2" />
-                    <td className="py-2 pr-3">
-                      <button
-                        type="button"
-                        className="secondary-button h-9 w-fit px-3 text-xs"
-                        onClick={toggleSelectAllCategories}
-                        disabled={categoryRows.length === 0}
-                      >
-                        {allCategoriesSelected ? "Deselect all" : "Select all"}
-                      </button>
-                    </td>
-                    <td className={`py-2 ${CATEGORY_NUMERIC_COL}`} />
-                    <td className={`py-2 ${CATEGORY_NUMERIC_COL}`} />
-                  </tr>
                   {categoryRows.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-10 text-center text-sm text-ink-500">
+                      <td colSpan={5} className="py-10 text-center text-sm text-ink-500">
                         No spending in this statement selection.
                       </td>
                     </tr>
@@ -469,17 +483,25 @@ export function CheckingActivityPanel({
                               <div className="flex justify-center pt-0.5">
                                 <input
                                   type="checkbox"
-                                  className="h-4 w-4 accent-primary-700"
+                                  className="h-4 w-4 accent-white"
                                   checked={isSelected}
                                   onChange={() => toggleCategory(row.category)}
                                   aria-label={`Include ${row.label} in charts`}
                                 />
                               </div>
                             </td>
-                            <td className="min-w-0 py-3 pr-3 align-top">
+                            <td
+                              className={`min-w-0 py-3 pr-3 align-top transition ${
+                                draggedTransaction && draggedTransaction.amount.amount < 0 && draggedTransaction.category !== row.category
+                                  ? "rounded-sm bg-primary-50 outline outline-1 outline-primary-300"
+                                  : ""
+                              }`}
+                              onDragOver={(event) => event.preventDefault()}
+                              onDrop={(event) => handleCategoryDrop(event, row.category)}
+                            >
                               <button
                                 type="button"
-                                className="flex w-full min-w-0 items-start gap-2 text-left font-semibold text-blue-700 transition hover:text-primary-800"
+                                className="flex w-full min-w-0 items-start gap-2 text-left font-semibold text-ink-900 transition hover:text-primary-800"
                                 onClick={() => setExpandedCategory(expanded ? null : row.category)}
                                 aria-expanded={expanded}
                               >
@@ -487,9 +509,7 @@ export function CheckingActivityPanel({
                                   className="mt-1.5 h-2.5 w-2.5 shrink-0"
                                   style={{
                                     backgroundColor:
-                                      chartIndex >= 0
-                                        ? CATEGORY_COLORS[chartIndex % CATEGORY_COLORS.length]
-                                        : CATEGORY_COLORS[index % CATEGORY_COLORS.length]
+                                      categoryColor(row.category, chartIndex >= 0 ? chartIndex : index)
                                   }}
                                 />
                                 <span className="min-w-0 break-words">{row.label}</span>
@@ -508,6 +528,11 @@ export function CheckingActivityPanel({
                             <td
                               className={`whitespace-nowrap py-3 text-right align-top tabular-nums text-ink-900 ${CATEGORY_NUMERIC_COL}`}
                             >
+                              {row.transactions.length}
+                            </td>
+                            <td
+                              className={`whitespace-nowrap py-3 text-right align-top tabular-nums text-ink-900 ${CATEGORY_NUMERIC_COL}`}
+                            >
                             {isSelected && categoryOutflowTotal > 0
                               ? formatCategoryPercent((row.amount / categoryOutflowTotal) * 100)
                               : "—"}
@@ -515,12 +540,28 @@ export function CheckingActivityPanel({
                           </tr>
                           {expanded ? (
                             <tr>
-                              <td colSpan={4} className="border-t border-ink-100 bg-ink-50/70 px-3 py-2">
+                              <td colSpan={5} className="border-t border-ink-100 bg-ink-50/70 px-3 py-2">
                                 <div className="max-h-80 overflow-y-auto">
                                   {row.transactions.map((transaction) => (
                                     <div
                                       key={transaction.id}
-                                      className="grid grid-cols-[92px_minmax(0,1fr)_120px] items-start gap-3 border-b border-ink-100 py-2 text-xs last:border-b-0"
+                                      className={`grid grid-cols-[92px_minmax(0,1fr)_120px] items-start gap-3 border-b border-ink-100 py-2 text-xs last:border-b-0 ${
+                                        onCategorizeTransaction ? "cursor-grab active:cursor-grabbing" : ""
+                                      }`}
+                                      draggable={Boolean(onCategorizeTransaction)}
+                                      onDragStart={(event) => {
+                                        if (!onCategorizeTransaction) return;
+                                        event.dataTransfer.effectAllowed = "move";
+                                        event.dataTransfer.setData("text/plain", transaction.id);
+                                        setDraggedTransaction(transaction);
+                                        setCategoryUpdateMessage(null);
+                                      }}
+                                      onDragEnd={() => setDraggedTransaction(null)}
+                                      aria-label={
+                                        onCategorizeTransaction
+                                          ? `Drag ${transaction.description} to another category`
+                                          : undefined
+                                      }
                                     >
                                       <div className="text-ink-500">{formatDate(transaction.trade_date)}</div>
                                       <div className="min-w-0">
@@ -569,7 +610,7 @@ export function CheckingActivityPanel({
                         {chartCategoryRows.map((row, index) => (
                           <Cell
                             key={row.category}
-                            fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
+                            fill={categoryColor(row.category, index)}
                             stroke="none"
                           />
                         ))}
@@ -579,7 +620,7 @@ export function CheckingActivityPanel({
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center">
                     <div>
-                      <div className="font-semibold text-ink-900">Total</div>
+                      <div className="font-semibold text-ink-900">Selected spending</div>
                       <div className="tabular-nums text-ink-900">{formatMoney({ amount: categoryOutflowTotal, currency: "USD" })}</div>
                     </div>
                   </div>
@@ -593,8 +634,11 @@ export function CheckingActivityPanel({
           </div>
         </section>
       </div>
+        </>
+      ) : null}
 
-      <section className="surface overflow-hidden">
+      {showTransactions ? (
+      <section className="checking-activity-transactions surface overflow-hidden">
         <div className="border-b border-ink-200 px-5 py-4">
           <div className="flex items-center gap-2">
             <ReceiptText size={18} className="text-primary-700" aria-hidden="true" />
@@ -621,12 +665,12 @@ export function CheckingActivityPanel({
                   </td>
                 </tr>
               ) : (
-                visibleTransactions.map((transaction) => (
+                displayedTransactions.map((transaction) => (
                   <tr key={transaction.id} className="bg-white transition hover:bg-primary-50/50">
                     <td className="px-5 py-4 text-ink-700">{formatDate(transaction.trade_date)}</td>
                     <td className="px-5 py-4">
                       <span className="border border-ink-200 bg-ink-50 px-2 py-0.5 text-xs font-semibold text-ink-700">
-                        {CATEGORY_LABELS[transaction.category ?? "other"] ?? "Personal"}
+                        {CATEGORY_LABELS[resolvedCheckingCategory(transaction)] ?? "Personal"}
                       </span>
                     </td>
                     <td className="px-5 py-4">
@@ -649,13 +693,25 @@ export function CheckingActivityPanel({
             </tbody>
           </table>
         </div>
+        {visibleTransactions.length > visibleTransactionCount ? (
+          <div className="flex justify-center border-t border-ink-200 px-5 py-3">
+            <button
+              type="button"
+              className="secondary-button h-9"
+              onClick={() => setVisibleTransactionCount((current) => current + TRANSACTION_PAGE_SIZE)}
+            >
+              Show more transactions
+            </button>
+          </div>
+        ) : null}
       </section>
+      ) : null}
     </div>
   );
 }
 
-function formatStatementPeriod(start: string, end: string) {
-  const startDate = new Date(`${start}T12:00:00`);
+function formatStatementPeriod(end: string) {
+  const startDate = new Date(`${end.slice(0, 7)}-01T12:00:00`);
   const endDate = new Date(`${end}T12:00:00`);
   const formatter = new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -663,30 +719,6 @@ function formatStatementPeriod(start: string, end: string) {
     year: "numeric"
   });
   return `${formatter.format(startDate)} – ${formatter.format(endDate)}`;
-}
-
-function ReconciliationMetric({
-  label,
-  value,
-  detail,
-  tone = "neutral"
-}: {
-  label: string;
-  value: number;
-  detail?: string;
-  tone?: "neutral" | "good" | "bad";
-}) {
-  const toneClass =
-    tone === "good" ? "text-primary-700" : tone === "bad" ? "text-rose-700" : "text-ink-900";
-  return (
-    <div className="border border-ink-200 bg-ink-50/70 px-4 py-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-ink-500">{label}</div>
-      <div className={`mt-1 text-lg font-semibold tabular-nums ${toneClass}`}>
-        {formatMoney({ amount: value, currency: "USD" })}
-      </div>
-      {detail ? <div className="mt-1 text-xs text-ink-500">{detail}</div> : null}
-    </div>
-  );
 }
 
 function findStatementForMonth(statements: CheckingStatement[], monthId: string) {
@@ -700,7 +732,7 @@ function findStatementForMonth(statements: CheckingStatement[], monthId: string)
   );
 }
 
-function buildMonthlyActivity(
+export function buildMonthlyActivity(
   transactions: Transaction[],
   statements: CheckingStatement[],
   selectedMonth: string | null,
@@ -721,13 +753,16 @@ function buildMonthlyActivity(
       const signedMonthTotal = transactions
         .filter((transaction) => transaction.trade_date.startsWith(key))
         .reduce((sum, transaction) => sum + transaction.amount.amount, 0);
-      const amount = statement ? statement.net_spending : -signedMonthTotal;
+      // Positive values are money gained and negative values are money spent.
+      // Statements store the inverse as "net spending", so normalize both sources
+      // to the same cash-flow convention for the chart.
+      const amount = statement ? -statement.net_spending : signedMonthTotal;
       const date = new Date(`${key}-02T00:00:00`);
       return {
         id: key,
         label: new Intl.DateTimeFormat("en-US", { month: "short" }).format(date),
         fullLabel: statement
-          ? formatStatementPeriod(statement.period_start, statement.period_end)
+          ? formatStatementPeriod(statement.period_end)
           : formatMonthLabel(key),
         amount,
         selected: highlightSelection && selectedMonth === key
@@ -736,23 +771,8 @@ function buildMonthlyActivity(
 }
 
 function buildCategoryRows(transactions: Transaction[], activityTotal: number) {
-  const grouped = new Map<string, Transaction[]>();
-  for (const transaction of transactions) {
-    const key = transaction.category ?? "other";
-    const categoryTransactions = grouped.get(key) ?? [];
-    categoryTransactions.push(transaction);
-    grouped.set(key, categoryTransactions);
-  }
-
-  return [...grouped.entries()]
-    .map(([category, categoryTransactions]) => {
-      const sortedTransactions = [...categoryTransactions].sort((left, right) =>
-        right.trade_date.localeCompare(left.trade_date)
-      );
-      const amount = sortedTransactions.reduce(
-        (sum, transaction) => sum + Math.abs(transaction.amount.amount),
-        0
-      );
+  return categorySpending(transactions)
+    .map(({ category, amount, transactions: sortedTransactions }) => {
       return {
         category,
         label: CATEGORY_LABELS[category] ?? "Personal",
@@ -762,11 +782,6 @@ function buildCategoryRows(transactions: Transaction[], activityTotal: number) {
       };
     })
     .sort((left, right) => right.amount - left.amount);
-}
-
-function averageMonthlySpending(monthlySpending: { amount: number }[]) {
-  if (!monthlySpending.length) return 0;
-  return monthlySpending.reduce((sum, item) => sum + item.amount, 0) / monthlySpending.length;
 }
 
 function compactMoney(value: number) {

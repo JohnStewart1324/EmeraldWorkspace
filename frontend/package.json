@@ -1,19 +1,27 @@
 {
-  "name": "portfolio-tracker-frontend",
-  "version": "0.1.0",
+  "name": "midas-frontend",
+  "version": "0.2.0",
+  "description": "A free, local-first portfolio and account tracker.",
+  "author": "Emerald contributors",
   "private": true,
   "main": "electron/main.cjs",
   "scripts": {
+    "test": "vitest run",
     "dev": "vite --host 127.0.0.1",
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "build": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "package:windows": "npm run build && electron-builder --win nsis portable",
+    "release:windows": "npm run build && electron-builder --win nsis portable --publish never"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.2",
     "axios": "^1.7.2",
-    "electron": "^42.4.1",
+    "exceljs": "^4.4.0",
+    "firebase": "^13.0.0",
     "lucide-react": "^0.468.0",
+    "pdfjs-dist": "^6.4.299",
+    "pyodide": "^314.0.7",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-plaid-link": "^3.6.1",
@@ -25,10 +33,46 @@
     "@types/react-dom": "^19.2.3",
     "autoprefixer": "^10.4.19",
     "concurrently": "^8.2.2",
+    "electron": "^42.4.1",
+    "electron-builder": "^26.0.12",
     "postcss": "^8.4.39",
     "tailwindcss": "^3.4.4",
     "typescript": "^5.5.3",
     "vite": "^8.0.16",
+    "vitest": "^5.0.5",
     "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.midas.desktop",
+    "productName": "Emerald",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist/midas-backend.exe",
+        "to": "backend/midas-backend.exe"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}-${arch}.${ext}"
+    }
   }
 }

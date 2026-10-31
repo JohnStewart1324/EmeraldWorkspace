@@ -1,4 +1,5 @@
 .venv/
+.venv-msys-backup/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -9,18 +10,25 @@ __pycache__/
 node_modules/
 dist/
 dist-electron/
+dist-electron-fixed/
+backend/build/
+backend/*.spec
 coverage/
 *.tsbuildinfo
 logs/
+midas-backend-prodreadiness-*.zip
 
 .env
 .env.local
 .env.*.local
+infra/aws-deploy.env
 
 postgres-data/
+/data/
 data/local_settings.json
 *.db
 *.sqlite
+*.sqlite3
 
 .DS_Store
 Thumbs.db

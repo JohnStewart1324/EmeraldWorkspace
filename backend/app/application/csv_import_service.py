@@ -49,12 +49,15 @@ class CsvImportService:
         payloads = load_csv_files_from_directory(directory_path)
         return self._import_payloads(payloads)
 
+    def import_payloads(self, payloads: list[CsvFilePayload]) -> CsvBatchImportSummary:
+        return self._import_payloads(payloads)
+
     def clear_imported_data(self) -> dict[str, int]:
         return self._repository.clear_imported_data()
 
     def _import_payloads(self, payloads: list[CsvFilePayload]) -> CsvBatchImportSummary:
         if not payloads:
-            raise ValueError("Select at least one CSV or PDF file to import.")
+            raise ValueError("Select at least one CSV, PDF, OFX, or QFX file to import.")
 
         parsed_payloads = [
             (
@@ -80,10 +83,6 @@ class CsvImportService:
                 last_position_account_ids[parsed.provider] = {
                     account.provider_account_id for account in parsed.result.accounts
                 }
-            elif parsed.kind in {CsvImportKind.CHASE_CHECKING, CsvImportKind.CHASE_CHECKING_PDF}:
-                last_position_account_ids[parsed.provider] = {
-                    account.provider_account_id for account in parsed.result.accounts
-                }
 
             totals = self._repository.import_investment_data(parsed.provider, parsed.result)
             if parsed.result.transactions:
@@ -93,8 +92,7 @@ class CsvImportService:
                         date_start, date_end = period
                     else:
                         trade_dates = [
-                            transaction.trade_date
-                            for transaction in parsed.result.transactions
+                            transaction.trade_date for transaction in parsed.result.transactions
                         ]
                         date_start = min(trade_dates)
                         date_end = max(trade_dates)

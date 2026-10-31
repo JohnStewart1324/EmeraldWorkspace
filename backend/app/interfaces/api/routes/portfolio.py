@@ -1,14 +1,31 @@
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.application.daily_gain_service import DailyGainService
+from app.application.merchant_category_rules import EXPENSE_CATEGORIES, merchant_fingerprint
+from app.application.portfolio_ai_service import (
+    EMERALD_AI_DISCLOSURE,
+    PortfolioAIUnavailable,
+    generate_portfolio_analysis,
+    generate_portfolio_chat,
+)
 from app.application.portfolio_dashboard_service import PortfolioDashboardService
 from app.application.portfolio_service import PortfolioQueryService
-from app.application.daily_gain_service import DailyGainService
+from app.core.authentication import CurrentUser, get_current_user
+from app.core.config import Settings, get_settings
 from app.infrastructure.database import is_database_reachable
+from app.infrastructure.email import send_portfolio_report_email
+from app.infrastructure.models import (
+    InvestmentTransactionModel,
+    MerchantCategoryRuleModel,
+    PortfolioAIUsageModel,
+)
 from app.infrastructure.repositories import (
     SQLAlchemyAccountRepository,
     SQLAlchemyPortfolioReadRepository,
@@ -19,12 +36,136 @@ from app.interfaces.schemas import (
     ActivityMonthResponse,
     CheckingStatementResponse,
     HoldingResponse,
+    PortfolioAIAnalysisRequest,
+    PortfolioAIAnalysisResponse,
+    PortfolioAIChatRequest,
+    PortfolioAIChatResponse,
     PortfolioDashboardBatchResponse,
     PortfolioDashboardResponse,
+    PortfolioReportEmailRequest,
+    PortfolioReportEmailResponse,
+    TransactionCategoryUpdateRequest,
+    TransactionCategoryUpdateResponse,
     TransactionResponse,
 )
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
+FREE_CHAT_PROMPTS = 3
+
+
+@router.post("/analysis", response_model=PortfolioAIAnalysisResponse)
+def analyze_portfolio(
+    request: PortfolioAIAnalysisRequest,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> PortfolioAIAnalysisResponse:
+    scope_key = str(request.account_id) if request.account_id is not None else "all"
+    usage = session.scalar(
+        select(PortfolioAIUsageModel).where(
+            PortfolioAIUsageModel.owner_id == user.owner_id,
+            PortfolioAIUsageModel.scope_key == scope_key,
+        )
+    )
+    if usage and usage.free_breakdown_used:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                "Your free portfolio breakdown has been used. "
+                "Upgrade to Emerald Premium for more analyses."
+            ),
+            headers={"X-Emerald-Premium": "required"},
+        )
+
+    if not is_database_reachable():
+        raise HTTPException(status_code=503, detail="The portfolio database is unavailable.")
+    try:
+        snapshot = PortfolioQueryService(
+            SQLAlchemyPortfolioReadRepository(session)
+        ).get_dashboard(account_id=request.account_id)
+        analysis = generate_portfolio_analysis(snapshot, settings)
+        if usage is None:
+            usage = PortfolioAIUsageModel(
+                owner_id=user.owner_id,
+                scope_key=scope_key,
+                free_breakdown_used=True,
+            )
+            session.add(usage)
+        else:
+            usage.free_breakdown_used = True
+        session.commit()
+    except PortfolioAIUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Portfolio analysis could not be saved.",
+        ) from exc
+    return PortfolioAIAnalysisResponse(**analysis)
+
+
+@router.post("/chat", response_model=PortfolioAIChatResponse)
+def chat_with_emerald_ai(
+    request: PortfolioAIChatRequest,
+    user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> PortfolioAIChatResponse:
+    if not is_database_reachable():
+        raise HTTPException(status_code=503, detail="The portfolio database is unavailable.")
+
+    try:
+        usage = session.scalar(
+            select(PortfolioAIUsageModel)
+            .where(
+                PortfolioAIUsageModel.owner_id == user.owner_id,
+                PortfolioAIUsageModel.scope_key == "chat",
+            )
+            .with_for_update()
+        )
+        used = usage.free_chat_prompts_used if usage else 0
+        if used >= FREE_CHAT_PROMPTS:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail="Your 3 free Emerald AI prompts are used. Upgrade to continue chatting.",
+                headers={"X-Emerald-Premium": "required"},
+            )
+
+        snapshot = PortfolioQueryService(
+            SQLAlchemyPortfolioReadRepository(session)
+        ).get_dashboard(account_id=request.account_id)
+        response = generate_portfolio_chat(snapshot, request.message, settings)
+        if usage is None:
+            usage = PortfolioAIUsageModel(
+                owner_id=user.owner_id,
+                scope_key="chat",
+                free_chat_prompts_used=1,
+            )
+            session.add(usage)
+            used = 1
+        else:
+            usage.free_chat_prompts_used = used + 1
+            used += 1
+        session.commit()
+    except HTTPException:
+        session.rollback()
+        raise
+    except PortfolioAIUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(status_code=500, detail="Emerald AI chat could not be saved.") from exc
+
+    return PortfolioAIChatResponse(
+        reply=response["reply"],
+        visuals=response.get("visuals", []),
+        disclaimer=EMERALD_AI_DISCLOSURE,
+        free_chat_prompts_used=used,
+        free_chat_prompts_remaining=max(0, FREE_CHAT_PROMPTS - used),
+    )
 
 
 def _resolve_data_source(session: Session, snapshot, accounts: list | None = None) -> str:
@@ -40,10 +181,7 @@ def _resolve_data_source(session: Session, snapshot, accounts: list | None = Non
 
 
 def _list_account_models(session: Session) -> list:
-    try:
-        return SQLAlchemyAccountRepository(session).list_accounts_in_latest_snapshot()
-    except SQLAlchemyError:
-        return []
+    return SQLAlchemyAccountRepository(session).list_accounts_in_latest_snapshot()
 
 
 def _list_accounts(session: Session) -> list[AccountResponse]:
@@ -57,7 +195,7 @@ def get_dashboard_batch(
     if not is_database_reachable():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is required before portfolio data can be displayed.",
+            detail="The local database is unavailable.",
         )
 
     try:
@@ -65,7 +203,9 @@ def get_dashboard_batch(
         account_models = _list_account_models(session)
         accounts = [AccountResponse.from_domain(account) for account in account_models]
         data_source = _resolve_data_source(session, None, accounts)
-        snapshots, daily_summaries = PortfolioDashboardService(repository).build_batch(account_models)
+        snapshots, daily_summaries = PortfolioDashboardService(repository).build_batch(
+            account_models
+        )
         dashboards = {
             key: PortfolioDashboardResponse.from_domain(
                 snapshot,
@@ -96,7 +236,7 @@ def get_dashboard(
     if not is_database_reachable():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is required before portfolio data can be displayed.",
+            detail="The local database is unavailable.",
         )
 
     data_source = "database"
@@ -134,7 +274,7 @@ def list_holdings(
     if not is_database_reachable():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is required before holdings can be displayed.",
+            detail="The local database is unavailable.",
         )
 
     try:
@@ -158,7 +298,7 @@ def list_transactions(
     if not is_database_reachable():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is required before transactions can be displayed.",
+            detail="The local database is unavailable.",
         )
 
     try:
@@ -176,6 +316,98 @@ def list_transactions(
     return [TransactionResponse.from_domain(transaction) for transaction in transactions]
 
 
+@router.post(
+    "/transactions/{transaction_id}/category",
+    response_model=TransactionCategoryUpdateResponse,
+)
+def update_transaction_category(
+    transaction_id: UUID,
+    payload: TransactionCategoryUpdateRequest,
+    session: Session = Depends(get_db_session),
+) -> TransactionCategoryUpdateResponse:
+    """Apply a user-selected category to matching merchants in one checking account."""
+    if payload.category not in EXPENSE_CATEGORIES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose a valid spending category.",
+        )
+    if not is_database_reachable():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The portfolio database is unavailable.",
+        )
+
+    try:
+        transaction = session.scalar(
+            select(InvestmentTransactionModel).where(
+                InvestmentTransactionModel.id == transaction_id
+            )
+        )
+        if transaction is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found."
+            )
+        if Decimal(transaction.amount) >= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only spending transactions can be recategorized.",
+            )
+
+        merchant_key = merchant_fingerprint(transaction.description)
+        if not merchant_key:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="This transaction does not have a usable merchant name.",
+            )
+
+        rule = session.scalar(
+            select(MerchantCategoryRuleModel)
+            .where(
+                MerchantCategoryRuleModel.account_id == transaction.account_id,
+                MerchantCategoryRuleModel.merchant_key == merchant_key,
+            )
+            .with_for_update()
+        )
+        if rule is None:
+            rule = MerchantCategoryRuleModel(
+                account_id=transaction.account_id,
+                merchant_key=merchant_key,
+                category=payload.category,
+            )
+            session.add(rule)
+        else:
+            rule.category = payload.category
+
+        matches = [
+            item
+            for item in session.scalars(
+                select(InvestmentTransactionModel).where(
+                    InvestmentTransactionModel.account_id == transaction.account_id,
+                    InvestmentTransactionModel.amount < 0,
+                )
+            ).all()
+            if merchant_fingerprint(item.description) == merchant_key
+        ]
+        for item in matches:
+            item.category = payload.category
+        session.commit()
+    except HTTPException:
+        session.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The transaction category could not be updated.",
+        ) from exc
+
+    return TransactionCategoryUpdateResponse(
+        merchant=merchant_key,
+        category=payload.category,
+        updated_transactions=len(matches),
+    )
+
+
 @router.get("/activity-months", response_model=list[ActivityMonthResponse])
 def list_activity_months(
     account_id: UUID | None = Query(default=None),
@@ -184,7 +416,7 @@ def list_activity_months(
     if not is_database_reachable():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is required before activity months can be displayed.",
+            detail="The local database is unavailable.",
         )
 
     try:
@@ -207,7 +439,7 @@ def list_checking_statements(
     if not is_database_reachable():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PostgreSQL is required before checking statements can be displayed.",
+            detail="The local database is unavailable.",
         )
 
     try:
@@ -220,3 +452,28 @@ def list_checking_statements(
             detail="Checking statements could not be loaded from the database.",
         ) from exc
     return [CheckingStatementResponse.from_domain(statement) for statement in statements]
+
+
+@router.post("/report/email", response_model=PortfolioReportEmailResponse)
+def email_portfolio_report(
+    payload: PortfolioReportEmailRequest,
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> PortfolioReportEmailResponse:
+    if user.local or not user.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Sign in with an account email to send the portfolio report.",
+        )
+    try:
+        message_id = send_portfolio_report_email(
+            region=settings.aws_region,
+            to_address=user.email,
+            subject=payload.subject.strip(),
+            html_body=payload.html_body,
+            text_body=payload.text_body,
+            from_address=settings.report_email_from,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return PortfolioReportEmailResponse(delivered_to=user.email, message_id=message_id)
