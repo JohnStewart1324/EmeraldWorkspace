@@ -114,6 +114,87 @@ def test_village_payments_are_classified_as_housing() -> None:
     )
 
 
+def test_rent_payments_are_classified_as_rent() -> None:
+    assert (
+        categorize_checking_transaction(
+            "ACH PAYMENT PROPERTY MANAGEMENT RENT",
+            "payment",
+            Decimal("-1800.00"),
+        )
+        == "rent"
+    )
+
+
+def test_high_confidence_gas_and_housing_signals_are_prioritized() -> None:
+    assert (
+        categorize_checking_transaction(
+            "Card Purchase Costco Gas Pomona CA",
+            "purchase",
+            Decimal("-55.00"),
+        )
+        == "gas"
+    )
+    assert (
+        categorize_checking_transaction(
+            "ACH PAYMENT SOUTHERN CALIFORNIA EDISON",
+            "payment",
+            Decimal("-140.00"),
+        )
+        == "bills_utilities"
+    )
+    assert (
+        categorize_checking_transaction(
+            "Monthly mortgage payment",
+            "payment",
+            Decimal("-2400.00"),
+        )
+        == "housing"
+    )
+
+
+def test_gas_word_in_unrelated_merchant_does_not_force_gas_category() -> None:
+    assert (
+        categorize_checking_transaction(
+            "Gaslight Theater ticket",
+            "purchase",
+            Decimal("-35.00"),
+        )
+        != "gas"
+    )
+
+
+def test_plaid_categories_are_normalized_for_legacy_transactions() -> None:
+    from app.application.transaction_categories import resolve_checking_category
+
+    assert (
+        resolve_checking_category(
+            "Card Purchase Trader Joe's",
+            "purchase",
+            Decimal("-48.00"),
+            "FOOD_AND_DRINK",
+        )
+        == "groceries"
+    )
+    assert (
+        resolve_checking_category(
+            "Monthly rent payment",
+            "payment",
+            Decimal("-1800.00"),
+            "RENT_AND_UTILITIES",
+        )
+        == "rent"
+    )
+    assert (
+        resolve_checking_category(
+            "Unknown merchant",
+            "purchase",
+            Decimal("-12.00"),
+            "GENERAL_MERCHANDISE",
+        )
+        == "retail"
+    )
+
+
 def test_uncategorized_expense_falls_back_to_other() -> None:
     assert (
         categorize_checking_transaction(

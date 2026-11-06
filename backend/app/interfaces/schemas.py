@@ -39,6 +39,7 @@ class AccountResponse(BaseModel):
     provider: str
     mask: str | None
     updated_at: datetime
+    balance_current: MoneyResponse
 
     @classmethod
     def from_domain(cls, account: BrokerageAccount) -> "AccountResponse":
@@ -51,6 +52,7 @@ class AccountResponse(BaseModel):
             provider=account.provider,
             mask=account.mask,
             updated_at=account.updated_at,
+            balance_current=MoneyResponse.from_domain(Money(account.balance_current, account.currency)),
         )
 
 
@@ -116,10 +118,17 @@ class AllocationResponse(BaseModel):
 class PerformancePointResponse(BaseModel):
     date: date
     value: MoneyResponse
+    investments: MoneyResponse
+    checking: MoneyResponse
 
     @classmethod
     def from_domain(cls, point: PerformancePoint) -> "PerformancePointResponse":
-        return cls(date=point.date, value=MoneyResponse.from_domain(point.value))
+        return cls(
+            date=point.date,
+            value=MoneyResponse.from_domain(point.value),
+            investments=MoneyResponse.from_domain(point.investments),
+            checking=MoneyResponse.from_domain(point.checking),
+        )
 
 
 class AccountDailyGainResponse(BaseModel):
@@ -234,6 +243,9 @@ class PortfolioAIChatResponse(BaseModel):
     disclaimer: str
     free_chat_prompts_used: int
     free_chat_prompts_remaining: int
+    chat_prompts_used_today: int = 0
+    chat_prompts_remaining_today: int | None = None
+    chat_daily_limit: int | None = None
 
 
 class TransactionResponse(BaseModel):
@@ -292,7 +304,8 @@ class LinkTokenResponse(BaseModel):
 
 
 class PublicTokenExchangeRequest(BaseModel):
-    public_token: str
+    public_token: str = Field(min_length=1, max_length=256)
+    institution_name: str | None = Field(default=None, max_length=160)
 
 
 class AuthorizationResponse(BaseModel):
@@ -481,8 +494,8 @@ class CheckingStatementResponse(BaseModel):
 
 class PortfolioReportEmailRequest(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
-    html_body: str = Field(min_length=1, max_length=900_000)
-    text_body: str = Field(min_length=1, max_length=200_000)
+    html_body: str = Field(min_length=1, max_length=200_000)
+    text_body: str = Field(min_length=1, max_length=50_000)
 
 
 class PortfolioReportEmailResponse(BaseModel):

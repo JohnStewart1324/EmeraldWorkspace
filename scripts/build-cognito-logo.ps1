@@ -35,7 +35,7 @@ try {
         $graphics.FillEllipse($emerald, $point[0] - 2, $point[1] - 3, 5, 8)
     }
     $graphics.DrawString('Emerald', $font, $highlight, [Drawing.RectangleF]::new(0, 112, 700, 80), $format)
-    $graphics.DrawString('Y O U R   P O R T F O L I O   V I E W', $smallFont, $muted, [Drawing.RectangleF]::new(0, 204, 700, 32), $format)
+    $graphics.DrawString('Y O U R   P O R T F O L I O   W O R K S P A C E', $smallFont, $muted, [Drawing.RectangleF]::new(0, 204, 700, 32), $format)
     $bitmap.Save($OutputPath, [Drawing.Imaging.ImageFormat]::Png)
 } finally {
     $format.Dispose(); $font.Dispose(); $smallFont.Dispose(); $emerald.Dispose(); $highlight.Dispose()

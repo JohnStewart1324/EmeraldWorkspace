@@ -88,7 +88,7 @@ def parse_csv_import(
         )
 
     raise ValueError(
-        "Unsupported CSV format. Import Fidelity, Chase, supported institution CSV, "
+        "Unsupported CSV format. Import Fidelity, Chase, IQ Credit Union, supported institution CSV, "
         "or banking OFX/QFX files."
     )
 

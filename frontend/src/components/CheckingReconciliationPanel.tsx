@@ -2,13 +2,15 @@ import { useMemo } from "react";
 import type { CheckingStatement, Transaction } from "../types/portfolio";
 import { ActivityCalendar } from "./ActivityPeriodFilter";
 import { formatMoney } from "../lib/format";
-import { formatMonthLabel, getCalendarMonthRange, todayDateKey, type ActivityPeriod } from "../lib/activityPeriods";
+import { formatMonthLabel, todayDateKey, type ActivityMonthOption, type ActivityPeriod } from "../lib/activityPeriods";
 import { statementCalendarRange, transactionMatchesDateRange } from "../lib/checkingActivity";
 
 type Props = {
   transactions: Transaction[];
   activityPeriod: ActivityPeriod;
   selectedMonth: string | null;
+  availableMonths: ActivityMonthOption[];
+  onSelectMonth: (month: string | null) => void;
   selectedDate: string | null;
   onSelectDate: (date: string | null) => void;
   selectedQuarter: string | null;
@@ -24,6 +26,8 @@ export function CheckingReconciliationPanel({
   transactions,
   activityPeriod,
   selectedMonth,
+  availableMonths,
+  onSelectMonth,
   selectedDate,
   onSelectDate,
   selectedQuarter,
@@ -34,6 +38,16 @@ export function CheckingReconciliationPanel({
   selectedStatementId,
   onSelectStatement
 }: Props) {
+  const monthsByYear = useMemo(() => {
+    const groups = new Map<string, ActivityMonthOption[]>();
+    for (const month of availableMonths) {
+      const year = month.id.slice(0, 4);
+      const group = groups.get(year) ?? [];
+      group.push(month);
+      groups.set(year, group);
+    }
+    return [...groups.entries()].sort(([left], [right]) => right.localeCompare(left));
+  }, [availableMonths]);
   const selectedStatement = statements.find((statement) => statement.id === selectedStatementId) ?? null;
   const selectedStatementRange = selectedStatement ? statementCalendarRange(selectedStatement) : null;
   const reconciliationTransactions = useMemo(() => selectedStatement
@@ -72,9 +86,15 @@ export function CheckingReconciliationPanel({
             {periodOptions("year").map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         ) : (
-          <select className="checking-statement-period-select border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900" value={selectedStatementId ?? ""} onChange={(event) => onSelectStatement(event.target.value || null)} aria-label="Statement period">
+          <select className="checking-statement-period-select border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900" value={selectedMonth ?? ""} onChange={(event) => onSelectMonth(event.target.value || null)} aria-label="Statement period">
             <option value="">All</option>
-            {statements.map((statement) => <option key={statement.id} value={statement.id}>{formatStatementPeriod(statement.period_end)}</option>)}
+            {monthsByYear.map(([year, months]) => (
+              <optgroup key={year} label={year}>
+                {months.map((month) => (
+                  <option key={month.id} value={month.id}>{formatMonthLabel(month.id).replace(` ${year}`, "")}</option>
+                ))}
+              </optgroup>
+            ))}
           </select>
         )}
       </div>
@@ -93,17 +113,10 @@ export function CheckingReconciliationPanel({
     </section>
   );
 }
-
 function ReconciliationMetric({ label, value, detail }: { label: string; value: number; detail?: string }) {
   return <div className="rounded border border-ink-200 bg-ink-50 p-2"><span className="block text-[10px] uppercase tracking-wide text-ink-500">{label}</span><strong className="mt-1 block text-sm text-ink-900">{formatMoney({ amount: value, currency: "USD" })}</strong>{detail ? <span className="mt-1 block text-[10px] text-ink-500">{detail}</span> : null}</div>;
 }
-
 function periodOptions(kind: "quarter" | "year") {
   if (kind === "year") return Array.from({ length: 6 }, (_, index) => { const year = new Date().getFullYear() - index; return { value: String(year), label: String(year) }; });
   return Array.from({ length: 8 }, (_, index) => { const date = new Date(); date.setMonth(date.getMonth() - index * 3); const month = date.getMonth(); const quarter = Math.floor(month / 3) + 1; const value = `${date.getFullYear()}-Q${quarter}`; return { value, label: `${value} (${formatMonthLabel(`${date.getFullYear()}-${String((quarter - 1) * 3 + 1).padStart(2, "0")}`)})` }; });
-}
-
-function formatStatementPeriod(end: string) {
-  const range = getCalendarMonthRange(end.slice(0, 7));
-  return `${range.startDate} – ${range.endDate}`;
 }

@@ -4,6 +4,13 @@
   "description": "A free, local-first portfolio and account tracker.",
   "author": "Emerald contributors",
   "private": true,
+  "overrides": {
+    "follow-redirects": "^1.16.2",
+    "uuid": "^14.0.3",
+    "joi": "^17.13.9",
+    "minimatch": "^11.0.1",
+    "postcss-selector-parser": "^6.1.5"
+  },
   "main": "electron/main.cjs",
   "scripts": {
     "test": "vitest run",
@@ -16,9 +23,8 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.2",
-    "axios": "^1.7.2",
+    "axios": "^1.21.0",
     "exceljs": "^4.4.0",
-    "firebase": "^13.0.0",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^6.4.299",
     "pyodide": "^314.0.7",
@@ -33,12 +39,12 @@
     "@types/react-dom": "^19.2.3",
     "autoprefixer": "^10.4.19",
     "concurrently": "^8.2.2",
-    "electron": "^42.4.1",
-    "electron-builder": "^26.0.12",
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0",
     "postcss": "^8.4.39",
     "tailwindcss": "^3.4.4",
     "typescript": "^5.5.3",
-    "vite": "^8.0.16",
+    "vite": "^8.3.6",
     "vitest": "^5.0.5",
     "wait-on": "^7.2.0"
   },

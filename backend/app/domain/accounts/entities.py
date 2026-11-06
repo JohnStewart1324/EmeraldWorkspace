@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 CASH_ACCOUNT_TYPES = frozenset({"checking", "savings", "credit", "credit_card", "money_market"})
@@ -20,3 +21,4 @@ class BrokerageAccount:
     provider_account_id: str | None
     mask: str | None
     updated_at: datetime
+    balance_current: Decimal = Decimal("0")

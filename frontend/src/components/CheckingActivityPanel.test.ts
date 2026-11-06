@@ -40,4 +40,14 @@ describe("buildMonthlyActivity", () => {
     const activity = buildMonthlyActivity([], [statement], null, false);
     expect(activity).toEqual([expect.objectContaining({ id: "2026-04", amount: 300 })]);
   });
+
+  it("fills the monthly chart to a twelve-month window when requested", () => {
+    const activity = buildMonthlyActivity([
+      transaction("paycheck", "2026-10-03", 4200)
+    ], [], null, false, 12);
+
+    expect(activity).toHaveLength(12);
+    expect(activity[activity.length - 1]?.id).toBe("2026-11");
+    expect(activity.find((entry) => entry.id === "2026-10")?.amount).toBe(4200);
+  });
 });

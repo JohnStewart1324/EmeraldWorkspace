@@ -17,6 +17,10 @@ from app.application.ports import (
 from app.application.transaction_categories import categorize_checking_transaction
 
 INSTITUTIONS = {
+    "iq credit union": "IQ Credit Union",
+    "iq credit": "IQ Credit Union",
+    "iq-credit-union": "IQ Credit Union",
+    "iqcu": "IQ Credit Union",
     "schwab": "Charles Schwab",
     "charles schwab": "Charles Schwab",
     "vanguard": "Vanguard",
@@ -43,12 +47,13 @@ _TRANSACTION_FIELDS = {
     "amount": ("amount", "transaction amount", "net amount"),
     "debit": ("debit", "withdrawal", "withdrawals"),
     "credit": ("credit", "deposit", "deposits"),
+    "balance": ("balance", "running balance", "available balance", "current balance"),
     "account": ("account", "account number", "account #", "account id"),
 }
 
 
 def detect_institution_csv(file_name: str, content: str) -> str | None:
-    haystack = f"{file_name}\n{content[:4000]}".lower()
+    haystack = f"{file_name}\n{content[:16000]}".lower().replace("_", " ")
     for marker, institution in INSTITUTIONS.items():
         if marker in haystack or marker.replace(" ", "-") in haystack:
             return institution
@@ -65,14 +70,14 @@ def parse_institution_csv(
     if not rows:
         raise ValueError("The CSV did not contain any data rows.")
     headers = set(rows[0])
-    if _has_fields(headers, _POSITION_FIELDS, ("symbol", "quantity", "value")):
-        return _parse_positions(institution, rows, as_of)
     if _has_fields(headers, _TRANSACTION_FIELDS, ("date", "description")) and (
         _find(headers, _TRANSACTION_FIELDS["amount"])
         or _find(headers, _TRANSACTION_FIELDS["debit"])
         or _find(headers, _TRANSACTION_FIELDS["credit"])
     ):
         return _parse_transactions(institution, file_name, rows, as_of)
+    if _has_fields(headers, _POSITION_FIELDS, ("symbol", "quantity", "value")):
+        return _parse_positions(institution, rows, as_of)
     raise ValueError(
         f"Unsupported {institution} CSV layout. Export positions or transactions with headers."
     )
@@ -135,15 +140,9 @@ def _parse_transactions(
     account_id = _cell(rows[0], _TRANSACTION_FIELDS["account"])
     if not account_id:
         account_id = hashlib.sha256(f"{institution}:{file_name}".encode()).hexdigest()[:16]
-    account = SyncedAccount(
-        account_id,
-        f"{institution} ••••{account_id[-4:]}",
-        account_id[-4:],
-        "checking",
-        institution,
-        "USD",
-    )
     transactions: list[SyncedTransaction] = []
+    latest_balance: Decimal | None = None
+    latest_balance_date = None
     for index, row in enumerate(rows):
         trade_date = _date(_cell(row, _TRANSACTION_FIELDS["date"]))
         description = _cell(row, _TRANSACTION_FIELDS["description"])
@@ -151,9 +150,15 @@ def _parse_transactions(
             continue
         amount = _decimal(_cell(row, _TRANSACTION_FIELDS["amount"]))
         if amount == 0:
-            amount = _decimal(_cell(row, _TRANSACTION_FIELDS["credit"])) - _decimal(
-                _cell(row, _TRANSACTION_FIELDS["debit"])
-            )
+            credit = _decimal(_cell(row, _TRANSACTION_FIELDS["credit"]))
+            debit = _decimal(_cell(row, _TRANSACTION_FIELDS["debit"]))
+            amount = abs(credit) - abs(debit)
+        balance_text = _cell(row, _TRANSACTION_FIELDS["balance"])
+        if balance_text:
+            candidate_balance = _decimal(balance_text)
+            if latest_balance_date is None or trade_date >= latest_balance_date:
+                latest_balance = candidate_balance
+                latest_balance_date = trade_date
         transaction_id = hashlib.sha256(
             f"{account_id}|{trade_date}|{description}|{amount}|{index}".encode()
         ).hexdigest()[:32]
@@ -166,7 +171,18 @@ def _parse_transactions(
     if not transactions:
         raise ValueError(f"No transactions could be parsed from the {institution} CSV.")
     transactions.sort(key=lambda item: item.trade_date)
-    balance = sum((item.amount for item in transactions), Decimal("0"))
+    balance = latest_balance if latest_balance is not None else sum(
+        (item.amount for item in transactions), Decimal("0")
+    )
+    account = SyncedAccount(
+        account_id,
+        f"{institution} ••••{account_id[-4:]}",
+        account_id[-4:],
+        "checking",
+        institution,
+        "USD",
+        balance_current=balance,
+    )
     security = SyncedSecurity(
         f"{account_id}:cash", "CASH", f"{institution} balance", "cash", "USD"
     )
@@ -215,9 +231,12 @@ def _normalize(value: str) -> str:
 
 
 def _decimal(value: str) -> Decimal:
-    cleaned = re.sub(r"[^0-9.\-]", "", value or "")
+    raw = (value or "").strip()
+    parenthesized = raw.startswith("(") and raw.endswith(")")
+    cleaned = re.sub(r"[^0-9.\-]", "", raw)
     try:
-        return Decimal(cleaned) if cleaned and cleaned != "-" else Decimal("0")
+        amount = Decimal(cleaned) if cleaned and cleaned != "-" else Decimal("0")
+        return -abs(amount) if parenthesized else amount
     except InvalidOperation:
         return Decimal("0")
 

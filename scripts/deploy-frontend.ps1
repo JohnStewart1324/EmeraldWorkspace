@@ -30,6 +30,57 @@ if ($app.app.repository) {
 }
 $null = Invoke-AwsJson -Arguments @("amplify", "get-branch", "--app-id", $AppId, "--branch-name", $Branch)
 
+# Keep browser-side protections on the hosted site, including deployments made
+# from this script. The API remains the only place that receives financial data.
+$customHeaders = @"
+customHeaders:
+  - pattern: '**'
+    headers:
+      - key: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - key: Content-Security-Policy
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://*.auth.us-east-2.amazoncognito.com; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com; frame-src https://*.plaid.com; worker-src 'self' blob:; upgrade-insecure-requests"
+      - key: X-Content-Type-Options
+        value: nosniff
+      - key: X-Frame-Options
+        value: DENY
+      - key: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - key: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+"@
+$headersPath = Join-Path ([IO.Path]::GetTempPath()) ("midas-amplify-headers-" + [guid]::NewGuid().ToString("N") + ".yml")
+[IO.File]::WriteAllText($headersPath, $customHeaders)
+try {
+    $null = Invoke-AwsJson -Arguments @("amplify", "update-app", "--app-id", $AppId, "--custom-headers", "file://$headersPath")
+} finally {
+    Remove-Item -LiteralPath $headersPath -Force -ErrorAction SilentlyContinue
+}
+
+# Keep client-side legal and application routes reachable on direct navigation.
+# Preserve the apex-to-www redirect already configured on the Amplify app.
+$customRules = @'
+[
+  {
+    "source": "https://emeraldworkspace.com",
+    "target": "https://www.emeraldworkspace.com",
+    "status": "302"
+  },
+  {
+    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|ttf)$)([^.]+$)/>",
+    "target": "/index.html",
+    "status": "200"
+  }
+]
+'@
+$rulesPath = Join-Path ([IO.Path]::GetTempPath()) ("midas-amplify-rules-" + [guid]::NewGuid().ToString("N") + ".json")
+[IO.File]::WriteAllText($rulesPath, $customRules)
+try {
+    $null = Invoke-AwsJson -Arguments @("amplify", "update-app", "--app-id", $AppId, "--custom-rules", "file://$rulesPath")
+} finally {
+    Remove-Item -LiteralPath $rulesPath -Force -ErrorAction SilentlyContinue
+}
+
 # Production must never revert to a browser-blocked HTTP backend URL.
 $productionSettings = Get-Content -LiteralPath (Join-Path $frontendDirectory '.env.production')
 $productionApi = ($productionSettings | Where-Object { $_ -match '^VITE_API_BASE_URL=' }) -replace '^VITE_API_BASE_URL=', ''

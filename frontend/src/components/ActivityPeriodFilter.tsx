@@ -5,12 +5,20 @@ import { activityPeriodOptions, formatMonthLabel, type ActivityPeriod } from "..
 type ActivityPeriodFilterProps = {
   period: ActivityPeriod;
   onChange: (period: ActivityPeriod) => void;
+  customStartDate: string;
+  customEndDate: string;
+  onCustomStartDateChange: (date: string) => void;
+  onCustomEndDateChange: (date: string) => void;
   disabled?: boolean;
 };
 
 export function ActivityPeriodFilter({
   period,
   onChange,
+  customStartDate,
+  customEndDate,
+  onCustomStartDateChange,
+  onCustomEndDateChange,
   disabled = false
 }: ActivityPeriodFilterProps) {
   return (
@@ -34,6 +42,42 @@ export function ActivityPeriodFilter({
           </button>
         );
       })}
+      <button
+        type="button"
+        className={`h-9 px-3 text-sm font-semibold transition ${
+          period === "custom" ? "ui-active" : "border border-ink-200 bg-ink-50 text-ink-900 hover:bg-primary-50 hover:text-primary-500"
+        }`}
+        onClick={() => onChange("custom")}
+        disabled={disabled}
+      >
+        Custom
+      </button>
+      {period === "custom" ? (
+        <div className="flex w-full flex-wrap items-center gap-2 border-t border-ink-200 pt-2">
+          <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
+            From
+            <input
+              type="date"
+              value={customStartDate}
+              onChange={(event) => onCustomStartDateChange(event.target.value)}
+              disabled={disabled}
+              aria-label="Custom activity start date"
+              className="border border-ink-200 bg-ink-50 px-2 py-1 text-sm font-normal text-ink-900"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
+            To
+            <input
+              type="date"
+              value={customEndDate}
+              onChange={(event) => onCustomEndDateChange(event.target.value)}
+              disabled={disabled}
+              aria-label="Custom activity end date"
+              className="border border-ink-200 bg-ink-50 px-2 py-1 text-sm font-normal text-ink-900"
+            />
+          </label>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -4,6 +4,7 @@ ENV_KEYS = {
     "app_secret_key": "APP_SECRET_KEY",
     "plaid_client_id": "PLAID_CLIENT_ID",
     "plaid_secret": "PLAID_SECRET",
+    "plaid_secret_arn": "PLAID_SECRET_ARN",
     "plaid_env": "PLAID_ENV",
     "plaid_products": "PLAID_PRODUCTS",
     "plaid_country_codes": "PLAID_COUNTRY_CODES",

@@ -22,8 +22,8 @@ def get_integration_settings(
         app_secret_key_set=_is_secret_set(
             settings.app_secret_key, "change-me-before-syncing-real-accounts"
         ),
-        plaid_client_id=settings.plaid_client_id,
-        plaid_secret_set=bool(settings.plaid_secret),
+        plaid_client_id=settings.resolved_plaid_client_id if settings.plaid_configured else "",
+        plaid_secret_set=settings.plaid_configured,
         plaid_env=settings.plaid_env,
         plaid_products=settings.plaid_products,
         plaid_country_codes=settings.plaid_country_codes,
@@ -59,8 +59,8 @@ def update_integration_settings(
         app_secret_key_set=_is_secret_set(
             refreshed.app_secret_key, "change-me-before-syncing-real-accounts"
         ),
-        plaid_client_id=refreshed.plaid_client_id,
-        plaid_secret_set=bool(refreshed.plaid_secret),
+        plaid_client_id=refreshed.resolved_plaid_client_id if refreshed.plaid_configured else "",
+        plaid_secret_set=refreshed.plaid_configured,
         plaid_env=refreshed.plaid_env,
         plaid_products=refreshed.plaid_products,
         plaid_country_codes=refreshed.plaid_country_codes,

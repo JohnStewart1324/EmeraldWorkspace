@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Protocol
+
+import httpx
+
+from app.infrastructure.market_data.yahoo_finance import (
+    MarketDataUnavailableError,
+    MarketHistoryPoint,
+    YahooFinanceProvider,
+    is_market_data_symbol,
+    normalize_market_symbol,
+)
+
+
+class HistoricalPosition(Protocol):
+    symbol: str
+    security_type: str
+    quantity: Decimal
+    market_value: Decimal
+
+
+class HistoricalTransaction(Protocol):
+    security: HistoricalPosition | None
+    trade_date: date
+    quantity: Decimal | None
+    amount: Decimal
+
+
+class BrokerageHistoryReconstructor:
+    """Reconstruct an approximate daily value curve from current holdings.
+
+    Plaid supplies current holdings and a bounded investment transaction
+    history, but not a daily portfolio-value series.  This reconstructs prior
+    positions backwards from the latest holding snapshot and values them with
+    daily Yahoo closing prices.  It intentionally returns no estimate for a
+    security that cannot be priced, rather than silently inventing one.
+    """
+
+    def __init__(self, provider: YahooFinanceProvider | None = None) -> None:
+        self._provider = provider or YahooFinanceProvider()
+
+    def reconstruct(
+        self,
+        holdings: list[HistoricalPosition],
+        transactions: list[HistoricalTransaction],
+        as_of: date,
+    ) -> list[tuple[date, Decimal]]:
+        if not holdings or not transactions:
+            return []
+
+        transaction_dates = [transaction.trade_date for transaction in transactions]
+        start_date = min(transaction_dates)
+        if start_date >= as_of:
+            return []
+
+        transactions_by_symbol: dict[str, list[HistoricalTransaction]] = defaultdict(list)
+        cash_transactions: list[HistoricalTransaction] = []
+        for transaction in transactions:
+            security = transaction.security
+            if security is None:
+                cash_transactions.append(transaction)
+                continue
+            symbol = normalize_market_symbol(security.symbol)
+            if symbol:
+                transactions_by_symbol[symbol].append(transaction)
+
+        price_history: dict[str, dict[date, Decimal]] = {}
+        for holding in holdings:
+            symbol = normalize_market_symbol(holding.symbol)
+            if not symbol or not is_market_data_symbol(symbol) or symbol in price_history:
+                continue
+            try:
+                points = self._provider.fetch_history(symbol, start_date, as_of)
+            except (MarketDataUnavailableError, httpx.HTTPError, OSError, ValueError):
+                continue
+            price_history[symbol] = {point.date: point.close for point in points}
+
+        if not price_history and not any(_is_cash_holding(holding) for holding in holdings):
+            return []
+
+        quantities = {
+            normalize_market_symbol(holding.symbol): holding.quantity
+            for holding in holdings
+            if normalize_market_symbol(holding.symbol)
+        }
+        transactions_by_symbol = {
+            symbol: sorted(items, key=lambda item: item.trade_date)
+            for symbol, items in transactions_by_symbol.items()
+        }
+        cash_balance = sum(
+            (holding.market_value for holding in holdings if _is_cash_holding(holding)),
+            Decimal("0"),
+        )
+        cash_transactions.sort(key=lambda item: item.trade_date)
+
+        points: list[tuple[date, Decimal]] = []
+        day = start_date
+        while day <= as_of:
+            total = Decimal("0")
+            priced_positions = 0
+            for holding in holdings:
+                symbol = normalize_market_symbol(holding.symbol)
+                if _is_cash_holding(holding):
+                    continue
+                prices = price_history.get(symbol)
+                if not prices:
+                    continue
+                price = _price_on_or_before(prices, day)
+                if price is None:
+                    continue
+                quantity = _historical_quantity(
+                    quantities.get(symbol, Decimal("0")),
+                    transactions_by_symbol.get(symbol, []),
+                    day,
+                )
+                total += quantity * price
+                priced_positions += 1
+
+            if cash_balance:
+                total += _historical_cash_balance(cash_balance, cash_transactions, day)
+                priced_positions += 1
+            if priced_positions:
+                points.append((day, total))
+            day += timedelta(days=1)
+
+        if points:
+            # Preserve the institution's current snapshot exactly.  Yahoo
+            # closes can differ from an institution's intraday valuation.
+            points[-1] = (
+                as_of,
+                sum((holding.market_value for holding in holdings), Decimal("0")),
+            )
+        return points
+
+
+def _historical_quantity(
+    current_quantity: Decimal,
+    transactions: list[HistoricalTransaction],
+    day: date,
+) -> Decimal:
+    # Plaid quantities are positive for buys and negative for sells.  Reverse
+    # all trades after the requested day from the current position.
+    later_quantity = sum(
+        (transaction.quantity or Decimal("0") for transaction in transactions if transaction.trade_date > day),
+        Decimal("0"),
+    )
+    return current_quantity - later_quantity
+
+
+def _historical_cash_balance(
+    current_balance: Decimal,
+    transactions: list[HistoricalTransaction],
+    day: date,
+) -> Decimal:
+    # Plaid amounts are positive when cash is debited and negative when it is
+    # credited, so reverse later cash movements from the current balance.
+    later_amount = sum(
+        (transaction.amount for transaction in transactions if transaction.trade_date > day),
+        Decimal("0"),
+    )
+    return current_balance + later_amount
+
+
+def _price_on_or_before(prices: dict[date, Decimal], day: date) -> Decimal | None:
+    eligible = [price_date for price_date in prices if price_date <= day]
+    if not eligible:
+        return None
+    return prices[max(eligible)]
+
+
+def _is_cash_holding(holding: HistoricalPosition) -> bool:
+    return normalize_market_symbol(holding.symbol) in {"SPAXX", "FDRXX", "FCASH", "CORE", "CASH"} or holding.security_type in {
+        "cash",
+        "money_market",
+    }

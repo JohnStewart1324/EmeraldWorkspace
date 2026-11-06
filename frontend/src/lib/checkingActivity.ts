@@ -1,5 +1,5 @@
 import type { CheckingStatement, Transaction } from "../types/portfolio";
-import { getActivityPeriodRange, getCalendarMonthRange, type ActivityPeriod } from "./activityPeriods";
+import { getActivityPeriodRange, getCalendarMonthRange, type ActivityDateRange, type ActivityPeriod } from "./activityPeriods";
 
 const GROCER_MERCHANT_TERMS = [
   "99 ranch", "aldi", "amazon fresh", "bristol farms", "cardenas", "costco",
@@ -41,6 +41,42 @@ const TAX_TERMS = [
   "county tax", "city tax", "tax board"
 ];
 
+// Plaid can return several merchant-category names that the UI intentionally
+// presents as the same Personal bucket. Normalize those keys before grouping
+// so one import cannot create several visually identical rows.
+const PERSONAL_CATEGORY_ALIASES = new Set([
+  "personal",
+  "other",
+  "miscellaneous",
+  "uncategorized",
+  "general",
+  "general_merchandise",
+  "non_category",
+  "non_category_spend",
+  "service"
+]);
+const SUPPORTED_CATEGORY_KEYS = new Set([
+  "groceries",
+  "gas",
+  "eating_out",
+  "retail",
+  "travel",
+  "bills_utilities",
+  "housing",
+  "rent",
+  "healthcare",
+  "entertainment",
+  "fitness",
+  "automotive",
+  "transfer",
+  "zelle",
+  "cash_withdrawal",
+  "taxes",
+  "income",
+  "refund",
+  "credit"
+]);
+
 function collapsePossessives(value: string) {
   return value.split(" ").reduce<string[]>((tokens, token) => {
     if (token === "s" && tokens.length > 0 && tokens[tokens.length - 1].length > 1) {
@@ -76,7 +112,11 @@ export function resolvedCheckingCategory(transaction: Transaction) {
   if (TAX_TERMS.some((term) => includesMerchantTerm(description, term))) {
     return "taxes";
   }
-  if (suppliedCategory && suppliedCategory !== "other" && suppliedCategory !== "personal") {
+  if (
+    suppliedCategory &&
+    !PERSONAL_CATEGORY_ALIASES.has(suppliedCategory) &&
+    SUPPORTED_CATEGORY_KEYS.has(suppliedCategory)
+  ) {
     return suppliedCategory;
   }
   if (transaction.amount.amount >= 0) {
@@ -89,7 +129,7 @@ export function resolvedCheckingCategory(transaction: Transaction) {
   if (DINING_MERCHANT_TERMS.some((term) => includesMerchantTerm(description, term))) {
     return "eating_out";
   }
-  return suppliedCategory ?? "other";
+  return "other";
 }
 
 function transactionDateKeys(transaction: Transaction) {
@@ -113,11 +153,12 @@ export function selectCheckingActivity(
   statement: CheckingStatement | null,
   period: ActivityPeriod,
   month: string | null,
-  selectedDate: string | null = null
+  selectedDate: string | null = null,
+  selectedCustomRange: ActivityDateRange | null = null
 ) {
   const range = statement
     ? statementCalendarRange(statement)
-    : getActivityPeriodRange(period, new Date(), month, selectedDate);
+    : getActivityPeriodRange(period, new Date(), month, selectedDate, null, null, selectedCustomRange);
   return range
     ? transactions.filter((transaction) => transactionMatchesDateRange(transaction, range.startDate, range.endDate))
     : transactions;

@@ -25,6 +25,7 @@ class SyncedAccount:
     account_type: str
     institution_name: str
     currency: str
+    balance_current: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,9 @@ class FidelityAccessProvider(Protocol):
     def exchange_public_token(self, public_token: str) -> AccessTokenExchange:
         ...
 
+    def remove_item(self, access_token: str) -> None:
+        ...
+
     def sync_investments(self, access_token: str) -> InvestmentSyncResult:
         ...
 
@@ -120,6 +124,15 @@ class IntegrationRepository(Protocol):
         ...
 
     def get_latest_active_connection(self, provider: str) -> StoredConnection | None:
+        ...
+
+    def get_provider_account_ids(self, provider: str) -> set[str]:
+        ...
+
+    def deactivate_connection(self, connection_id: str) -> None:
+        ...
+
+    def delete_connection(self, connection_id: str) -> None:
         ...
 
     def replace_investment_data(

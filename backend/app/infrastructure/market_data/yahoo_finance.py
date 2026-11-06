@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -65,6 +65,38 @@ class YahooFinanceProvider:
         )
         response.raise_for_status()
         return _parse_chart_response(normalized, response.json())
+
+    def fetch_history(
+        self, symbol: str, start_date: date, end_date: date
+    ) -> tuple[MarketHistoryPoint, ...]:
+        """Fetch daily closing prices for a bounded date range.
+
+        Yahoo's chart endpoint uses an exclusive ``period2``.  Keeping this
+        separate from the quote method lets historical reconstruction request
+        exactly the period covered by the user's imported transactions.
+        """
+        normalized = normalize_market_symbol(symbol)
+        if not normalized or not is_market_data_symbol(normalized):
+            raise MarketDataUnavailableError(f"No historical market data for {symbol}.")
+        if end_date < start_date:
+            return ()
+
+        response = self._get_client().get(
+            YAHOO_CHART_URL.format(symbol=normalized),
+            params={
+                "interval": "1d",
+                "period1": int(datetime.combine(start_date, datetime.min.time(), tzinfo=UTC).timestamp()),
+                "period2": int(
+                    datetime.combine(
+                        end_date + timedelta(days=1), datetime.min.time(), tzinfo=UTC
+                    ).timestamp()
+                ),
+                "events": "div,splits",
+            },
+        )
+        response.raise_for_status()
+        snapshot = _parse_chart_response(normalized, response.json())
+        return tuple(point for point in snapshot.history if start_date <= point.date <= end_date)
 
     def close(self) -> None:
         if self._owns_client and self._client is not None:

@@ -13,15 +13,15 @@ export function TransactionsTable({ transactions }: TransactionsTableProps) {
         <p className="text-sm text-ink-500">Real imported or synced investment transactions</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="min-w-full table-fixed text-left text-sm">
+        <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
           <thead className="bg-ink-50 text-xs uppercase tracking-wide text-ink-500">
             <tr>
-              <th className="w-32 px-5 py-3 font-semibold">Date</th>
-              <th className="w-36 px-5 py-3 font-semibold">Type</th>
-              <th className="w-44 px-5 py-3 font-semibold">Symbol</th>
-              <th className="w-56 px-5 py-3 font-semibold">Description</th>
-              <th className="w-32 px-5 py-3 text-right font-semibold">Qty</th>
-              <th className="w-36 px-5 py-3 text-right font-semibold">Amount</th>
+              <th className="w-28 px-3 py-3 font-semibold sm:px-4">Date</th>
+              <th className="w-24 px-3 py-3 font-semibold sm:px-4">Type</th>
+              <th className="w-24 px-3 py-3 font-semibold sm:px-4">Symbol</th>
+              <th className="px-3 py-3 font-semibold sm:px-4">Description</th>
+              <th className="w-24 px-3 py-3 text-right font-semibold sm:px-4">Qty</th>
+              <th className="w-28 px-3 py-3 text-right font-semibold sm:px-4">Amount</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ink-100">
@@ -34,19 +34,19 @@ export function TransactionsTable({ transactions }: TransactionsTableProps) {
             ) : (
               transactions.map((transaction) => (
                 <tr key={transaction.id} className="bg-white transition hover:bg-primary-50/50">
-                  <td className="px-5 py-4 text-ink-700">{formatDate(transaction.trade_date)}</td>
-                  <td className="px-5 py-4 capitalize text-ink-700">
+                  <td className="px-3 py-4 text-ink-700 sm:px-4">{formatDate(transaction.trade_date)}</td>
+                  <td className="px-3 py-4 capitalize text-ink-700 sm:px-4">
                     {transaction.transaction_type.split("_").join(" ")}
                   </td>
-                  <td className="px-5 py-4 font-semibold text-ink-900">{transaction.symbol || "Cash"}</td>
-                  <td className="px-5 py-4">
-                    <div className="truncate text-ink-700">{transaction.description}</div>
+                  <td className="px-3 py-4 font-semibold text-ink-900 sm:px-4">{transaction.symbol || "Cash"}</td>
+                  <td className="max-w-0 px-3 py-4 sm:px-4">
+                    <div className="break-words text-ink-700">{transaction.description}</div>
                     <div className="text-xs text-ink-500">{transaction.account_name}</div>
                   </td>
-                  <td className="px-5 py-4 text-right tabular-nums text-ink-700">
+                  <td className="px-3 py-4 text-right tabular-nums text-ink-700 sm:px-4">
                     {transaction.quantity === null ? "-" : formatQuantity(transaction.quantity)}
                   </td>
-                  <td className="px-5 py-4 text-right tabular-nums font-semibold text-ink-900">
+                  <td className="px-3 py-4 text-right tabular-nums font-semibold text-ink-900 sm:px-4">
                     {formatMoney(transaction.amount)}
                   </td>
                 </tr>

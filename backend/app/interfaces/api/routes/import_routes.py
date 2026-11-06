@@ -6,7 +6,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.application.csv_import_service import CsvImportService
-from app.application.imports.upload_import_service import UploadImportService
+from app.application.imports.upload_import_service import (
+    MAX_IMPORT_BATCH_BYTES,
+    MAX_IMPORT_FILE_BYTES,
+    MAX_IMPORT_FILES,
+    UploadImportService,
+)
 from app.core.authentication import CurrentUser, get_current_user, require_local_user
 from app.core.config import Settings, get_settings
 from app.core.local_settings import get_user_import_directory, set_csv_import_directory
@@ -172,8 +177,14 @@ async def import_csv_files(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Select at least one CSV, PDF, OFX, or QFX file to import.",
         )
+    if len(files) > MAX_IMPORT_FILES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Select no more than {MAX_IMPORT_FILES} files at a time.",
+        )
 
     payloads: list[tuple[str, bytes]] = []
+    total_bytes = 0
     for upload in files:
         if not upload.filename or not upload.filename.lower().endswith(
             (".csv", ".pdf", ".ofx", ".qfx")
@@ -182,7 +193,22 @@ async def import_csv_files(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Unsupported file type: {upload.filename or 'unknown'}",
             )
-        payloads.append((Path(upload.filename).name, await upload.read()))
+        content = await upload.read(MAX_IMPORT_FILE_BYTES + 1)
+        if len(content) > MAX_IMPORT_FILE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=(
+                    f"{Path(upload.filename).name} exceeds the "
+                    f"{MAX_IMPORT_FILE_BYTES // (1024 * 1024)} MB file limit."
+                ),
+            )
+        total_bytes += len(content)
+        if total_bytes > MAX_IMPORT_BATCH_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="The selected files exceed the 25 MB total import limit.",
+            )
+        payloads.append((Path(upload.filename).name, content))
 
     try:
         summary = _upload_service(session, user, settings).upload_and_import(payloads)

@@ -10,10 +10,11 @@ import {
 type AccountDetailsPanelProps = {
   email: string | null;
   authEnabled: boolean;
+  onBeforeDelete?: () => Promise<void>;
   onDeleted: () => void;
 };
 
-export function AccountDetailsPanel({ email, authEnabled, onDeleted }: AccountDetailsPanelProps) {
+export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDeleted }: AccountDetailsPanelProps) {
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailInput, setEmailInput] = useState(email ?? "");
   const [emailCode, setEmailCode] = useState("");
@@ -103,8 +104,9 @@ export function AccountDetailsPanel({ email, authEnabled, onDeleted }: AccountDe
       return;
     }
     const success = await run(async () => {
+      await onBeforeDelete?.();
       await deleteCognitoUser();
-    }, "Your Cognito account was deleted.");
+    }, "Your Emerald data and Cognito account were deleted.");
     if (success) onDeleted();
   };
 

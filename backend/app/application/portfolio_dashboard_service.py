@@ -12,9 +12,16 @@ class PortfolioDashboardService:
         self._query = PortfolioQueryService(repository)
         self._daily_gain = DailyGainService()
 
-    def build_batch(self, accounts: list[BrokerageAccount]) -> tuple[dict[str, object], dict[str, object]]:
+    def build_batch(
+        self,
+        accounts: list[BrokerageAccount],
+    ) -> tuple[dict[str, object], dict[str, object]]:
         investment_holdings = self._repository.list_holdings(account_id=None)
-        quotes = self._daily_gain._fetch_quotes(investment_holdings)  # noqa: SLF001
+        previous_values = self._repository.previous_holding_values(investment_holdings)
+        quotes = self._daily_gain._fetch_quotes(  # noqa: SLF001
+            investment_holdings,
+            previous_values=previous_values,
+        )
 
         snapshots: dict[str, object] = {}
         daily_summaries: dict[str, object] = {}
@@ -24,6 +31,7 @@ class PortfolioDashboardService:
             investment_holdings,
             account_id=None,
             quotes=quotes,
+            previous_values=previous_values,
         )
 
         for account in accounts:
@@ -34,6 +42,7 @@ class PortfolioDashboardService:
                     investment_holdings,
                     account_id=account.id,
                     quotes=quotes,
+                    previous_values=previous_values,
                 )
             else:
                 daily_summaries[account_key] = self._daily_gain.summarize(

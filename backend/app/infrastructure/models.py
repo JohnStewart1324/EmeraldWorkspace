@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from uuid import UUID as PyUUID
 from uuid import uuid4
 
@@ -37,7 +38,28 @@ class PortfolioAIUsageModel(UserOwned, Base):
     scope_key: Mapped[str] = mapped_column(String(128), primary_key=True)
     free_breakdown_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     free_chat_prompts_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    chat_prompt_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    chat_prompts_used_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class SubscriptionModel(UserOwned, Base):
+    """The local entitlement record synchronized from Stripe webhooks."""
+
+    __tablename__ = "subscriptions"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    plan_id: Mapped[str] = mapped_column(String(32), default="basic")
+    status: Mapped[str] = mapped_column(String(32), default="inactive")
+    interval: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    payment_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
@@ -85,6 +107,7 @@ class AccountModel(UserOwned, Base):
     account_type: Mapped[str] = mapped_column(String(80))
     institution_name: Mapped[str] = mapped_column(String(160))
     currency: Mapped[str] = mapped_column(String(3), default="USD")
+    balance_current: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now

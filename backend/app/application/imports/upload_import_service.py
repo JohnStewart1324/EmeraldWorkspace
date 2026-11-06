@@ -19,6 +19,9 @@ from app.infrastructure.import_source_repository import new_import_source
 from app.infrastructure.repositories import SQLAlchemyCsvImportRepository
 
 SUPPORTED_IMPORT_EXTENSIONS = {".csv", ".pdf", ".ofx", ".qfx"}
+MAX_IMPORT_FILES = 10
+MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024
+MAX_IMPORT_BATCH_BYTES = 25 * 1024 * 1024
 _import_lock = Lock()
 
 
@@ -55,6 +58,17 @@ class UploadImportService:
     def upload_and_import(self, files: list[tuple[str, bytes]]) -> CsvBatchImportSummary:
         if not files:
             raise ValueError("Select at least one CSV, PDF, OFX, or QFX file to import.")
+        if len(files) > MAX_IMPORT_FILES:
+            raise ValueError(f"Select no more than {MAX_IMPORT_FILES} files at a time.")
+        total_bytes = 0
+        for file_name, content in files:
+            if len(content) > MAX_IMPORT_FILE_BYTES:
+                raise ValueError(
+                    f"{Path(file_name).name} exceeds the {MAX_IMPORT_FILE_BYTES // (1024 * 1024)} MB file limit."
+                )
+            total_bytes += len(content)
+        if total_bytes > MAX_IMPORT_BATCH_BYTES:
+            raise ValueError("The selected files exceed the 25 MB total import limit.")
         summaries = []
         with _import_lock:
             for file_name, content in files:

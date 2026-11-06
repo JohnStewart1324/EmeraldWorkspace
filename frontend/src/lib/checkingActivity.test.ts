@@ -110,6 +110,14 @@ describe("resolvedCheckingCategory", () => {
     expect(resolvedCheckingCategory(item)).toBe("retail");
   });
 
+  it("normalizes Plaid's equivalent Personal categories into one bucket", () => {
+    for (const category of ["personal", "miscellaneous", "general_merchandise", "service"]) {
+      const item = transaction("2026-10-03");
+      item.category = category;
+      expect(resolvedCheckingCategory(item)).toBe("other");
+    }
+  });
+
   it("assigns tax-related expenses to taxes even when an old category exists", () => {
     const item = transaction("2026-10-15");
     item.description = "State estimated tax payment";

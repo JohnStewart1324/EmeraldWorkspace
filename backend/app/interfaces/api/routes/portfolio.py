@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -19,8 +20,13 @@ from app.application.portfolio_dashboard_service import PortfolioDashboardServic
 from app.application.portfolio_service import PortfolioQueryService
 from app.core.authentication import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
+from app.core.security import TokenCipher
 from app.infrastructure.database import is_database_reachable
 from app.infrastructure.email import send_portfolio_report_email
+from app.infrastructure.email.html_sanitizer import sanitize_email_html
+from app.infrastructure.fidelity.plaid_provider import PlaidFidelityAccessProvider
+from app.infrastructure.models import IntegrationConnectionModel
+from app.infrastructure.storage import build_object_storage
 from app.infrastructure.models import (
     InvestmentTransactionModel,
     MerchantCategoryRuleModel,
@@ -31,6 +37,7 @@ from app.infrastructure.repositories import (
     SQLAlchemyPortfolioReadRepository,
 )
 from app.interfaces.api.dependencies import get_db_session
+from app.interfaces.api.routes.billing import ensure_promotional_subscription, has_paid_access
 from app.interfaces.schemas import (
     AccountResponse,
     ActivityMonthResponse,
@@ -50,7 +57,9 @@ from app.interfaces.schemas import (
 )
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
+logger = logging.getLogger(__name__)
 FREE_CHAT_PROMPTS = 3
+PRO_CHAT_PROMPTS_PER_DAY = 100
 
 
 @router.post("/analysis", response_model=PortfolioAIAnalysisResponse)
@@ -117,6 +126,13 @@ def chat_with_emerald_ai(
         raise HTTPException(status_code=503, detail="The portfolio database is unavailable.")
 
     try:
+        subscription = ensure_promotional_subscription(session, user, settings)
+        is_pro = bool(
+            subscription
+            and subscription.plan_id == "pro"
+            and has_paid_access(subscription)
+        )
+        today = datetime.now(UTC).date()
         usage = session.scalar(
             select(PortfolioAIUsageModel)
             .where(
@@ -126,28 +142,48 @@ def chat_with_emerald_ai(
             .with_for_update()
         )
         used = usage.free_chat_prompts_used if usage else 0
-        if used >= FREE_CHAT_PROMPTS:
+        used_today = (
+            usage.chat_prompts_used_today
+            if usage and usage.chat_prompt_date == today
+            else 0
+        )
+        if is_pro and used_today >= PRO_CHAT_PROMPTS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    "The Pro plan allows up to 100 Emerald AI prompts per UTC day. "
+                    "Try again tomorrow."
+                ),
+            )
+        if not is_pro and used >= FREE_CHAT_PROMPTS:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail="Your 3 free Emerald AI prompts are used. Upgrade to continue chatting.",
                 headers={"X-Emerald-Premium": "required"},
             )
 
-        snapshot = PortfolioQueryService(
-            SQLAlchemyPortfolioReadRepository(session)
-        ).get_dashboard(account_id=request.account_id)
-        response = generate_portfolio_chat(snapshot, request.message, settings)
+        repository = SQLAlchemyPortfolioReadRepository(session)
+        ai_account_id = repository.resolve_overview_account_id(request.account_id)
+        snapshot = PortfolioQueryService(repository).get_dashboard(account_id=ai_account_id)
+        transactions = repository.list_transactions(account_id=ai_account_id, limit=2000)
+        response = generate_portfolio_chat(snapshot, request.message, settings, transactions)
         if usage is None:
             usage = PortfolioAIUsageModel(
                 owner_id=user.owner_id,
                 scope_key="chat",
-                free_chat_prompts_used=1,
+                free_chat_prompts_used=0 if is_pro else 1,
+                chat_prompt_date=today if is_pro else None,
+                chat_prompts_used_today=1 if is_pro else 0,
             )
             session.add(usage)
-            used = 1
+            used = 0 if is_pro else 1
         else:
-            usage.free_chat_prompts_used = used + 1
-            used += 1
+            if is_pro:
+                usage.chat_prompt_date = today
+                usage.chat_prompts_used_today = used_today + 1
+            else:
+                usage.free_chat_prompts_used = used + 1
+                used += 1
         session.commit()
     except HTTPException:
         session.rollback()
@@ -165,6 +201,11 @@ def chat_with_emerald_ai(
         disclaimer=EMERALD_AI_DISCLOSURE,
         free_chat_prompts_used=used,
         free_chat_prompts_remaining=max(0, FREE_CHAT_PROMPTS - used),
+        chat_prompts_used_today=used_today + 1 if is_pro else 0,
+        chat_prompts_remaining_today=(
+            max(0, PRO_CHAT_PROMPTS_PER_DAY - (used_today + 1)) if is_pro else None
+        ),
+        chat_daily_limit=PRO_CHAT_PROMPTS_PER_DAY if is_pro else None,
     )
 
 
@@ -181,7 +222,9 @@ def _resolve_data_source(session: Session, snapshot, accounts: list | None = Non
 
 
 def _list_account_models(session: Session) -> list:
-    return SQLAlchemyAccountRepository(session).list_accounts_in_latest_snapshot()
+    # Accounts without holdings snapshots—such as linked checking accounts—
+    # must still appear in the workspace account list.
+    return SQLAlchemyAccountRepository(session).list_accounts()
 
 
 def _list_accounts(session: Session) -> list[AccountResponse]:
@@ -226,6 +269,65 @@ def get_dashboard_batch(
         accounts=accounts,
         dashboards=dashboards,
     )
+
+
+@router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(
+    account_id: UUID,
+    session: Session = Depends(get_db_session),
+    _user: CurrentUser = Depends(get_current_user),
+) -> None:
+    deleted = SQLAlchemyAccountRepository(session).delete_account(account_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+
+@router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
+def delete_owner_data(
+    session: Session = Depends(get_db_session),
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Delete portfolio, import, AI-usage, and local connection data for the owner.
+
+    Stripe subscription identifiers are retained for billing, accounting, and
+    dispute handling. The Cognito profile is deleted by the client only after
+    this endpoint succeeds.
+    """
+    connections = list(
+        session.scalars(
+            select(IntegrationConnectionModel).where(
+                IntegrationConnectionModel.provider == "fidelity_access",
+                IntegrationConnectionModel.status == "active",
+            )
+        ).all()
+    )
+    try:
+        provider = PlaidFidelityAccessProvider(settings)
+        cipher = TokenCipher(settings.resolved_app_secret_key)
+        for connection in connections:
+            try:
+                provider.remove_item(cipher.decrypt(connection.encrypted_access_token))
+            except Exception:
+                # Local deletion still proceeds so credentials are not retained
+                # solely because a provider revoke call is temporarily down.
+                logger.warning("Unable to revoke Plaid item during account deletion", exc_info=True)
+        storage_keys = SQLAlchemyAccountRepository(session).delete_owner_data()
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Account data could not be deleted.",
+        ) from exc
+
+    storage = build_object_storage(settings, user.owner_id)
+    for key in storage_keys:
+        try:
+            storage.delete(key)
+        except Exception:
+            # The database rows are already gone; keep the deletion request
+            # successful and record cleanup for operator follow-up.
+            logger.warning("Unable to remove import object after account deletion", exc_info=True)
 
 
 @router.get("/dashboard", response_model=PortfolioDashboardResponse)
@@ -465,12 +567,15 @@ def email_portfolio_report(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Sign in with an account email to send the portfolio report.",
         )
+    subject = payload.subject.strip()
+    if not subject:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A subject is required.")
     try:
         message_id = send_portfolio_report_email(
             region=settings.aws_region,
             to_address=user.email,
-            subject=payload.subject.strip(),
-            html_body=payload.html_body,
+            subject=subject,
+            html_body=sanitize_email_html(payload.html_body),
             text_body=payload.text_body,
             from_address=settings.report_email_from,
         )

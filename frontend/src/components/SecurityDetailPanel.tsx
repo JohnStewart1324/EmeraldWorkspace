@@ -104,13 +104,13 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
 
         <div className="space-y-5 overflow-y-auto px-5 py-5">
           <div className="grid grid-cols-3 gap-4">
-            <div className="border border-ink-200 bg-white p-4" >
+            <div className="border border-ink-200 bg-panel p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Current Price</p>
               <p className="mt-2 text-2xl font-semibold tabular-nums text-ink-900">
                 {marketData ? formatMoney(marketData.current_price, marketData.currency) : "—"}
               </p>
             </div>
-            <div className="border border-ink-200 bg-white p-4" >
+            <div className="border border-ink-200 bg-panel p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Today</p>
               <p className={`mt-2 text-2xl font-semibold tabular-nums ${changeTone}`}>
                 {marketData ? formatSignedMoney(marketData.change, marketData.currency) : "—"}
@@ -119,7 +119,7 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
                 {marketData ? formatPercent(marketData.change_percent) : ""}
               </p>
             </div>
-            <div className="border border-ink-200 bg-white p-4" >
+            <div className="border border-ink-200 bg-panel p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Your Position</p>
               <p className="mt-2 text-2xl font-semibold tabular-nums text-ink-900">
                 {formatMoney(holding.market_value)}

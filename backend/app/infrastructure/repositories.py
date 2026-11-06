@@ -1,6 +1,6 @@
 import calendar
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -8,12 +8,12 @@ from sqlalchemy import Select, desc, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.application.merchant_category_rules import merchant_fingerprint
-from app.application.transaction_categories import resolve_checking_category
 from app.application.ports import (
     IntegrationRepository,
     InvestmentSyncResult,
     StoredConnection,
 )
+from app.application.transaction_categories import resolve_checking_category
 from app.domain.accounts.entities import CASH_ACCOUNT_TYPES, BrokerageAccount
 from app.domain.common import Money
 from app.domain.portfolio.entities import (
@@ -26,6 +26,7 @@ from app.domain.portfolio.entities import (
     Security,
     is_cash_equivalent,
 )
+from app.infrastructure.market_data.historical_valuation import BrokerageHistoryReconstructor
 from app.infrastructure.models import (
     AccountModel,
     CheckingStatementModel,
@@ -35,7 +36,44 @@ from app.infrastructure.models import (
     InvestmentTransactionModel,
     MerchantCategoryRuleModel,
     SecurityModel,
+    PortfolioAIUsageModel,
+    SubscriptionModel,
 )
+
+
+def _is_plaid_provider(provider: str) -> bool:
+    normalized = provider.strip().lower()
+    return normalized == "fidelity_access" or "plaid" in normalized
+
+
+def _account_number_key(row: AccountModel) -> tuple[str, str] | None:
+    mask = (row.mask or "").strip()
+    if not mask:
+        return None
+    return row.account_type.lower(), mask
+
+
+def _overview_account_ids(session: Session) -> list[UUID]:
+    """Choose one overview record per masked account number, preferring Plaid.
+
+    All source records remain available for account-level inspection. The
+    overview uses every Plaid record first, then only manual records whose
+    type/number is not already represented by Plaid.
+    """
+    rows = list(session.scalars(select(AccountModel).order_by(AccountModel.updated_at.desc())).all())
+    plaid_rows = [row for row in rows if _is_plaid_provider(row.provider)]
+    manual_rows = [row for row in rows if not _is_plaid_provider(row.provider)]
+    plaid_keys = {key for row in plaid_rows if (key := _account_number_key(row)) is not None}
+    seen_manual_keys: set[tuple[str, str]] = set()
+    selected = [row.id for row in plaid_rows]
+    for row in manual_rows:
+        key = _account_number_key(row)
+        if key is None:
+            selected.append(row.id)
+        elif key not in plaid_keys and key not in seen_manual_keys:
+            selected.append(row.id)
+            seen_manual_keys.add(key)
+    return selected
 
 
 def _normalize_allocation_symbol(symbol: str) -> str:
@@ -96,6 +134,70 @@ class SQLAlchemyAccountRepository:
         rows = self._session.scalars(select(AccountModel).order_by(AccountModel.name)).all()
         return [self._account_from_model(row) for row in rows]
 
+    def delete_account(self, account_id: UUID) -> bool:
+        row = self._session.scalar(select(AccountModel).where(AccountModel.id == account_id))
+        if row is None:
+            return False
+        # Explicitly clear account-owned children before deleting the account.
+        # The production RDS schema predates some of the newer ON DELETE
+        # cascades, and Plaid checking accounts can have transactions,
+        # statements, and merchant rules even when they have no holdings.
+        for model in (
+            HoldingModel,
+            InvestmentTransactionModel,
+            CheckingStatementModel,
+            MerchantCategoryRuleModel,
+        ):
+            self._session.query(model).filter(model.account_id == account_id).delete(
+                synchronize_session=False
+            )
+        self._session.delete(row)
+        self._session.commit()
+        return True
+
+    def delete_owner_data(self) -> list[str]:
+        """Delete user-owned portfolio/import data while retaining billing records.
+
+        Billing records are retained separately for accounting and dispute handling.
+        The returned storage keys are removed by the API layer after the database
+        transaction succeeds.
+        """
+        owner_id = self._session.info["owner_id"]
+        storage_keys = [
+            key
+            for key in self._session.scalars(
+                select(ImportFileModel.storage_key).where(
+                    ImportFileModel.owner_id == owner_id,
+                    ImportFileModel.storage_key.is_not(None),
+                )
+            ).all()
+            if key
+        ]
+        for model in (
+            HoldingModel,
+            InvestmentTransactionModel,
+            CheckingStatementModel,
+            MerchantCategoryRuleModel,
+            AccountModel,
+            SecurityModel,
+            IntegrationConnectionModel,
+            ImportFileModel,
+            PortfolioAIUsageModel,
+        ):
+            self._session.query(model).filter(model.owner_id == owner_id).delete(
+                synchronize_session=False
+            )
+
+        subscription = self._session.get(SubscriptionModel, owner_id)
+        if subscription is not None:
+            subscription.plan_id = "basic"
+            subscription.status = "deleted"
+            subscription.interval = None
+            subscription.current_period_end = None
+            subscription.cancel_at_period_end = False
+        self._session.commit()
+        return storage_keys
+
     def list_accounts_in_latest_snapshot(self) -> list[BrokerageAccount]:
         latest_holdings = _latest_holdings_subquery()
         rows = self._session.scalars(
@@ -118,6 +220,7 @@ class SQLAlchemyAccountRepository:
             provider_account_id=row.provider_account_id,
             mask=row.mask,
             updated_at=row.updated_at,
+            balance_current=Decimal(str(row.balance_current or 0)),
         )
 
 
@@ -125,21 +228,61 @@ class SQLAlchemyPortfolioReadRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def resolve_overview_account_id(self, account_id: UUID | None) -> UUID | None:
+        """Resolve an account-level view to its Plaid-first overview record."""
+        if account_id is None:
+            return None
+        selected = self._session.get(AccountModel, account_id)
+        if selected is None or _is_plaid_provider(selected.provider):
+            return account_id
+        key = _account_number_key(selected)
+        if key is None:
+            return account_id
+        overview_ids = _overview_account_ids(self._session)
+        overview_rows = self._session.scalars(
+            select(AccountModel).where(AccountModel.id.in_(overview_ids))
+        ).all()
+        for row in overview_rows:
+            if _is_plaid_provider(row.provider) and _account_number_key(row) == key:
+                return row.id
+        return account_id
+
     def _investment_account_ids(self) -> list[UUID]:
+        overview_ids = _overview_account_ids(self._session)
         rows = self._session.scalars(
-            select(AccountModel.id).where(AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES))
+            select(AccountModel.id).where(
+                AccountModel.id.in_(overview_ids),
+                AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES),
+            )
         ).all()
         return list(rows)
 
     def _portfolio_value_account_ids(self) -> list[UUID]:
         cash_only_types = CASH_ACCOUNT_TYPES - {"checking"}
         rows = self._session.scalars(
-            select(AccountModel.id).where(AccountModel.account_type.notin_(cash_only_types))
+            select(AccountModel.id).where(
+                AccountModel.id.in_(_overview_account_ids(self._session)),
+                AccountModel.account_type.notin_(cash_only_types),
+            )
         ).all()
         return list(rows)
 
     def get_snapshot(self, account_id: UUID | None = None) -> PortfolioSnapshot:
+        selected_account = self._session.get(AccountModel, account_id) if account_id else None
         holdings = self.list_holdings(account_id=account_id)
+        if selected_account and selected_account.account_type == "checking":
+            balance = Decimal(str(selected_account.balance_current or 0))
+            return PortfolioSnapshot(
+                total_market_value=Money(balance, selected_account.currency).rounded(),
+                total_cost_basis=Money(balance, selected_account.currency).rounded(),
+                total_unrealized_gain_loss=Money(Decimal("0"), selected_account.currency),
+                total_unrealized_gain_loss_percent=Decimal("0"),
+                cash_value=Money(balance, selected_account.currency).rounded(),
+                holdings=[],
+                allocation=[],
+                performance=self._performance_points(account_id=account_id),
+                last_updated_at=selected_account.updated_at,
+            )
         total_market_value = sum(
             (holding.market_value.amount for holding in holdings),
             Decimal("0"),
@@ -207,10 +350,52 @@ class SQLAlchemyPortfolioReadRepository:
             )
             .join(AccountModel, AccountModel.id == HoldingModel.account_id)
                 .where(AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES))
+                .where(AccountModel.id.in_(self._investment_account_ids()))
             .options(joinedload(HoldingModel.account), joinedload(HoldingModel.security))
             .order_by(desc(HoldingModel.market_value))
         )
         return [self._holding_from_model(row) for row in self._session.scalars(query).all()]
+
+    def previous_holding_values(
+        self,
+        holdings: list[Holding],
+    ) -> dict[tuple[UUID, UUID], Decimal]:
+        """Return the most recent stored value before each current holding snapshot.
+
+        Plaid holdings do not include a daily gain field. Comparing against the
+        prior stored snapshot gives the dashboard a deterministic fallback that
+        does not depend on a third-party quote service.
+        """
+        if not holdings:
+            return {}
+
+        account_ids = {holding.account_id for holding in holdings}
+        security_ids = {holding.security.id for holding in holdings}
+        rows = self._session.execute(
+            select(
+                HoldingModel.account_id,
+                HoldingModel.security_id,
+                HoldingModel.as_of,
+                HoldingModel.market_value,
+            )
+            .where(
+                HoldingModel.account_id.in_(account_ids),
+                HoldingModel.security_id.in_(security_ids),
+            )
+            .order_by(desc(HoldingModel.as_of))
+        ).all()
+
+        current_dates = {
+            (holding.account_id, holding.security.id): holding.as_of for holding in holdings
+        }
+        previous: dict[tuple[UUID, UUID], Decimal] = {}
+        for account_id, security_id, as_of, market_value in rows:
+            key = (account_id, security_id)
+            current_as_of = current_dates.get(key)
+            if current_as_of is None or as_of >= current_as_of or key in previous:
+                continue
+            previous[key] = Decimal(str(market_value))
+        return previous
 
     def list_transactions(
         self,
@@ -230,6 +415,10 @@ class SQLAlchemyPortfolioReadRepository:
         )
         if account_id is not None:
             query = query.where(InvestmentTransactionModel.account_id == account_id)
+        else:
+            query = query.where(
+                InvestmentTransactionModel.account_id.in_(_overview_account_ids(self._session))
+            )
         if start_date is not None:
             query = query.where(InvestmentTransactionModel.trade_date >= start_date)
         if end_date is not None:
@@ -293,15 +482,105 @@ class SQLAlchemyPortfolioReadRepository:
         for account_key, as_of, total_value in rows:
             by_account.setdefault(account_key, []).append((as_of.date(), Decimal(str(total_value))))
 
+        checking_accounts = self._session.scalars(
+            select(AccountModel).where(
+                AccountModel.id.in_(account_ids),
+                AccountModel.account_type == "checking",
+            )
+        ).all()
+        for account in checking_accounts:
+            if Decimal(str(account.balance_current or 0)) <= 0:
+                continue
+            timeline = self._checking_performance_timeline(account)
+            if timeline:
+                by_account[account.id] = timeline
+
+        brokerage_accounts = self._session.scalars(
+            select(AccountModel)
+            .where(
+                AccountModel.id.in_(account_ids),
+                AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES),
+            )
+        ).all()
+        reconstructor = BrokerageHistoryReconstructor()
+        for account in brokerage_accounts:
+            if len(by_account.get(account.id, [])) > 1:
+                continue
+            latest_as_of = self._session.scalar(
+                select(func.max(HoldingModel.as_of)).where(HoldingModel.account_id == account.id)
+            )
+            if latest_as_of is None:
+                continue
+            holding_rows = self._session.scalars(
+                select(HoldingModel)
+                .where(HoldingModel.account_id == account.id, HoldingModel.as_of == latest_as_of)
+                .options(joinedload(HoldingModel.security))
+            ).all()
+            transaction_rows = self._session.scalars(
+                select(InvestmentTransactionModel)
+                .where(InvestmentTransactionModel.account_id == account.id)
+                .options(joinedload(InvestmentTransactionModel.security))
+                .order_by(InvestmentTransactionModel.trade_date)
+            ).all()
+            if not transaction_rows:
+                continue
+            try:
+                reconstructed = reconstructor.reconstruct(
+                    [
+                        _HistoricalHolding(
+                            symbol=row.security.symbol,
+                            security_type=row.security.security_type,
+                            quantity=Decimal(str(row.quantity)),
+                            market_value=Decimal(str(row.market_value)),
+                        )
+                        for row in holding_rows
+                    ],
+                    [
+                        _HistoricalTransaction(
+                            security=(
+                                _HistoricalHolding(
+                                    symbol=row.security.symbol,
+                                    security_type=row.security.security_type,
+                                    quantity=Decimal("0"),
+                                    market_value=Decimal("0"),
+                                )
+                                if row.security is not None
+                                else None
+                            ),
+                            trade_date=row.trade_date,
+                            quantity=(Decimal(str(row.quantity)) if row.quantity is not None else None),
+                            amount=Decimal(str(row.amount)),
+                        )
+                        for row in transaction_rows
+                    ],
+                    latest_as_of.date(),
+                )
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                # Historical reconstruction is an enhancement over the
+                # institution snapshot. Never make the dashboard unavailable
+                # because one malformed or unsupported security cannot be
+                # valued.
+                reconstructed = []
+            if reconstructed:
+                by_account[account.id] = reconstructed
+
         if not by_account:
             return []
+
+        account_types = dict(
+            self._session.execute(
+                select(AccountModel.id, AccountModel.account_type).where(AccountModel.id.in_(account_ids))
+            ).all()
+        )
 
         all_dates = sorted({day for timeline in by_account.values() for day, _ in timeline})
         points: list[PerformancePoint] = []
         for day in all_dates:
             total = Decimal("0")
+            investments = Decimal("0")
+            checking = Decimal("0")
             included_accounts = 0
-            for timeline in by_account.values():
+            for account_id, timeline in by_account.items():
                 latest_value: Decimal | None = None
                 for snap_date, snap_value in timeline:
                     if snap_date <= day:
@@ -310,9 +589,51 @@ class SQLAlchemyPortfolioReadRepository:
                         break
                 if latest_value is not None:
                     total += latest_value
+                    if account_types.get(account_id) == "checking":
+                        checking += latest_value
+                    else:
+                        investments += latest_value
                     included_accounts += 1
             if included_accounts:
-                points.append(PerformancePoint(date=day, value=Money(total).rounded()))
+                points.append(
+                    PerformancePoint(
+                        date=day,
+                        value=Money(total).rounded(),
+                        investments=Money(investments).rounded(),
+                        checking=Money(checking).rounded(),
+                    )
+                )
+        return points
+
+
+    def _checking_performance_timeline(
+        self, account: AccountModel
+    ) -> list[tuple[date, Decimal]]:
+        transactions = self._session.scalars(
+            select(InvestmentTransactionModel)
+            .where(InvestmentTransactionModel.account_id == account.id)
+            .order_by(InvestmentTransactionModel.trade_date)
+        ).all()
+        current = Decimal(str(account.balance_current or 0))
+        if not transactions:
+            if current == 0:
+                return []
+            return [(account.updated_at.date(), current)]
+
+        by_day: dict[date, Decimal] = {}
+        for transaction in transactions:
+            by_day[transaction.trade_date] = by_day.get(transaction.trade_date, Decimal("0")) + Decimal(
+                str(transaction.amount)
+            )
+        first_day = min(by_day)
+        last_day = max(date.today(), account.updated_at.date())
+        after_day = sum(by_day.values(), Decimal("0"))
+        points: list[tuple[date, Decimal]] = []
+        day = first_day
+        while day <= last_day:
+            after_day -= by_day.get(day, Decimal("0"))
+            points.append((day, current - after_day))
+            day += timedelta(days=1)
         return points
 
     @staticmethod
@@ -400,6 +721,22 @@ class SQLAlchemyPortfolioReadRepository:
         )
 
 
+@dataclass(frozen=True)
+class _HistoricalHolding:
+    symbol: str
+    security_type: str
+    quantity: Decimal
+    market_value: Decimal
+
+
+@dataclass(frozen=True)
+class _HistoricalTransaction:
+    security: _HistoricalHolding | None
+    trade_date: date
+    quantity: Decimal | None
+    amount: Decimal
+
+
 class SQLAlchemyIntegrationRepository(IntegrationRepository):
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -434,6 +771,27 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
             .limit(1)
         ).first()
         return self._stored_connection(row) if row else None
+
+    def get_provider_account_ids(self, provider: str) -> set[str]:
+        rows = self._session.scalars(
+            select(AccountModel.provider_account_id).where(
+                AccountModel.provider == provider,
+                AccountModel.provider_account_id.is_not(None),
+            )
+        )
+        return {account_id for account_id in rows if account_id}
+
+    def deactivate_connection(self, connection_id: str) -> None:
+        self._session.query(IntegrationConnectionModel).filter(
+            IntegrationConnectionModel.id == UUID(connection_id)
+        ).update({"status": "inactive", "updated_at": datetime.now(UTC)})
+        self._session.commit()
+
+    def delete_connection(self, connection_id: str) -> None:
+        row = self._session.get(IntegrationConnectionModel, UUID(connection_id))
+        if row is not None:
+            self._session.delete(row)
+            self._session.commit()
 
     def replace_investment_data(
         self,
@@ -689,9 +1047,12 @@ class SQLAlchemyInvestmentDataWriter:
                 row.name = account.name
                 row.mask = account.mask
                 row.account_type = account.account_type
-                row.institution_name = account.institution_name
+                incoming_institution = account.institution_name.strip()
+                if incoming_institution.lower() != "linked institution" or not row.institution_name.strip():
+                    row.institution_name = incoming_institution
                 row.currency = account.currency
-                row.updated_at = datetime.now(UTC)
+            row.balance_current = account.balance_current
+            row.updated_at = datetime.now(UTC)
             self._session.flush()
             ids[account.provider_account_id] = row.id
         return ids

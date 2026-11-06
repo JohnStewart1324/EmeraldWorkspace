@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.core.authentication import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.infrastructure.email.ses_mailer import SesMailer
+from app.infrastructure.email.html_sanitizer import sanitize_email_html
 from app.interfaces.api.routes import portfolio
 
 
@@ -72,3 +73,14 @@ def test_ses_mailer_maps_rejection_errors():
             html_body="<p>x</p>",
             text_body="x",
         )
+
+
+def test_report_html_sanitizer_keeps_formatting_and_removes_active_content():
+    sanitized = sanitize_email_html(
+        '<p style="color:green" onclick="alert(1)">Hello</p>'
+        '<script>steal()</script><a href="javascript:alert(1)">link</a>'
+    )
+    assert "<p style=\"color:green\">Hello</p>" in sanitized
+    assert "script" not in sanitized
+    assert "onclick" not in sanitized
+    assert "javascript:" not in sanitized

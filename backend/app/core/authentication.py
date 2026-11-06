@@ -49,7 +49,7 @@ def verify_identity_token(token: str, settings: Settings) -> CurrentUser:
         algorithms=["RS256"],
         audience=settings.oidc_audience,
         issuer=settings.oidc_issuer,
-        options={"require": ["exp", "iat", "iss", "sub", "aud"]},
+        options={"require": ["exp", "iat", "iss", "sub", "aud", "token_use"]},
     )
     # Cognito ID tokens have aud; access tokens have client_id and are not accepted here.
     if claims.get("token_use", "id") != "id":

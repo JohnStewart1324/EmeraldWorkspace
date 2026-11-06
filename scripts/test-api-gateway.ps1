@@ -1,6 +1,6 @@
 param(
     [string]$Endpoint = 'https://n365mkczxj.execute-api.us-east-2.amazonaws.com',
-    [string]$WebsiteOrigin = 'https://main.d75hb5221n937.amplifyapp.com',
+    [string]$WebsiteOrigin = 'https://www.emeraldworkspace.com',
     [int]$Attempts = 1
 )
 

@@ -133,3 +133,21 @@ def test_daily_gain_prefers_fidelity_import() -> None:
     assert summary.total.amount == Decimal("-11.34")
     assert summary.holding_gains[holdings[0].id].percent == Decimal("-4.44")
     assert summary.holding_gains[holdings[1].id].percent == Decimal("4.24")
+
+
+def test_daily_gain_uses_previous_holding_value_before_market_quote() -> None:
+    account_id = uuid4()
+    holding = _holding("UNKNOWN", "10", account_id=account_id)
+
+    class FailingYahooProvider:
+        def fetch_security(self, symbol: str, range_: str = "5d") -> SecurityMarketSnapshot:
+            raise AssertionError("the stored prior value should be used first")
+
+    summary = DailyGainService(provider=FailingYahooProvider()).summarize(
+        [holding],
+        previous_values={(holding.account_id, holding.security.id): Decimal("1150.00")},
+    )
+
+    assert summary.total.amount == Decimal("50.00")
+    assert summary.total_percent == (Decimal("50.00") / Decimal("1150.00")) * Decimal("100")
+    assert summary.holding_gains[holding.id].amount.amount == Decimal("50.00")

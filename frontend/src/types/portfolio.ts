@@ -12,6 +12,7 @@ export type Account = {
   provider: string;
   mask: string | null;
   updated_at: string;
+  balance_current?: Money;
 };
 
 export type Holding = {
@@ -48,6 +49,8 @@ export type AllocationSlice = {
 export type PerformancePoint = {
   date: string;
   value: Money;
+  investments?: Money;
+  checking?: Money;
 };
 
 export type PortfolioDashboard = {

@@ -80,6 +80,44 @@ def test_same_bank_identifiers_are_independent_and_foreign_ids_are_hidden(engine
         assert len(SQLAlchemyPortfolioReadRepository(session).list_transactions()) == 1
 
 
+def test_ai_resolves_manual_duplicate_to_plaid_account(engine):
+    with UserSession(engine, owner_id="alice", autoflush=False) as session:
+        plaid = AccountModel(
+            provider="fidelity_access",
+            provider_account_id="plaid-7580",
+            name="Checking",
+            mask="7580",
+            account_type="checking",
+            institution_name="Chase",
+            currency="USD",
+        )
+        manual = AccountModel(
+            provider="manual",
+            provider_account_id="manual-7580",
+            name="Checking",
+            mask="7580",
+            account_type="checking",
+            institution_name="Chase",
+            currency="USD",
+        )
+        session.add_all([plaid, manual])
+        session.flush()
+
+        reader = SQLAlchemyPortfolioReadRepository(session)
+
+        assert reader.resolve_overview_account_id(manual.id) == plaid.id
+        assert reader.resolve_overview_account_id(plaid.id) == plaid.id
+
+
+def test_account_delete_removes_checking_children(engine):
+    account_id = import_for(engine, "alice")
+    with UserSession(engine, owner_id="alice", autoflush=False) as session:
+        repository = SQLAlchemyAccountRepository(session)
+        assert repository.delete_account(account_id) is True
+        assert repository.list_accounts() == []
+        assert SQLAlchemyPortfolioReadRepository(session).list_transactions() == []
+
+
 def test_cannot_assign_foreign_relations_or_change_owner(engine):
     bob_id = import_for(engine, "bob")
     import_for(engine, "alice")
@@ -283,6 +321,17 @@ def test_uploads_and_duplicate_detection_are_private_per_user(
         client.post(f"/api/import/inbox/{inboxes['alice']}/retry", headers=headers).status_code
         == 409
     )
+
+
+def test_upload_endpoint_rejects_oversized_batches(authenticated_api):
+    client, token, _ = authenticated_api
+    headers = {"Authorization": f"Bearer {token()}"}
+    response = client.post(
+        "/api/import/csv",
+        headers=headers,
+        files={"files": ("large.csv", b"x" * (8 * 1024 * 1024 + 1), "text/csv")},
+    )
+    assert response.status_code == 413
 
 
 def test_local_authentication_cannot_be_used_for_production():

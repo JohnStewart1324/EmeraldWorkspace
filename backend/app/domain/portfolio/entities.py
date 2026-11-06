@@ -82,6 +82,8 @@ class AllocationSlice:
 class PerformancePoint:
     date: date
     value: Money
+    investments: Money
+    checking: Money
 
 
 @dataclass(frozen=True)

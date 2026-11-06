@@ -17,6 +17,7 @@ EXPENSE_CATEGORIES = frozenset(
         "travel",
         "bills_utilities",
         "housing",
+        "rent",
         "healthcare",
         "entertainment",
         "fitness",

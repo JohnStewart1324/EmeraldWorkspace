@@ -82,6 +82,9 @@ export type PortfolioAIChatResponse = {
   disclaimer: string;
   free_chat_prompts_used: number;
   free_chat_prompts_remaining: number;
+  chat_prompts_used_today: number;
+  chat_prompts_remaining_today: number | null;
+  chat_daily_limit: number | null;
 };
 
 export async function chatWithEmeraldAI(accountId: string | null, message: string) {
@@ -139,6 +142,14 @@ export async function fetchCheckingStatements(accountId?: string | null) {
   return response.data;
 }
 
+export async function deleteAccount(accountId: string) {
+  await api.delete(`/api/portfolio/accounts/${encodeURIComponent(accountId)}`);
+}
+
+export async function deleteOwnerData() {
+  await api.delete("/api/portfolio/data", { timeout: 60000 });
+}
+
 export async function createFidelityLinkToken() {
   const response = await api.post<LinkTokenResponse>("/api/integrations/fidelity/link-token", {
     client_user_id: "local-desktop-user"
@@ -146,15 +157,20 @@ export async function createFidelityLinkToken() {
   return response.data;
 }
 
-export async function exchangeFidelityPublicToken(publicToken: string) {
+export async function exchangeFidelityPublicToken(publicToken: string, institutionName?: string | null) {
   await api.post("/api/integrations/fidelity/exchange-public-token", {
-    public_token: publicToken
+    public_token: publicToken,
+    institution_name: institutionName?.trim() || undefined
   });
 }
 
 export async function syncFidelity() {
   const response = await api.post<SyncSummary>("/api/integrations/fidelity/sync");
   return response.data;
+}
+
+export async function resetFidelityConnection() {
+  await api.post("/api/integrations/fidelity/reset");
 }
 
 export async function importCsvFiles(files: File[], onProgress?: (progress: UploadProgress) => void) {
@@ -250,6 +266,32 @@ export async function sendPortfolioReportEmail(payload: {
     },
     { timeout: 60000 }
   );
+  return response.data;
+}
+
+export async function createBillingCheckout(planId: "plus" | "pro", interval: "month" | "year") {
+  const response = await api.post<{ url: string }>("/api/billing/checkout", {
+    plan_id: planId,
+    interval
+  }, { timeout: 30000 });
+  return response.data;
+}
+
+export type BillingSubscription = {
+  plan_id: "basic" | "plus" | "pro";
+  status: string;
+  interval: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+};
+
+export async function fetchBillingSubscription() {
+  const response = await api.get<BillingSubscription>("/api/billing/subscription", { timeout: 15000 });
+  return response.data;
+}
+
+export async function createBillingPortal() {
+  const response = await api.post<{ url: string }>("/api/billing/portal", null, { timeout: 30000 });
   return response.data;
 }
 

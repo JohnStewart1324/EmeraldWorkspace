@@ -23,7 +23,7 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     description: "A simple way to see the essentials of your portfolio.",
     features: [
       "Portfolio overview",
-      "Up to 2 accounts",
+      "Up to 2 manually imported accounts",
       "5 statement imports per month",
       "12 months of activity",
       "Data export"
@@ -38,7 +38,8 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     featured: true,
     features: [
       "Everything in Basic",
-      "Up to 10 accounts",
+      "Up to 10 total accounts",
+      "Up to 2 Plaid-linked accounts",
       "25 statement imports per month",
       "Unlimited history",
       "5 AI portfolio analyses per month",
@@ -53,8 +54,10 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     description: "The complete workspace for deeper portfolio visibility.",
     features: [
       "Everything in Plus",
-      "Up to 50 accounts",
+      "Up to 15 total accounts",
+      "Up to 6 Plaid-linked accounts",
       "100 statement imports per month",
+      "Unlimited Emerald AI prompts (100 per day)",
       "30 AI portfolio analyses per month",
       "Advanced reports and reconciliation",
       "Priority email support"

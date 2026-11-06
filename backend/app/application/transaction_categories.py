@@ -6,6 +6,28 @@ from app.application.merchant_category_seed import SEEDED_MERCHANT_CATEGORIES
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _UNSORTED_CATEGORIES = frozenset({"", "other", "personal"})
 
+# Plaid's Personal Finance Category values are stored on linked transactions
+# using their uppercase provider names. Map them to Emerald's category keys so
+# historical linked data does not fall through to the Personal label.
+_PLAID_CATEGORY_MAP = {
+    "FOOD_AND_DRINK": "eating_out",
+    "GENERAL_MERCHANDISE": "retail",
+    "GENERAL_SERVICES": "other",
+    "GOVERNMENT_AND_NON_PROFIT": "other",
+    "HOME_IMPROVEMENT": "housing",
+    "LOAN_PAYMENTS": "housing",
+    "MEDICAL": "healthcare",
+    "PERSONAL_CARE": "other",
+    "RENT_AND_UTILITIES": "bills_utilities",
+    "TRANSFER_IN": "transfer",
+    "TRANSFER_OUT": "transfer",
+    "TRAVEL": "travel",
+    "TRANSPORTATION": "travel",
+    "ENTERTAINMENT": "entertainment",
+    "BANK_FEES": "bills_utilities",
+    "INCOME": "income",
+}
+
 _CHECKING_TRANSFER_TERMS = (
     "transfer from",
     "transfer to",
@@ -44,6 +66,62 @@ _TAX_TERMS = (
     "county tax",
     "city tax",
     "tax board",
+)
+
+_GAS_STATION_TERMS = (
+    "gas station",
+    "fuel station",
+    "arco",
+    "ampm",
+    "circle k",
+    "chevron",
+    "shell",
+    "exxon",
+    "mobil",
+    "valero",
+    "speedway",
+    "marathon",
+    "sunoco",
+    "bp",
+    "phillips 66",
+    "76 station",
+    "costco gas",
+    "sams club fuel",
+)
+
+_RENT_TERMS = (
+    "rent",
+    "rent payment",
+    "rental payment",
+    "property management",
+    "apartment rent",
+    "apartment homes",
+    "leasing",
+    "lease payment",
+)
+
+_HOUSING_TERMS = (
+    "mortgage",
+    "property tax",
+    "hoa",
+    "homeowners association",
+    "village",
+)
+
+_UTILITY_TERMS = (
+    "electric",
+    "electricity",
+    "water utility",
+    "sewer",
+    "trash service",
+    "waste management",
+    "internet",
+    "utility",
+    "verizon",
+    "at&t",
+    "xfinity",
+    "southern california edison",
+    "edison",
 )
 
 GROCERY_TERMS = (
@@ -241,20 +319,19 @@ def categorize_checking_transaction(description: str, row_type: str, amount: Dec
         return "credit"
 
     seeded_category = _category_from_seeded_merchants(normalized)
-    if seeded_category is not None:
-        return seeded_category
 
+    # High-confidence categories run before the broad merchant dictionary. This
+    # prevents entries such as Costco Gas from being classified as groceries and
+    # keeps rent/property payments distinct from general housing expenses.
     category_rules = (
+        ("gas", _GAS_STATION_TERMS),
+        ("rent", _RENT_TERMS),
+        ("housing", _HOUSING_TERMS),
+        ("bills_utilities", _UTILITY_TERMS),
         ("groceries", GROCERY_TERMS),
-        ("gas", ("shell", "chevron", "exxon", "76", "fuel", "gas station")),
         ("eating_out", DINING_TERMS),
         ("retail", ("amazon", "target", "walmart", "best buy", "nike", "retail")),
         ("travel", ("airlines", "hotel", "marriott", "hilton", "airbnb", "uber", "lyft")),
-        (
-            "bills_utilities",
-            ("electric", "water", "internet", "utility", "verizon", "at&t", "xfinity"),
-        ),
-        ("housing", ("rent", "mortgage", "property", "village")),
         ("healthcare", ("pharmacy", "cvs", "walgreens", "medical", "dental", "vision")),
         ("entertainment", ("netflix", "spotify", "movie", "theater", "ticketmaster")),
         ("cash_withdrawal", ("atm", "withdrawal", "cash")),
@@ -263,6 +340,8 @@ def categorize_checking_transaction(description: str, row_type: str, amount: Dec
     for category, keywords in category_rules:
         if any(_text_contains_term(normalized, keyword) for keyword in keywords):
             return category
+    if seeded_category is not None:
+        return seeded_category
     return "other"
 
 
@@ -277,6 +356,10 @@ def resolve_checking_category(
     normalized = _normalize_text(f"{description} {row_type}")
     if _is_tax_transaction(normalized):
         return "taxes"
+    plaid_category = _PLAID_CATEGORY_MAP.get((stored_category or "").strip().upper())
+    if plaid_category:
+        detected = categorize_checking_transaction(description, row_type, amount)
+        return detected if detected != "other" else plaid_category
     if stored not in _UNSORTED_CATEGORIES:
         return stored
     return categorize_checking_transaction(description, row_type, amount)

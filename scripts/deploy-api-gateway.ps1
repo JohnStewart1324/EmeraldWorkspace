@@ -63,10 +63,16 @@ if ($authorizer) {
 
 $integrations = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-integrations', '--api-id', $apiId)
 $integrationIds = @{}
-foreach ($kind in @('api', 'health')) {
+foreach ($kind in @('api', 'webhook', 'health')) {
     $description = "midas-$kind-proxy"
     $integration = @($integrations.Items | Where-Object { $_.Description -eq $description }) | Select-Object -First 1
-    $uri = if ($kind -eq 'api') { "$($settings.backendOrigin)/api/{proxy}" } else { "$($settings.backendOrigin)/health" }
+    $uri = if ($kind -eq 'api') {
+        "$($settings.backendOrigin)/api/{proxy}"
+    } elseif ($kind -eq 'webhook') {
+        "$($settings.backendOrigin)/api/billing/webhook"
+    } else {
+        "$($settings.backendOrigin)/health"
+    }
     $payload = @{
         ApiId = $apiId; Description = $description; IntegrationType = 'HTTP_PROXY'
         IntegrationMethod = 'ANY'; IntegrationUri = $uri; PayloadFormatVersion = '1.0'
@@ -85,6 +91,7 @@ $routes = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-routes', '--api-id', 
 foreach ($routeDefinition in @(
     @{ Key = 'ANY /api/{proxy+}'; Kind = 'api'; Auth = 'JWT' },
     @{ Key = 'OPTIONS /api/{proxy+}'; Kind = 'api'; Auth = 'NONE' },
+    @{ Key = 'POST /api/billing/webhook'; Kind = 'webhook'; Auth = 'NONE' },
     @{ Key = 'GET /health'; Kind = 'health'; Auth = 'NONE' }
 )) {
     $payload = @{

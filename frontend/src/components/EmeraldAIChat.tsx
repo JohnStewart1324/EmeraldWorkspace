@@ -1,8 +1,8 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { LockKeyhole, MessageCircle, Send, Sparkles, X } from "lucide-react";
 import { chatWithEmeraldAI, getErrorMessage } from "../lib/api";
 
-type Props = { accountId: string | null; disabled?: boolean };
+type Props = { accountId: string | null; disabled?: boolean; plan?: "basic" | "plus" | "pro" };
 type Visual = {
   kind: "summary" | "metric" | "bar" | "warning" | "tip";
   title: string;
@@ -12,15 +12,79 @@ type Visual = {
   items: Array<{ label: string; value: string; percent: number | null }>;
 };
 type ChatMessage = { role: "user" | "assistant"; content: string; visuals?: Visual[]; disclaimer?: string };
+const DISCLOSURE_DISMISSED_KEY = "emerald.ai.disclosure.dismissed";
+const CHAT_MIN_WIDTH = 320;
+const CHAT_MIN_HEIGHT = 360;
+const CHAT_MAX_WIDTH = 760;
+const CHAT_MAX_HEIGHT = 820;
+type ChatSize = { width: number; height: number };
 
-export function EmeraldAIChat({ accountId, disabled = false }: Props) {
+function getInitialChatSize(): ChatSize {
+  if (typeof window === "undefined") return { width: 400, height: 560 };
+  return {
+    width: Math.min(400, Math.max(CHAT_MIN_WIDTH, window.innerWidth - 32)),
+    height: Math.min(560, Math.max(CHAT_MIN_HEIGHT, window.innerHeight - 120)),
+  };
+}
+
+function clampChatSize(size: ChatSize): ChatSize {
+  if (typeof window === "undefined") return size;
+  return {
+    width: Math.min(CHAT_MAX_WIDTH, Math.max(CHAT_MIN_WIDTH, Math.min(size.width, window.innerWidth - 32))),
+    height: Math.min(CHAT_MAX_HEIGHT, Math.max(CHAT_MIN_HEIGHT, Math.min(size.height, window.innerHeight - 120))),
+  };
+}
+
+export function EmeraldAIChat({ accountId, disabled = false, plan = "basic" }: Props) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [remaining, setRemaining] = useState(3);
+  const [remaining, setRemaining] = useState(plan === "pro" ? 100 : 3);
   const [loading, setLoading] = useState(false);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [chatSize, setChatSize] = useState<ChatSize>(getInitialChatSize);
+  const [resizing, setResizing] = useState(false);
+  const resizeStart = useRef<{ x: number; y: number; size: ChatSize } | null>(null);
+  const [showDisclosure, setShowDisclosure] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.sessionStorage.getItem(DISCLOSURE_DISMISSED_KEY) !== "true";
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    setRemaining(plan === "pro" ? 100 : 3);
+    setLocked(false);
+    setError(null);
+  }, [plan]);
+
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    resizeStart.current = { x: event.clientX, y: event.clientY, size: chatSize };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setResizing(true);
+  }
+
+  function resizeChat(event: ReactPointerEvent<HTMLButtonElement>) {
+    const start = resizeStart.current;
+    if (!start) return;
+    setChatSize(clampChatSize({
+      width: start.size.width + start.x - event.clientX,
+      height: start.size.height + start.y - event.clientY,
+    }));
+  }
+
+  function endResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    resizeStart.current = null;
+    setResizing(false);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -33,9 +97,15 @@ export function EmeraldAIChat({ accountId, disabled = false }: Props) {
     try {
       const response = await chatWithEmeraldAI(accountId, text);
       setMessages((current) => [...current, { role: "assistant", content: response.reply, visuals: response.visuals, disclaimer: response.disclaimer }]);
-      setRemaining(response.free_chat_prompts_remaining);
+      setRemaining(plan === "pro"
+        ? response.chat_prompts_remaining_today ?? 0
+        : response.free_chat_prompts_remaining);
     } catch (requestError) {
-      if ((requestError as { response?: { status?: number } })?.response?.status === 402) {
+      const responseStatus = (requestError as { response?: { status?: number } })?.response?.status;
+      if (responseStatus === 429 && plan === "pro") {
+        setLocked(true);
+        setError("The Pro plan allows 100 Emerald AI prompts per day. Try again tomorrow.");
+      } else if (responseStatus === 402) {
         setLocked(true);
         setError("Your 3 free prompts are used. Upgrade your plan to continue chatting.");
       } else {
@@ -49,8 +119,23 @@ export function EmeraldAIChat({ accountId, disabled = false }: Props) {
   return (
     <>
       {open ? (
-        <section className="emerald-chat-panel surface" aria-label="Emerald AI chat">
+        <section
+          className={`emerald-chat-panel surface${resizing ? " is-resizing" : ""}`}
+          style={{ width: `${chatSize.width}px`, height: `${chatSize.height}px` }}
+          aria-label="Emerald AI chat"
+        >
           <header className="emerald-chat-header">
+            <button
+              type="button"
+              className="emerald-chat-resize-handle"
+              onPointerDown={startResize}
+              onPointerMove={resizeChat}
+              onPointerUp={endResize}
+              onPointerCancel={endResize}
+              aria-label="Resize Emerald AI chat"
+              title="Drag to resize"
+            >
+            </button>
             <div className="flex min-w-0 items-center gap-3">
               <span className="emerald-chat-icon"><Sparkles size={17} /></span>
               <div className="min-w-0">
@@ -80,12 +165,30 @@ export function EmeraldAIChat({ accountId, disabled = false }: Props) {
             {loading ? <div className="emerald-chat-message emerald-chat-message-assistant">Emerald AI is reviewing your portfolio…</div> : null}
           </div>
           {error ? <p className="emerald-chat-error">{error}</p> : null}
-          <div className="emerald-chat-disclosure">
-            <strong>Educational information only — not investment advice.</strong>
-            <span>Emerald AI does not recommend buying, selling, or holding securities. Verify information and consult a qualified professional before making decisions.</span>
-          </div>
+          {showDisclosure ? (
+            <div className="emerald-chat-disclosure">
+              <button
+                type="button"
+                className="emerald-chat-disclosure-dismiss"
+                onClick={() => {
+                  setShowDisclosure(false);
+                  try {
+                    window.sessionStorage.setItem(DISCLOSURE_DISMISSED_KEY, "true");
+                  } catch {
+                    // Dismissal still applies for the current component session.
+                  }
+                }}
+                aria-label="Dismiss Emerald AI disclosure"
+                title="Dismiss disclosure"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+              <strong>Educational information only — not investment advice.</strong>
+              <span>Emerald AI does not recommend buying, selling, or holding securities. Verify information and consult a qualified professional before making decisions.</span>
+            </div>
+          ) : null}
           <div className="emerald-chat-footer">
-            <span className="emerald-chat-quota">{locked ? <LockKeyhole size={13} /> : null}{locked ? "Upgrade required" : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</span>
+            <span className="emerald-chat-quota">{locked ? <LockKeyhole size={13} /> : null}{locked ? (plan === "pro" ? "Daily limit reached" : "Upgrade required") : plan === "pro" ? `${remaining} Emerald AI prompt${remaining === 1 ? "" : "s"} remaining today` : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</span>
             <form className="emerald-chat-composer" onSubmit={submit}>
               <input value={message} onChange={(event) => setMessage(event.target.value)} disabled={disabled || loading || locked} maxLength={1200} placeholder={disabled ? "Import portfolio data first" : "Ask Emerald AI…"} aria-label="Message Emerald AI" />
               <button className="command-button" type="submit" disabled={disabled || loading || locked || !message.trim()} aria-label="Send message"><Send size={16} /></button>

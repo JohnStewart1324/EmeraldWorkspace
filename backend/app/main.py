@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import re
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI
@@ -13,6 +14,7 @@ from app.core.config import get_settings
 from app.infrastructure.database import init_database
 from app.interfaces.api.routes import (
     accounts,
+    billing,
     data_export,
     health,
     import_routes,
@@ -42,7 +44,12 @@ app = FastAPI(title=app_settings.app_name, lifespan=lifespan)
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
-        request_id = request.headers.get("X-Request-ID") or uuid4().hex
+        supplied_request_id = request.headers.get("X-Request-ID", "")
+        request_id = (
+            supplied_request_id
+            if re.fullmatch(r"[A-Za-z0-9._-]{1,128}", supplied_request_id)
+            else uuid4().hex
+        )
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -62,11 +69,12 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=app_settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["authorization", "content-type", "x-request-id"],
 )
 
 app.include_router(health.router)
+app.include_router(billing.webhook_router, prefix="/api")
 for api_router in (
     accounts.router,
     data_export.router,
@@ -75,5 +83,6 @@ for api_router in (
     import_routes.router,
     market_data.router,
     settings_routes.router,
+    billing.router,
 ):
     app.include_router(api_router, prefix="/api", dependencies=[Depends(get_current_user)])

@@ -7,8 +7,9 @@ import { validateApiTransport } from "./workspaceMode";
 
 it("prompts new accounts to upload instead of showing an error", () => {
   expect(portfolioLoadState(false, 0, null)).toBe("empty");
-  const markup = renderToStaticMarkup(<EmptyPortfolioState onImport={() => {}} />);
-  expect(markup).toContain("Upload your first statement");
+  const markup = renderToStaticMarkup(<EmptyPortfolioState onImport={() => {}} onConnect={() => {}} />);
+  expect(markup).toContain("Upload a statement");
+  expect(markup).toContain("Connect an account");
   expect(markup).not.toContain("Could not load");
 });
 

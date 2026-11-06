@@ -1,5 +1,5 @@
-export type ActivityPeriod = "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "ytd";
-export type PerformancePeriod = Exclude<ActivityPeriod, "daily">;
+export type ActivityPeriod = "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "ytd" | "custom";
+export type PerformancePeriod = "1m" | "ytd" | "1y" | "3y" | "5y";
 
 export type ActivityPeriodOption = {
   id: ActivityPeriod;
@@ -20,9 +20,13 @@ export const activityPeriodOptions: ActivityPeriodOption[] = [
   { id: "ytd", label: "YTD" }
 ];
 
-export const performancePeriodOptions: PerformancePeriodOption[] = activityPeriodOptions.filter(
-  (option): option is PerformancePeriodOption => option.id !== "daily"
-);
+export const performancePeriodOptions: PerformancePeriodOption[] = [
+  { id: "1m", label: "1M" },
+  { id: "ytd", label: "YTD" },
+  { id: "1y", label: "1Y" },
+  { id: "3y", label: "3Y" },
+  { id: "5y", label: "5Y" }
+];
 
 export type ActivityDateRange = {
   startDate: string;
@@ -81,8 +85,15 @@ export function getActivityPeriodRange(
   selectedMonth: string | null = null,
   selectedDate: string | null = null,
   selectedQuarter: string | null = null,
-  selectedYear: string | null = null
+  selectedYear: string | null = null,
+  selectedCustomRange: ActivityDateRange | null = null
 ): ActivityDateRange | null {
+  if (period === "custom") {
+    if (!selectedCustomRange || selectedCustomRange.startDate > selectedCustomRange.endDate) {
+      return null;
+    }
+    return selectedCustomRange;
+  }
   if (period === "monthly") {
     if (!selectedMonth) {
       return null;

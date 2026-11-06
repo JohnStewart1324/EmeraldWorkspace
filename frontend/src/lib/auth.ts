@@ -7,6 +7,9 @@ const TOKEN_KEY = "midas.cognito.idToken";
 const ACCESS_TOKEN_KEY = "midas.cognito.accessToken";
 const REFRESH_KEY = "midas.cognito.refreshToken";
 const EXP_KEY = "midas.cognito.expiresAt";
+const OAUTH_STATE_KEY = "midas.cognito.oauth.state";
+const OAUTH_NONCE_KEY = "midas.cognito.oauth.nonce";
+const OAUTH_VERIFIER_KEY = "midas.cognito.oauth.verifier";
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -43,26 +46,68 @@ export function clearStoredTokens(): void {
   storage.removeItem(ACCESS_TOKEN_KEY);
   storage.removeItem(REFRESH_KEY);
   storage.removeItem(EXP_KEY);
+  storage.removeItem(OAUTH_STATE_KEY);
+  storage.removeItem(OAUTH_NONCE_KEY);
+  storage.removeItem(OAUTH_VERIFIER_KEY);
 }
 
-function cognitoAuthUrl(path: "login" | "signup" | "oauth2/authorize"): string {
+function randomBase64Url(byteLength = 32): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+async function createOAuthTransaction(): Promise<{
+  state: string;
+  nonce: string;
+  verifier: string;
+  challenge: string;
+}> {
+  if (!crypto.subtle) throw new Error("Secure sign-in is unavailable in this browser.");
+  const state = randomBase64Url();
+  const nonce = randomBase64Url();
+  const verifier = randomBase64Url(48);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(verifier)
+  );
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  const storage = tokenStorage();
+  storage.setItem(OAUTH_STATE_KEY, state);
+  storage.setItem(OAUTH_NONCE_KEY, nonce);
+  storage.setItem(OAUTH_VERIFIER_KEY, verifier);
+  return { state, nonce, verifier, challenge };
+}
+
+async function cognitoAuthUrl(path: "login" | "signup" | "oauth2/authorize"): Promise<string> {
   const redirectUri = `${window.location.origin}/`;
+  const transaction = await createOAuthTransaction();
   const url = new URL(`https://${domain}.auth.${region}.amazoncognito.com/${path}`);
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", "openid email profile aws.cognito.signin.user.admin");
   url.searchParams.set("redirect_uri", redirectUri);
+  url.searchParams.set("state", transaction.state);
+  url.searchParams.set("nonce", transaction.nonce);
+  url.searchParams.set("code_challenge", transaction.challenge);
+  url.searchParams.set("code_challenge_method", "S256");
   return url.toString();
 }
 
-export function loginWithCognito(): void {
+export async function loginWithCognito(): Promise<void> {
   if (!cognitoConfigured()) return;
-  window.location.assign(cognitoAuthUrl("login"));
+  window.location.assign(await cognitoAuthUrl("login"));
 }
 
-export function signupWithCognito(): void {
+export async function signupWithCognito(): Promise<void> {
   if (!cognitoConfigured()) return;
-  window.location.assign(cognitoAuthUrl("signup"));
+  window.location.assign(await cognitoAuthUrl("signup"));
 }
 
 /** True when the website requires Cognito before showing portfolio/import UI. */
@@ -85,11 +130,14 @@ export function logoutWithCognito(): void {
 
 async function exchangeCode(code: string): Promise<void> {
   const redirectUri = `${window.location.origin}/`;
+  const verifier = tokenStorage().getItem(OAUTH_VERIFIER_KEY);
+  if (!verifier) throw new Error("The sign-in session expired. Start sign-in again.");
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     client_id: clientId,
     code,
-    redirect_uri: redirectUri
+    redirect_uri: redirectUri,
+    code_verifier: verifier
   });
   const response = await fetch(
     `https://${domain}.auth.${region}.amazoncognito.com/oauth2/token`,
@@ -111,11 +159,26 @@ async function exchangeCode(code: string): Promise<void> {
   if (!data.id_token || !data.access_token || !data.expires_in) {
     throw new Error("Sign-in response was incomplete.");
   }
+  const expectedNonce = tokenStorage().getItem(OAUTH_NONCE_KEY);
+  if (!expectedNonce || decodeJwtClaim(data.id_token, "nonce") !== expectedNonce) {
+    throw new Error("Sign-in validation failed. Start sign-in again.");
+  }
   const storage = tokenStorage();
   storage.setItem(TOKEN_KEY, data.id_token);
   storage.setItem(ACCESS_TOKEN_KEY, data.access_token);
   if (data.refresh_token) storage.setItem(REFRESH_KEY, data.refresh_token);
   storage.setItem(EXP_KEY, String(Date.now() + data.expires_in * 1000));
+}
+
+function decodeJwtClaim(token: string, claim: string): string | null {
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    return typeof payload[claim] === "string" ? payload[claim] : null;
+  } catch {
+    return null;
+  }
 }
 
 async function refreshIdToken(): Promise<string | null> {
@@ -139,10 +202,16 @@ async function refreshIdToken(): Promise<string | null> {
     );
     if (!response.ok) throw new Error("Token refresh failed.");
 
-    const data = (await response.json()) as { id_token?: string; access_token?: string; expires_in?: number };
+    const data = (await response.json()) as {
+      id_token?: string;
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
     if (!data.id_token || !data.access_token || !data.expires_in) throw new Error("Token refresh response was incomplete.");
     storage.setItem(TOKEN_KEY, data.id_token);
     storage.setItem(ACCESS_TOKEN_KEY, data.access_token);
+    if (data.refresh_token) storage.setItem(REFRESH_KEY, data.refresh_token);
     storage.setItem(EXP_KEY, String(Date.now() + data.expires_in * 1000));
     return data.id_token;
   } catch {
@@ -157,9 +226,23 @@ export async function completeCognitoRedirect(): Promise<boolean> {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("code");
   if (!code) return Boolean(getStoredIdToken());
-  await exchangeCode(code);
-  window.history.replaceState({}, document.title, window.location.pathname);
-  return true;
+  const expectedState = tokenStorage().getItem(OAUTH_STATE_KEY);
+  const returnedState = params.get("state");
+  if (!expectedState || !returnedState || expectedState !== returnedState) {
+    clearStoredTokens();
+    throw new Error("Sign-in validation failed. Start sign-in again.");
+  }
+  try {
+    await exchangeCode(code);
+    window.history.replaceState({}, document.title, window.location.pathname);
+    tokenStorage().removeItem(OAUTH_STATE_KEY);
+    tokenStorage().removeItem(OAUTH_NONCE_KEY);
+    tokenStorage().removeItem(OAUTH_VERIFIER_KEY);
+    return true;
+  } catch (error) {
+    clearStoredTokens();
+    throw error;
+  }
 }
 
 export async function getIdentityToken(): Promise<string | null> {

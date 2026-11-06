@@ -1,4 +1,5 @@
 import os
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -14,7 +15,7 @@ DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
 
 class Settings(BaseSettings):
     app_env: str = "local"
-    app_name: str = "Midas"
+    app_name: str = "Emerald"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     database_url: str = f"sqlite+pysqlite:///{DEFAULT_DATABASE_PATH}"
@@ -44,10 +45,27 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-5.6-luna"
 
+    # Stripe Billing. Keep secret values server-side; never expose STRIPE_SECRET_KEY
+    # or STRIPE_WEBHOOK_SECRET through the frontend build.
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_secret_arn: str = ""
+    stripe_webhook_secret_arn: str = ""
+    stripe_publishable_key: str = ""
+    stripe_price_plus_monthly: str = ""
+    stripe_price_plus_annual: str = ""
+    stripe_price_pro_monthly: str = ""
+    stripe_price_pro_annual: str = ""
+    stripe_billing_return_url: str = "http://127.0.0.1:5173/"
+    promotional_pro_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
     plaid_client_id: str = ""
     plaid_secret: str = ""
+    plaid_secret_arn: str = ""
     plaid_env: str = "sandbox"
-    plaid_products: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["investments"])
+    plaid_products: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["investments", "transactions"]
+    )
     plaid_country_codes: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["US"])
 
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
@@ -111,7 +129,73 @@ class Settings(BaseSettings):
             raise RuntimeError("OPENAI_SECRET_ARN does not contain a secret value")
         return value
 
-    @field_validator("cors_origins", "plaid_products", "plaid_country_codes", mode="before")
+    def _resolved_secret(self, arn: str, fallback: str, setting_name: str) -> str:
+        if not arn:
+            return fallback
+        import boto3
+
+        value = boto3.client("secretsmanager", region_name=self.aws_region).get_secret_value(
+            SecretId=arn
+        ).get("SecretString", "").strip()
+        if not value:
+            raise RuntimeError(f"{setting_name} does not contain a secret value")
+        return value
+
+    @property
+    def resolved_stripe_secret_key(self) -> str:
+        return self._resolved_secret(
+            self.stripe_secret_arn,
+            self.stripe_secret_key,
+            "STRIPE_SECRET_ARN",
+        )
+
+    @property
+    def resolved_stripe_webhook_secret(self) -> str:
+        return self._resolved_secret(
+            self.stripe_webhook_secret_arn,
+            self.stripe_webhook_secret,
+            "STRIPE_WEBHOOK_SECRET_ARN",
+        )
+
+    @property
+    def resolved_plaid_credentials(self) -> tuple[str, str]:
+        """Load Plaid credentials from Secrets Manager when configured."""
+        if not self.plaid_secret_arn:
+            return self.plaid_client_id, self.plaid_secret
+
+        import boto3
+
+        raw = boto3.client("secretsmanager", region_name=self.aws_region).get_secret_value(
+            SecretId=self.plaid_secret_arn
+        ).get("SecretString", "")
+        try:
+            values = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("PLAID_SECRET_ARN must contain a JSON object") from exc
+        if not isinstance(values, dict):
+            raise RuntimeError("PLAID_SECRET_ARN must contain a JSON object")
+
+        client_id = str(values.get("client_id") or values.get("PLAID_CLIENT_ID") or "").strip()
+        secret = str(values.get("secret") or values.get("PLAID_SECRET") or "").strip()
+        if not client_id or not secret:
+            raise RuntimeError("PLAID_SECRET_ARN must contain client_id and secret values")
+        return client_id, secret
+
+    @property
+    def resolved_plaid_client_id(self) -> str:
+        return self.resolved_plaid_credentials[0]
+
+    @property
+    def resolved_plaid_secret(self) -> str:
+        return self.resolved_plaid_credentials[1]
+
+    @field_validator(
+        "cors_origins",
+        "plaid_products",
+        "plaid_country_codes",
+        "promotional_pro_emails",
+        mode="before",
+    )
     @classmethod
     def split_csv(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
@@ -128,7 +212,11 @@ class Settings(BaseSettings):
 
     @property
     def plaid_configured(self) -> bool:
-        return bool(self.plaid_client_id and self.plaid_secret)
+        try:
+            client_id, secret = self.resolved_plaid_credentials
+        except Exception:
+            return False
+        return bool(client_id and secret)
 
 
 @lru_cache

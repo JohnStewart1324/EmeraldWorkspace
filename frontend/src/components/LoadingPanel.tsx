@@ -1,4 +1,5 @@
 import { LoaderCircle } from "lucide-react";
+import { EmeraldMark } from "./EmeraldMark";
 
 type LoadingPanelProps = {
   message?: string;
@@ -6,18 +7,24 @@ type LoadingPanelProps = {
 
 export function LoadingPanel({ message = "Loading portfolio data..." }: LoadingPanelProps) {
   return (
-    <div
-      className="flex min-h-[420px] flex-col items-center justify-center border border-dashed border-ink-200 bg-panel px-6 py-16 text-center "
-      
+    <section
+      className="loading-screen"
       role="status"
       aria-live="polite"
       aria-busy="true"
     >
-      <LoaderCircle size={40} className="animate-spin text-primary-700" aria-hidden="true" />
-      <p className="mt-4 text-sm font-semibold text-ink-900">{message}</p>
-      <p className="mt-2 max-w-md text-sm text-ink-500">
-        Fetching account snapshots and live market prices from Yahoo Finance.
-      </p>
-    </div>
+      <div className="loading-card">
+        <div className="loading-brand-mark"><EmeraldMark compact /></div>
+        <p className="loading-eyebrow">Emerald workspace</p>
+        <h2>Preparing the portfolio workspace</h2>
+        <p className="loading-description">
+          Securely loading account snapshots, holdings, and current market data.
+        </p>
+        <div className="loading-status">
+          <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+          <span>{message}</span>
+        </div>
+      </div>
+    </section>
   );
 }

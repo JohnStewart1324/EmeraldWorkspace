@@ -13,8 +13,8 @@ export function SignInScreen({ error = null, busy = false }: SignInScreenProps) 
 
   function start(mode: "signin" | "signup") {
     setStarting(mode);
-    if (mode === "signup") signupWithCognito();
-    else loginWithCognito();
+    if (mode === "signup") void signupWithCognito();
+    else void loginWithCognito();
   }
 
   const disabled = busy || starting !== null;

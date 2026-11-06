@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, ReceiptText } from "lucide-react";
 import {
   Bar,
@@ -12,7 +12,7 @@ import {
   YAxis
 } from "recharts";
 import type { Transaction, CheckingStatement } from "../types/portfolio";
-import { formatMonthLabel, getCalendarMonthRange, quarterKeyForMonth, type ActivityPeriod } from "../lib/activityPeriods";
+import { formatMonthLabel, getCalendarMonthRange, quarterKeyForMonth, type ActivityDateRange, type ActivityPeriod } from "../lib/activityPeriods";
 import { formatDate, formatMoney } from "../lib/format";
 import { categorySpending, resolvedCheckingCategory, selectCheckingActivity } from "../lib/checkingActivity";
 import { chartTheme } from "../lib/theme";
@@ -34,9 +34,11 @@ type CheckingActivityPanelProps = {
   selectedStatementId: string | null;
   onSelectStatement: (statementId: string | null) => void;
   periodSelector?: ReactNode;
+  customRange?: ActivityDateRange | null;
   reconciliationPanel?: ReactNode;
   showTransactions?: boolean;
   showAnalysis?: boolean;
+  showSpendingChart?: boolean;
   onCategorizeTransaction?: (transactionId: string, category: string) => Promise<{
     merchant: string;
     category: string;
@@ -52,6 +54,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   travel: "Travel",
   bills_utilities: "Bills & utilities",
   housing: "Housing",
+  rent: "Rent",
   healthcare: "Health & wellness",
   entertainment: "Entertainment",
   fitness: "Fitness",
@@ -86,6 +89,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   transfer: "#5d91e8",
   other: "#a980d4",
   housing: "#d4934b",
+  rent: "#c78b5a",
   groceries: "#56b987",
   travel: "#43b7c8",
   taxes: "#d86676",
@@ -127,9 +131,11 @@ export function CheckingActivityPanel({
   selectedStatementId,
   onSelectStatement,
   periodSelector,
+  customRange = null,
   reconciliationPanel,
   showTransactions = false,
   showAnalysis = true,
+  showSpendingChart = true,
   onCategorizeTransaction
 }: CheckingActivityPanelProps) {
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
@@ -148,10 +154,11 @@ export function CheckingActivityPanel({
   const isMonthlyView = activityPeriod === "monthly";
 
   const detailSource = useMemo(() => {
-    return selectCheckingActivity(transactions, selectedStatement, activityPeriod, selectedMonth, selectedDate);
+    return selectCheckingActivity(transactions, selectedStatement, activityPeriod, selectedMonth, selectedDate, customRange);
   }, [
     activityPeriod,
     selectedDate,
+    customRange,
     selectedMonth,
     selectedStatement,
     transactions
@@ -204,7 +211,8 @@ export function CheckingActivityPanel({
     isMonthlyView ? transactions : detailSource,
     [],
     selectedMonth,
-    isMonthlyView
+    isMonthlyView,
+    isMonthlyView ? 12 : 0
   );
   const fullActivityTotal = activityTransactions.reduce(
     (sum, transaction) =>
@@ -276,11 +284,6 @@ export function CheckingActivityPanel({
     }
   };
 
-  const handleCategoryDrop = (event: DragEvent<HTMLTableCellElement>, category: string) => {
-    event.preventDefault();
-    void applyDraggedCategory(category);
-  };
-
   useEffect(() => {
     if (expandedCategory && !categoryRows.some((row) => row.category === expandedCategory)) {
       setExpandedCategory(null);
@@ -296,13 +299,7 @@ export function CheckingActivityPanel({
   return (
     <div className="checking-activity-root space-y-5">
       {showAnalysis ? (
-        <>
-      <section className="checking-balance midas-current-balance" aria-label={`Current balance ${formatMoney(currentBalance)}`}>
-        <div className="midas-current-balance-label">Current balance</div>
-        <div className="midas-current-balance-value">{formatMoney(currentBalance)}</div>
-      </section>
-
-      <div className="checking-activity-content grid gap-4">
+        <div className={`checking-activity-content grid gap-4 ${showSpendingChart ? "" : "no-spending-chart"}`}>
         <section className="surface p-4">
           <h2 className="text-base font-semibold text-ink-900">{spendingHeading}</h2>
           <div className="mt-5">
@@ -434,13 +431,13 @@ export function CheckingActivityPanel({
           </div>
           <h2 className="text-base font-semibold text-ink-900">{titlePrefix} spending by category</h2>
           {onCategorizeTransaction ? (
-            <p className="mt-1 min-h-4 text-xs text-primary-800" role="status" aria-live="polite">
+            <p className="mt-1 min-h-4 max-w-[40rem] text-xs text-primary-800" role="status" aria-live="polite">
               {updatingCategory
                 ? "Updating matching transactions…"
                 : categoryUpdateMessage ?? "Open a category, then drag a transaction onto another category to recategorize matching merchant activity."}
             </p>
           ) : null}
-          <label className="mt-3 block">
+          <label className="mt-3 block w-full max-w-[40rem]">
             <span className="sr-only">Search transactions</span>
             <input
               type="search"
@@ -478,7 +475,19 @@ export function CheckingActivityPanel({
                       const chartIndex = chartCategoryRows.findIndex((entry) => entry.category === row.category);
                       return (
                         <Fragment key={row.category}>
-                          <tr className={`transition ${isSelected ? "" : "opacity-60"}`}>
+                          <tr
+                            className={`transition ${isSelected ? "" : "opacity-60"}`}
+                            onDragOver={(event) => {
+                              if (!draggedTransaction || draggedTransaction.category === row.category) return;
+                              event.preventDefault();
+                              event.dataTransfer.dropEffect = "move";
+                            }}
+                            onDrop={(event) => {
+                              if (!draggedTransaction || draggedTransaction.category === row.category) return;
+                              event.preventDefault();
+                              void applyDraggedCategory(row.category);
+                            }}
+                          >
                             <td className="py-3 align-top">
                               <div className="flex justify-center pt-0.5">
                                 <input
@@ -496,8 +505,6 @@ export function CheckingActivityPanel({
                                   ? "rounded-sm bg-primary-50 outline outline-1 outline-primary-300"
                                   : ""
                               }`}
-                              onDragOver={(event) => event.preventDefault()}
-                              onDrop={(event) => handleCategoryDrop(event, row.category)}
                             >
                               <button
                                 type="button"
@@ -634,7 +641,6 @@ export function CheckingActivityPanel({
           </div>
         </section>
       </div>
-        </>
       ) : null}
 
       {showTransactions ? (
@@ -736,7 +742,8 @@ export function buildMonthlyActivity(
   transactions: Transaction[],
   statements: CheckingStatement[],
   selectedMonth: string | null,
-  highlightSelection: boolean
+  highlightSelection: boolean,
+  monthWindow = 0
 ) {
   const monthKeys = new Set<string>();
   for (const transaction of transactions) {
@@ -744,6 +751,22 @@ export function buildMonthlyActivity(
   }
   for (const statement of statements) {
     monthKeys.add(statement.period_end.slice(0, 7));
+  }
+
+  if (monthWindow > 0) {
+    const availableKeys = [...monthKeys].sort();
+    const current = new Date();
+    const currentKey = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, "0")}`;
+    // If the imported history ends before the current year, show the latest
+    // available twelve-month window instead of an empty current-year chart.
+    const latestAvailableKey = availableKeys[availableKeys.length - 1];
+    const end = latestAvailableKey && latestAvailableKey > currentKey ? latestAvailableKey : currentKey;
+    const [endYear, endMonth] = end.split("-").map(Number);
+    const endDate = new Date(endYear, endMonth - 1, 1);
+    for (let offset = monthWindow - 1; offset >= 0; offset -= 1) {
+      const month = new Date(endDate.getFullYear(), endDate.getMonth() - offset, 1);
+      monthKeys.add(`${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`);
+    }
   }
 
   return [...monthKeys]

@@ -10,6 +10,7 @@ def build_object_storage(settings: Settings, owner_id: str) -> ObjectStorage:
             bucket=settings.s3_import_bucket,
             region=settings.aws_region,
             prefix=settings.s3_import_prefix,
+            owner_id=owner_id,
         )
     return LocalObjectStore(settings.resolved_data_dir / "object_store" / _safe_owner(owner_id))
 
