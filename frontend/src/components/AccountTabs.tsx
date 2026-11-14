@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Account } from "../types/portfolio";
 import { accountSourceLabel, formatAccountName, institutionDisplay, sortAccounts } from "../lib/accounts";
 
@@ -43,7 +44,7 @@ function AccountTab({ active, account, onClick }: AccountTabProps) {
       aria-label={`${institution.name} ${accountName}${mask ? ` ${mask}` : ""}`}
       onClick={onClick}
     >
-      <span className="account-tab-company" style={{ color: institution.color }}>{institution.name}</span>
+      <span className="account-tab-company" style={{ "--institution-color": institution.color } as CSSProperties}>{institution.name}</span>
       <span className="account-tab-name">{accountName}</span>
       {mask ? <span className="account-tab-mask">{mask}</span> : null}
       <span className={`account-tab-source account-tab-source-${source === "Plaid" ? "plaid" : "manual"}`}>{source}</span>

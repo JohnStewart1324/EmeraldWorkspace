@@ -82,4 +82,9 @@ describe("HoldingsTable", () => {
     expect(html).toContain("Value");
     expect(html).toContain("Total Gain");
   });
+
+  it("supports an account-specific table title", () => {
+    const html = renderToStaticMarkup(<HoldingsTable holdings={mockHoldings} title="Individual" />);
+    expect(html).toContain(">Individual</h2>");
+  });
 });

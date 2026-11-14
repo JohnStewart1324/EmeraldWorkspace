@@ -352,7 +352,8 @@ def resolve_checking_category(
     stored_category: str | None,
 ) -> str | None:
     """Keep explicit categories; re-score leftover Personal rows with current rules."""
-    stored = (stored_category or "").strip().lower() or None
+    stored_original = (stored_category or "").strip() or None
+    stored = stored_original.lower() if stored_original else None
     normalized = _normalize_text(f"{description} {row_type}")
     if _is_tax_transaction(normalized):
         return "taxes"
@@ -361,7 +362,9 @@ def resolve_checking_category(
         detected = categorize_checking_transaction(description, row_type, amount)
         return detected if detected != "other" else plaid_category
     if stored not in _UNSORTED_CATEGORIES:
-        return stored
+        # Built-in keys are already lowercase. Custom user labels retain their
+        # original casing so they continue to match the label created in the UI.
+        return stored_original
     return categorize_checking_transaction(description, row_type, amount)
 
 

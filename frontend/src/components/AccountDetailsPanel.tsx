@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Mail, ShieldCheck, Trash2 } from "lucide-react";
+import { createPrivacyRequest, fetchPrivacyRequests, type PrivacyRequestRecord } from "../lib/api";
 import {
   changeCognitoPassword,
   deleteCognitoUser,
@@ -27,6 +28,15 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [privacyRequests, setPrivacyRequests] = useState<PrivacyRequestRecord[]>([]);
+  const [privacyType, setPrivacyType] = useState<PrivacyRequestRecord["request_type"]>("access");
+  const [privacyDetails, setPrivacyDetails] = useState("");
+  const [privacyAppealOf, setPrivacyAppealOf] = useState("");
+
+  useEffect(() => {
+    if (!authEnabled) return;
+    void fetchPrivacyRequests().then(setPrivacyRequests).catch(() => undefined);
+  }, [authEnabled]);
 
   const run = async (action: () => Promise<void>, success: string): Promise<boolean> => {
     setBusy(true);
@@ -110,6 +120,24 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
     if (success) onDeleted();
   };
 
+  const submitPrivacyRequest = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (privacyDetails.trim().length < 10) {
+      setNotice({ tone: "error", text: "Describe your request in at least 10 characters." });
+      return;
+    }
+    await run(async () => {
+      const created = await createPrivacyRequest({
+        request_type: privacyType,
+        details: privacyDetails.trim(),
+        ...(privacyType === "appeal" && privacyAppealOf ? { appeal_of_id: privacyAppealOf } : {})
+      });
+      setPrivacyRequests((current) => [created, ...current]);
+      setPrivacyDetails("");
+      setPrivacyAppealOf("");
+    }, "Privacy request recorded. Emerald will review it and respond through the privacy contact process.");
+  };
+
   return (
     <div className="account-details-content">
       {notice ? (
@@ -189,6 +217,20 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
           <span>Multi-Factor Authentication</span>
           <strong className="account-status-text"><ShieldCheck size={16} aria-hidden="true" /> Enabled · Authenticator app</strong>
         </div>
+      </section> : null}
+
+      {authEnabled ? <section className="account-detail-section">
+        <h3>Privacy requests</h3>
+        <p className="account-section-copy">Submit an access, correction, export, deletion, or appeal request. Requests are logged to document verification, status, and response handling.</p>
+        <form className="account-inline-form" onSubmit={submitPrivacyRequest}>
+          <div className="account-form-grid">
+            <label>Request type<select className="settings-input" value={privacyType} onChange={(event) => setPrivacyType(event.target.value as PrivacyRequestRecord["request_type"])} disabled={busy}><option value="access">Access my data</option><option value="correction">Correct my data</option><option value="export">Export my data</option><option value="deletion">Delete my data</option><option value="appeal">Appeal a privacy decision</option></select></label>
+            {privacyType === "appeal" ? <label>Original request<select className="settings-input" value={privacyAppealOf} onChange={(event) => setPrivacyAppealOf(event.target.value)} disabled={busy} required><option value="">Select a request</option>{privacyRequests.filter((request) => request.request_type !== "appeal").map((request) => <option key={request.id} value={request.id}>{request.request_type} · {new Date(request.created_at).toLocaleDateString()}</option>)}</select></label> : null}
+          </div>
+          <label>Details<textarea className="settings-input" value={privacyDetails} onChange={(event) => setPrivacyDetails(event.target.value)} disabled={busy} rows={4} minLength={10} maxLength={4000} placeholder="Tell us what you need." required /></label>
+          <button type="submit" className="command-button" disabled={busy}>{busy ? "Submitting…" : "Submit privacy request"}</button>
+        </form>
+        {privacyRequests.length ? <div className="account-request-list">{privacyRequests.map((request) => <div className="account-request-row" key={request.id}><strong>{request.request_type}</strong><span>{request.status}</span><small>{new Date(request.created_at).toLocaleDateString()}</small></div>)}</div> : <p className="account-form-help">No privacy requests have been submitted from this account.</p>}
       </section> : null}
 
       {authEnabled ? <section className="account-detail-section account-danger-section">

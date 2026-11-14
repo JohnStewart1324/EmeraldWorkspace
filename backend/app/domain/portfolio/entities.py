@@ -5,12 +5,23 @@ from uuid import UUID
 
 from app.domain.common import Money
 
-_CASH_SYMBOLS = frozenset({"SPAXX", "FDRXX", "FCASH", "CORE", "CASH"})
+_CASH_SYMBOLS = frozenset({
+    "SPAXX",
+    "FDRXX",
+    "FCASH",
+    "CORE",
+    "CASH",
+    "VMFXX",
+    "SPRXX",
+    "VMMXX",
+    "FZDXX",
+})
 
 
 def is_cash_equivalent(security: "Security") -> bool:
     symbol = security.symbol.rstrip("*").upper()
-    return symbol in _CASH_SYMBOLS or security.security_type in ("cash", "money_market")
+    security_type = security.security_type.strip().lower().replace("-", "_")
+    return symbol in _CASH_SYMBOLS or security_type in ("cash", "money_market")
 
 
 @dataclass(frozen=True)
@@ -37,6 +48,7 @@ class Holding:
     as_of: datetime
     imported_daily_gain_loss: Money | None = None
     imported_daily_gain_loss_percent: Decimal | None = None
+    provider: str = ""
 
     @property
     def unrealized_gain_loss(self) -> Money:
@@ -82,8 +94,8 @@ class AllocationSlice:
 class PerformancePoint:
     date: date
     value: Money
-    investments: Money
-    checking: Money
+    investments: Money | None
+    checking: Money | None
 
 
 @dataclass(frozen=True)
@@ -110,6 +122,7 @@ class CheckingStatement:
     ending_balance: Money
     transaction_count: int
     transaction_net: Money
+    minimum_payment: Money | None = None
 
     @property
     def balance_change(self) -> Money:

@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
@@ -40,6 +41,58 @@ class PortfolioAIUsageModel(UserOwned, Base):
     free_chat_prompts_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     chat_prompt_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     chat_prompts_used_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class AnalyticsEventModel(Base):
+    """Privacy-safe first-party product analytics; no financial data or IPs."""
+
+    __tablename__ = "analytics_events"
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    event_name: Mapped[str] = mapped_column(String(80), index=True)
+    path: Mapped[str] = mapped_column(String(512), index=True)
+    session_id: Mapped[str] = mapped_column(String(128), index=True)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class PrivacyRequestModel(Base):
+    """Authenticated privacy requests and appeals for compliance follow-up."""
+
+    __tablename__ = "privacy_requests"
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    requester_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    request_type: Mapped[str] = mapped_column(String(32), index=True)
+    details: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="received", index=True)
+    appeal_of_id: Mapped[PyUUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RecurringPaymentPreferenceModel(UserOwned, Base):
+    """A user's explicit Bills/Subscriptions choice for one recurring stream."""
+
+    __tablename__ = "recurring_payment_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_id", "account_id", "stream_key", name="uq_recurring_payment_preference"
+        ),
+    )
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    account_id: Mapped[PyUUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    stream_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -79,8 +132,30 @@ class IntegrationConnectionModel(UserOwned, Base):
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    transactions_cursor: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     accounts: Mapped[list["AccountModel"]] = relationship(back_populates="connection")
+
+
+class PlaidSyncJobModel(UserOwned, Base):
+    """Durable status for an asynchronous Plaid import."""
+
+    __tablename__ = "plaid_sync_jobs"
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    refresh_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    full_history: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    accounts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    securities: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    holdings: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    transactions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    warning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    consent_required_connections: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AccountModel(UserOwned, Base):
@@ -108,6 +183,8 @@ class AccountModel(UserOwned, Base):
     institution_name: Mapped[str] = mapped_column(String(160))
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     balance_current: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    liability_details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -266,6 +343,7 @@ class CheckingStatementModel(UserOwned, Base):
     ending_balance: Mapped[Numeric] = mapped_column(Numeric(18, 4))
     transaction_count: Mapped[int] = mapped_column()
     transaction_net: Mapped[Numeric] = mapped_column(Numeric(18, 4))
+    minimum_payment: Mapped[Numeric | None] = mapped_column(Numeric(18, 4), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -290,6 +368,7 @@ class ImportFileModel(UserOwned, Base):
     status: Mapped[str] = mapped_column(String(32), index=True)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
     kind: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    institution_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     accounts: Mapped[int] = mapped_column(Integer, default=0)
     holdings: Mapped[int] = mapped_column(Integer, default=0)
     transactions: Mapped[int] = mapped_column(Integer, default=0)

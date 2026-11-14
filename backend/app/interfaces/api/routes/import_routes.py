@@ -1,7 +1,7 @@
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -162,6 +162,7 @@ def import_csv_directory(
 @router.post("/csv", response_model=CsvBatchImportResponse)
 async def import_csv_files(
     files: list[UploadFile] = File(...),
+    institution: str | None = Form(default=None),
     session: Session = Depends(get_db_session),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
@@ -211,7 +212,10 @@ async def import_csv_files(
         payloads.append((Path(upload.filename).name, content))
 
     try:
-        summary = _upload_service(session, user, settings).upload_and_import(payloads)
+        summary = _upload_service(session, user, settings).upload_and_import(
+            payloads,
+            institution_name=institution,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except SQLAlchemyError as exc:

@@ -8,6 +8,7 @@ $awsExecutable = if ($awsCommand) { $awsCommand.Source } else {
 if (-not (Test-Path -LiteralPath $awsExecutable)) { throw 'AWS CLI is unavailable.' }
 $temporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) ('midas-gateway-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $temporaryDirectory
+try {
 
 function Invoke-AwsJson {
     param([string[]]$Arguments)
@@ -25,6 +26,10 @@ function Invoke-GatewayPayload {
 
 $identity = Invoke-AwsJson -Arguments @('sts', 'get-caller-identity')
 if ($identity.Account -ne $settings.expectedAccountId) { throw 'Wrong AWS project. Nothing was changed.' }
+# The gateway proves to the origin that a request passed its JWT and rate-limit
+# controls by sending this shared secret; the API rejects requests without it.
+$originVerify = (Invoke-AwsJson -Arguments @('secretsmanager', 'get-secret-value', '--secret-id', $settings.originVerifySecretName)).SecretString
+if (-not $originVerify) { throw 'The origin-verify secret is empty. Nothing was changed.' }
 $apis = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-apis')
 $matching = @($apis.Items | Where-Object { $_.Name -eq $settings.name })
 if ($matching.Count -gt 1) { throw 'More than one gateway has this name. Resolve the exact API before proceeding.' }
@@ -63,20 +68,25 @@ if ($authorizer) {
 
 $integrations = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-integrations', '--api-id', $apiId)
 $integrationIds = @{}
-foreach ($kind in @('api', 'webhook', 'health')) {
+foreach ($kind in @('api', 'analytics', 'webhook', 'plaid-webhook', 'health')) {
     $description = "midas-$kind-proxy"
     $integration = @($integrations.Items | Where-Object { $_.Description -eq $description }) | Select-Object -First 1
     $uri = if ($kind -eq 'api') {
         "$($settings.backendOrigin)/api/{proxy}"
+    } elseif ($kind -eq 'analytics') {
+        "$($settings.backendOrigin)/api/analytics/events"
     } elseif ($kind -eq 'webhook') {
         "$($settings.backendOrigin)/api/billing/webhook"
+    } elseif ($kind -eq 'plaid-webhook') {
+        "$($settings.backendOrigin)/api/integrations/fidelity/webhook"
     } else {
         "$($settings.backendOrigin)/health"
     }
     $payload = @{
         ApiId = $apiId; Description = $description; IntegrationType = 'HTTP_PROXY'
-        IntegrationMethod = 'ANY'; IntegrationUri = $uri; PayloadFormatVersion = '1.0'
+        IntegrationMethod = $(if ($kind -eq 'analytics') { 'POST' } else { 'ANY' }); IntegrationUri = $uri; PayloadFormatVersion = '1.0'
         TimeoutInMillis = 30000; ConnectionType = 'INTERNET'
+        RequestParameters = @{ 'overwrite:header.x-origin-verify' = $originVerify }
     }
     if ($integration) {
         $payload.IntegrationId = $integration.IntegrationId
@@ -89,9 +99,11 @@ foreach ($kind in @('api', 'webhook', 'health')) {
 
 $routes = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-routes', '--api-id', $apiId)
 foreach ($routeDefinition in @(
+    @{ Key = 'POST /api/analytics/events'; Kind = 'analytics'; Auth = 'NONE' },
     @{ Key = 'ANY /api/{proxy+}'; Kind = 'api'; Auth = 'JWT' },
     @{ Key = 'OPTIONS /api/{proxy+}'; Kind = 'api'; Auth = 'NONE' },
     @{ Key = 'POST /api/billing/webhook'; Kind = 'webhook'; Auth = 'NONE' },
+    @{ Key = 'POST /api/integrations/fidelity/webhook'; Kind = 'plaid-webhook'; Auth = 'NONE' },
     @{ Key = 'GET /health'; Kind = 'health'; Auth = 'NONE' }
 )) {
     $payload = @{
@@ -133,4 +145,8 @@ if (@($stages.Items | Where-Object { $_.StageName -eq '$default' }).Count -gt 0)
 & (Join-Path $PSScriptRoot 'test-api-gateway.ps1') -Endpoint $api.ApiEndpoint -WebsiteOrigin $settings.websiteOrigin -Attempts 12
 Write-Host "HTTPS gateway ready: $($api.ApiEndpoint)"
 Write-Host 'Private API routes require Cognito JWTs. Health and CORS preflight are intentionally public.'
-Write-Host 'The gateway-to-backend hop remains HTTP; enable backend TLS before a broader production launch.'
+Write-Host 'The gateway-to-backend hop uses the HTTPS api.emeraldworkspace.com origin.'
+} finally {
+    # Request payloads include the origin-verify secret; never leave them on disk.
+    Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force -ErrorAction SilentlyContinue
+}

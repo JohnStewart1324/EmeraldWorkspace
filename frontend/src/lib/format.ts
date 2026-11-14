@@ -11,7 +11,7 @@ export function formatMoney(value: Money | number, currency = "USD") {
 }
 
 export function formatPercent(value: number) {
-  return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
+  return `${value.toFixed(2)}%`;
 }
 
 /** Green for gains, red for losses — use for signed % and P/L amounts. */

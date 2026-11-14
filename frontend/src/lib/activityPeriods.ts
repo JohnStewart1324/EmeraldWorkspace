@@ -1,5 +1,5 @@
 export type ActivityPeriod = "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "ytd" | "custom";
-export type PerformancePeriod = "1m" | "ytd" | "1y" | "3y" | "5y";
+export type PerformancePeriod = "1m" | "ytd" | "1y" | "2y";
 
 export type ActivityPeriodOption = {
   id: ActivityPeriod;
@@ -24,8 +24,7 @@ export const performancePeriodOptions: PerformancePeriodOption[] = [
   { id: "1m", label: "1M" },
   { id: "ytd", label: "YTD" },
   { id: "1y", label: "1Y" },
-  { id: "3y", label: "3Y" },
-  { id: "5y", label: "5Y" }
+  { id: "2y", label: "2Y" }
 ];
 
 export type ActivityDateRange = {
@@ -39,6 +38,14 @@ export type ActivityMonthOption = {
   start_date: string;
   end_date: string;
 };
+
+export const MAX_ACTIVITY_DAYS = 730;
+
+export function activityWindowStartDate(referenceDate = new Date()) {
+  const start = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  start.setDate(start.getDate() - MAX_ACTIVITY_DAYS);
+  return formatLocalDate(start);
+}
 
 export function formatLocalDate(date: Date) {
   const year = date.getFullYear();
@@ -129,9 +136,12 @@ export function getActivityPeriodRange(
 
   if (period === "yearly" && selectedYear && /^\d{4}$/.test(selectedYear)) {
     const year = Number(selectedYear);
+    const windowStart = activityWindowStartDate(referenceDate);
+    const yearStart = formatLocalDate(new Date(year, 0, 1));
+    const yearEnd = formatLocalDate(new Date(year, 11, 31));
     return {
-      startDate: formatLocalDate(new Date(year, 0, 1)),
-      endDate: formatLocalDate(new Date(year, 11, 31))
+      startDate: yearStart < windowStart ? windowStart : yearStart,
+      endDate: yearEnd > formatLocalDate(referenceDate) ? formatLocalDate(referenceDate) : yearEnd
     };
   }
 
@@ -164,6 +174,13 @@ export function getActivityPeriodRange(
 export function formatMonthLabel(monthKey: string) {
   const date = new Date(`${monthKey}-02T00:00:00`);
   return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(date);
+}
+
+export function formatStatementPeriod(end: string) {
+  const startDate = new Date(`${end.slice(0, 7)}-01T12:00:00`);
+  const endDate = new Date(`${end}T12:00:00`);
+  const formatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return `${formatter.format(startDate)} – ${formatter.format(endDate)}`;
 }
 
 export function formatActivityPeriodRange(range: ActivityDateRange) {

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.application.chase_pdf import parse_chase_pdf_text
 from app.application.import_inbox_service import ImportInboxService
+from app.domain.imports.entities import ImportStatus
 from app.infrastructure.database import Base
 from app.infrastructure.models import ImportFileModel, InvestmentTransactionModel
 from app.infrastructure.repositories import SQLAlchemyCsvImportRepository
@@ -37,6 +38,10 @@ def test_identical_purchases_are_preserved_and_reimport_is_idempotent():
         repository.import_investment_data("chase_import", repeated)
         repository.commit()
         assert session.scalar(select(func.count()).select_from(InvestmentTransactionModel)) == 2
+
+
+def test_cleared_import_library_status_is_supported():
+    assert ImportStatus("cleared") is ImportStatus.CLEARED
 
 
 def test_failed_import_can_retry_unchanged_content(tmp_path, monkeypatch):

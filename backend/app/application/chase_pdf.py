@@ -41,6 +41,10 @@ _ENDING_BALANCE_RE = re.compile(
     r"(?:ending|new)\s+balance\s+\$?\s*(?P<amount>-?\(?[\d,]+\.\d{2}\)?)",
     re.IGNORECASE,
 )
+_MINIMUM_PAYMENT_RE = re.compile(
+    r"minimum\s+payment(?:\s+due)?\s*[:$]?\s*(?P<amount>\(?\$?[\d,]+\.\d{2}\)?)",
+    re.IGNORECASE,
+)
 _STATEMENT_PERIOD_RE = re.compile(
     r"([A-Za-z]+ \d{1,2}, \d{4})\s+through\s+([A-Za-z]+ \d{1,2}, \d{4})",
     re.IGNORECASE,
@@ -183,6 +187,7 @@ def parse_chase_pdf_text(
     latest_date = transactions[-1].trade_date
     beginning_balance = _extract_beginning_balance(text)
     ending_balance = _extract_ending_balance(text)
+    minimum_payment = _extract_minimum_payment(text)
     transaction_net = sum((transaction.amount for transaction in transactions), Decimal("0"))
     _validate_statement_reconciliation(beginning_balance, ending_balance, transaction_net)
 
@@ -205,6 +210,7 @@ def parse_chase_pdf_text(
                 ending_balance=ending_balance,
                 transaction_count=len(transactions),
                 transaction_net=transaction_net,
+                minimum_payment=minimum_payment,
             ),
         )
 
@@ -616,6 +622,11 @@ def _extract_beginning_balance(text: str) -> Decimal | None:
         if match:
             return _money(match.group("amount"))
     return None
+
+
+def _extract_minimum_payment(text: str) -> Decimal | None:
+    match = _MINIMUM_PAYMENT_RE.search(" ".join(text.split()))
+    return _money(match.group("amount")) if match else None
 
 
 def _validate_statement_reconciliation(

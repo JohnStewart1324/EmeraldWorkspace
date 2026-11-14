@@ -22,9 +22,22 @@ type ImportPanelProps = {
   onImported: () => Promise<void>;
 };
 
+const CSV_INSTITUTIONS = [
+  "Fidelity",
+  "Chase",
+  "IQ Credit Union",
+  "Charles Schwab",
+  "Vanguard",
+  "E*TRADE",
+  "Bank of America",
+  "Wells Fargo",
+  "Capital One",
+] as const;
+
 export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [selectedInstitution, setSelectedInstitution] = useState("");
   const [rejectedFiles, setRejectedFiles] = useState<string[]>([]);
   const [directoryInput, setDirectoryInput] = useState("");
   const [importing, setImporting] = useState(false);
@@ -133,6 +146,9 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
     }
     const files = accepted;
     setSelectedFiles(files);
+    if (!files.some((file) => file.name.toLowerCase().endsWith(".csv"))) {
+      setSelectedInstitution("");
+    }
     setRejectedFiles(rejected);
     setError(null);
     setSummary(null);
@@ -201,13 +217,22 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
       setError("Select at least one Fidelity, Chase, OFX, or QFX file.");
       return;
     }
+    const hasCsv = selectedFiles.some((file) => file.name.toLowerCase().endsWith(".csv"));
+    if (hasCsv && !selectedInstitution) {
+      setError("Select the institution that provided the CSV file before importing.");
+      return;
+    }
 
     setImporting(true);
     setError(null);
     setSummary(null);
     setClearSummary(null);
     try {
-      const result = await importCsvFiles(selectedFiles, setUploadProgress);
+      const result = await importCsvFiles(
+        selectedFiles,
+        setUploadProgress,
+        selectedInstitution || undefined,
+      );
       setSummary(result.files_processed ? result : null);
       setClearSummary(
         result.files_processed
@@ -215,6 +240,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
           : "No new files were imported. Matching content was already on your account."
       );
       setSelectedFiles([]);
+      setSelectedInstitution("");
       if (inputRef.current) inputRef.current.value = "";
       setInbox(await fetchImportInbox());
       await onImported();
@@ -242,6 +268,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
 
   function handleClose() {
     setSelectedFiles([]);
+    setSelectedInstitution("");
     setRejectedFiles([]);
     setError(null);
     setSummary(null);
@@ -264,6 +291,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
     try {
       const result = await clearImportedData();
       setSelectedFiles([]);
+      setSelectedInstitution("");
       if (inputRef.current) {
         inputRef.current.value = "";
       }
@@ -327,6 +355,39 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
           </div>
 
           <SelectedImportFiles files={selectedFiles} />
+          {selectedFiles.some((file) => file.name.toLowerCase().endsWith(".csv")) ? (
+            <section
+              className="border border-primary-200 bg-primary-50/40 px-4 py-4"
+              aria-labelledby="csv-institution-label"
+            >
+              <label
+                id="csv-institution-label"
+                htmlFor="csv-institution"
+                className="block text-sm font-semibold text-ink-900"
+              >
+                Which institution provided this CSV?
+              </label>
+              <p className="mt-1 text-xs text-ink-500">
+                Choose the institution shown in the export so it is sent to the correct parser.
+              </p>
+              <select
+                id="csv-institution"
+                className="settings-input mt-3"
+                value={selectedInstitution}
+                onChange={(event) => setSelectedInstitution(event.target.value)}
+                disabled={importing}
+                required
+              >
+                <option value="">Select an institution</option>
+                {CSV_INSTITUTIONS.map((institution) => (
+                  <option key={institution} value={institution}>{institution}</option>
+                ))}
+              </select>
+              <p className="mt-2 text-xs text-ink-500">
+                For CSVs from different institutions, upload them separately.
+              </p>
+            </section>
+          ) : null}
           {rejectedFiles.length ? (
             <p className="border border-amber-300/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-200" role="status">
               Skipped {rejectedFiles.length} file{rejectedFiles.length === 1 ? "" : "s"}: unsupported type or larger than 25 MB. Choose CSV, PDF, OFX, or QFX files.
@@ -385,16 +446,14 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
                         </p>
                       </div>
                       <div className="ml-auto flex shrink-0 items-center gap-2">
-                        {item.status === "error" || item.status === "detected" ? (
-                          <button
-                            type="button"
-                            className="secondary-button px-2 text-xs"
-                            disabled={importing}
-                            onClick={() => void handleRetryImport(item.id)}
-                          >
-                            Retry
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          className="secondary-button px-2 text-xs"
+                          disabled={importing}
+                          onClick={() => void handleRetryImport(item.id)}
+                        >
+                          Retry
+                        </button>
                         {item.status === "imported" && /positions/i.test(item.file_name) ? (
                           <button
                             type="button"

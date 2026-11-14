@@ -39,7 +39,7 @@ customHeaders:
       - key: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
       - key: Content-Security-Policy
-        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://*.auth.us-east-2.amazoncognito.com; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com; frame-src https://*.plaid.com; worker-src 'self' blob:; upgrade-insecure-requests"
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://*.auth.us-east-2.amazoncognito.com; script-src 'self' https://cdn.plaid.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com; frame-src https://*.plaid.com; worker-src 'self' blob:; upgrade-insecure-requests"
       - key: X-Content-Type-Options
         value: nosniff
       - key: X-Frame-Options
@@ -67,7 +67,7 @@ $customRules = @'
     "status": "302"
   },
   {
-    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|ttf)$)([^.]+$)/>",
+    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|woff|ttf)$)([^.]+$)/>",
     "target": "/index.html",
     "status": "200"
   }
@@ -99,7 +99,7 @@ try {
 
 $distDirectory = Join-Path $frontendDirectory "dist"
 $expectedHtml = Get-Content -LiteralPath (Join-Path $distDirectory "index.html") -Raw
-$assetPattern = '(?:src|href)="\./(assets/[^\"]+)"'
+$assetPattern = '(?:src|href)="(?:\./|/)(assets/[^\"]+)"'
 $expectedAssets = @([regex]::Matches($expectedHtml, $assetPattern) | ForEach-Object { $_.Groups[1].Value })
 if ($expectedAssets.Count -lt 2) { throw "Build output is missing its fingerprinted JS/CSS assets." }
 $temporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) ("midas-deployment-" + [guid]::NewGuid().ToString("N"))

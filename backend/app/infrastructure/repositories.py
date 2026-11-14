@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import Select, desc, func, select
+from sqlalchemy import Select, desc, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.application.merchant_category_rules import merchant_fingerprint
@@ -12,9 +12,12 @@ from app.application.ports import (
     IntegrationRepository,
     InvestmentSyncResult,
     StoredConnection,
+    SyncedHolding,
 )
 from app.application.transaction_categories import resolve_checking_category
-from app.domain.accounts.entities import CASH_ACCOUNT_TYPES, BrokerageAccount
+from app.core.market_calendar import is_trading_day, previous_trading_day
+from app.core.time import eastern_date
+from app.domain.accounts.entities import CASH_ACCOUNT_TYPES, BrokerageAccount, is_investment_account
 from app.domain.common import Money
 from app.domain.portfolio.entities import (
     AllocationSlice,
@@ -35,8 +38,9 @@ from app.infrastructure.models import (
     IntegrationConnectionModel,
     InvestmentTransactionModel,
     MerchantCategoryRuleModel,
-    SecurityModel,
     PortfolioAIUsageModel,
+    RecurringPaymentPreferenceModel,
+    SecurityModel,
     SubscriptionModel,
 )
 
@@ -63,9 +67,24 @@ def _overview_account_ids(session: Session) -> list[UUID]:
     rows = list(session.scalars(select(AccountModel).order_by(AccountModel.updated_at.desc())).all())
     plaid_rows = [row for row in rows if _is_plaid_provider(row.provider)]
     manual_rows = [row for row in rows if not _is_plaid_provider(row.provider)]
-    plaid_keys = {key for row in plaid_rows if (key := _account_number_key(row)) is not None}
+    # A Plaid relink/update can return a new provider account id for the same
+    # real account. The mask + type is the stable local identity we have, so
+    # expose one canonical row in the portfolio navigation instead of showing
+    # both Items as separate accounts.
+    selected_plaid: list[UUID] = []
+    seen_plaid_keys: set[tuple[str, str]] = set()
+    for row in plaid_rows:
+        key = _account_number_key(row)
+        if key is None:
+            selected_plaid.append(row.id)
+            continue
+        if key in seen_plaid_keys:
+            continue
+        seen_plaid_keys.add(key)
+        selected_plaid.append(row.id)
+    plaid_keys = seen_plaid_keys
     seen_manual_keys: set[tuple[str, str]] = set()
-    selected = [row.id for row in plaid_rows]
+    selected = selected_plaid
     for row in manual_rows:
         key = _account_number_key(row)
         if key is None:
@@ -147,6 +166,7 @@ class SQLAlchemyAccountRepository:
             InvestmentTransactionModel,
             CheckingStatementModel,
             MerchantCategoryRuleModel,
+            RecurringPaymentPreferenceModel,
         ):
             self._session.query(model).filter(model.account_id == account_id).delete(
                 synchronize_session=False
@@ -178,6 +198,7 @@ class SQLAlchemyAccountRepository:
             InvestmentTransactionModel,
             CheckingStatementModel,
             MerchantCategoryRuleModel,
+            RecurringPaymentPreferenceModel,
             AccountModel,
             SecurityModel,
             IntegrationConnectionModel,
@@ -221,6 +242,8 @@ class SQLAlchemyAccountRepository:
             mask=row.mask,
             updated_at=row.updated_at,
             balance_current=Decimal(str(row.balance_current or 0)),
+            credit_limit=(Decimal(str(row.credit_limit)) if row.credit_limit is not None else None),
+            liability_details=row.liability_details,
         )
 
 
@@ -258,11 +281,13 @@ class SQLAlchemyPortfolioReadRepository:
         return list(rows)
 
     def _portfolio_value_account_ids(self) -> list[UUID]:
-        cash_only_types = CASH_ACCOUNT_TYPES - {"checking"}
         rows = self._session.scalars(
             select(AccountModel.id).where(
                 AccountModel.id.in_(_overview_account_ids(self._session)),
-                AccountModel.account_type.notin_(cash_only_types),
+                or_(
+                    AccountModel.account_type == "checking",
+                    AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES),
+                ),
             )
         ).all()
         return list(rows)
@@ -270,7 +295,11 @@ class SQLAlchemyPortfolioReadRepository:
     def get_snapshot(self, account_id: UUID | None = None) -> PortfolioSnapshot:
         selected_account = self._session.get(AccountModel, account_id) if account_id else None
         holdings = self.list_holdings(account_id=account_id)
-        if selected_account and selected_account.account_type == "checking":
+        if selected_account and selected_account.account_type in {
+            "checking",
+            "savings",
+            "money_market",
+        }:
             balance = Decimal(str(selected_account.balance_current or 0))
             return PortfolioSnapshot(
                 total_market_value=Money(balance, selected_account.currency).rounded(),
@@ -349,8 +378,13 @@ class SQLAlchemyPortfolioReadRepository:
                 & (HoldingModel.as_of == latest_holdings.c.latest_as_of),
             )
             .join(AccountModel, AccountModel.id == HoldingModel.account_id)
-                .where(AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES))
-                .where(AccountModel.id.in_(self._investment_account_ids()))
+            # Include money-market account holdings (for example SPAXX), but
+            # keep synthetic cash rows attached to checking/credit accounts
+            # out of the investment holdings view.
+            .where(
+                AccountModel.id.in_(_overview_account_ids(self._session)),
+                AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES - {"money_market"}),
+            )
             .options(joinedload(HoldingModel.account), joinedload(HoldingModel.security))
             .order_by(desc(HoldingModel.market_value))
         )
@@ -359,6 +393,8 @@ class SQLAlchemyPortfolioReadRepository:
     def previous_holding_values(
         self,
         holdings: list[Holding],
+        *,
+        exclude_same_day: bool = False,
     ) -> dict[tuple[UUID, UUID], Decimal]:
         """Return the most recent stored value before each current holding snapshot.
 
@@ -394,7 +430,51 @@ class SQLAlchemyPortfolioReadRepository:
             current_as_of = current_dates.get(key)
             if current_as_of is None or as_of >= current_as_of or key in previous:
                 continue
+            # A Plaid sync can create multiple snapshots on the same day:
+            # before and after a mutual-fund NAV is published. Same-day rows
+            # are not a prior close and would incorrectly turn that NAV move
+            # into zero.
+            if exclude_same_day and eastern_date(as_of) == eastern_date(current_as_of):
+                continue
             previous[key] = Decimal(str(market_value))
+        return previous
+
+    def previous_holding_prices(
+        self,
+        holdings: list[Holding],
+        *,
+        exclude_same_day: bool = False,
+    ) -> dict[tuple[UUID, UUID], Decimal]:
+        """Return the prior stored NAV/price for each current holding."""
+        if not holdings:
+            return {}
+        account_ids = {holding.account_id for holding in holdings}
+        security_ids = {holding.security.id for holding in holdings}
+        rows = self._session.execute(
+            select(
+                HoldingModel.account_id,
+                HoldingModel.security_id,
+                HoldingModel.as_of,
+                HoldingModel.price,
+            )
+            .where(
+                HoldingModel.account_id.in_(account_ids),
+                HoldingModel.security_id.in_(security_ids),
+            )
+            .order_by(desc(HoldingModel.as_of))
+        ).all()
+        current_dates = {
+            (holding.account_id, holding.security.id): holding.as_of for holding in holdings
+        }
+        previous: dict[tuple[UUID, UUID], Decimal] = {}
+        for account_id, security_id, as_of, price in rows:
+            key = (account_id, security_id)
+            current_as_of = current_dates.get(key)
+            if current_as_of is None or as_of >= current_as_of or key in previous:
+                continue
+            if exclude_same_day and eastern_date(as_of) == eastern_date(current_as_of):
+                continue
+            previous[key] = Decimal(str(price))
         return previous
 
     def list_transactions(
@@ -410,7 +490,12 @@ class SQLAlchemyPortfolioReadRepository:
                 joinedload(InvestmentTransactionModel.account),
                 joinedload(InvestmentTransactionModel.security),
             )
-            .order_by(desc(InvestmentTransactionModel.trade_date))
+            .order_by(
+                desc(InvestmentTransactionModel.trade_date),
+                desc(InvestmentTransactionModel.settle_date).nullslast(),
+                desc(InvestmentTransactionModel.amount),
+                desc(InvestmentTransactionModel.id),
+            )
             .limit(limit)
         )
         if account_id is not None:
@@ -480,7 +565,7 @@ class SQLAlchemyPortfolioReadRepository:
 
         by_account: dict[UUID, list[tuple[date, Decimal]]] = {}
         for account_key, as_of, total_value in rows:
-            by_account.setdefault(account_key, []).append((as_of.date(), Decimal(str(total_value))))
+            by_account.setdefault(account_key, []).append((eastern_date(as_of), Decimal(str(total_value))))
 
         checking_accounts = self._session.scalars(
             select(AccountModel).where(
@@ -504,8 +589,6 @@ class SQLAlchemyPortfolioReadRepository:
         ).all()
         reconstructor = BrokerageHistoryReconstructor()
         for account in brokerage_accounts:
-            if len(by_account.get(account.id, [])) > 1:
-                continue
             latest_as_of = self._session.scalar(
                 select(func.max(HoldingModel.as_of)).where(HoldingModel.account_id == account.id)
             )
@@ -513,7 +596,10 @@ class SQLAlchemyPortfolioReadRepository:
                 continue
             holding_rows = self._session.scalars(
                 select(HoldingModel)
-                .where(HoldingModel.account_id == account.id, HoldingModel.as_of == latest_as_of)
+                .where(
+                    HoldingModel.account_id == account.id,
+                    HoldingModel.as_of == latest_as_of,
+                )
                 .options(joinedload(HoldingModel.security))
             ).all()
             transaction_rows = self._session.scalars(
@@ -522,8 +608,6 @@ class SQLAlchemyPortfolioReadRepository:
                 .options(joinedload(InvestmentTransactionModel.security))
                 .order_by(InvestmentTransactionModel.trade_date)
             ).all()
-            if not transaction_rows:
-                continue
             try:
                 reconstructed = reconstructor.reconstruct(
                     [
@@ -553,7 +637,7 @@ class SQLAlchemyPortfolioReadRepository:
                         )
                         for row in transaction_rows
                     ],
-                    latest_as_of.date(),
+                    eastern_date(latest_as_of),
                 )
             except (AttributeError, TypeError, ValueError, OverflowError):
                 # Historical reconstruction is an enhancement over the
@@ -580,29 +664,73 @@ class SQLAlchemyPortfolioReadRepository:
             investments = Decimal("0")
             checking = Decimal("0")
             included_accounts = 0
+            included_investments = 0
+            included_checking = 0
             for account_id, timeline in by_account.items():
                 latest_value: Decimal | None = None
                 for snap_date, snap_value in timeline:
                     if snap_date <= day:
                         latest_value = snap_value
-                    else:
+                    elif is_investment_account(account_types.get(account_id, "")):
                         break
                 if latest_value is not None:
                     total += latest_value
                     if account_types.get(account_id) == "checking":
                         checking += latest_value
+                        included_checking += 1
                     else:
                         investments += latest_value
+                        included_investments += 1
                     included_accounts += 1
             if included_accounts:
                 points.append(
                     PerformancePoint(
                         date=day,
                         value=Money(total).rounded(),
-                        investments=Money(investments).rounded(),
-                        checking=Money(checking).rounded(),
+                        investments=(Money(investments).rounded() if included_investments else None),
+                        checking=(Money(checking).rounded() if included_checking else None),
                     )
                 )
+        if points:
+            # The final chart point must agree with the current dashboard
+            # snapshot. Historical brokerage reconstruction is intentionally
+            # approximate, while the summary cards use the institution's
+            # latest holdings/balances. Reconcile only today's/latest point
+            # so the chart does not contradict the authoritative snapshot.
+            current_investments = Decimal("0")
+            current_checking = Decimal("0")
+            latest_holdings = self.list_holdings(
+                account_id=account_ids[0] if len(account_ids) == 1 else None
+            )
+            scoped_account_ids = set(account_ids)
+            for holding in latest_holdings:
+                if holding.account_id not in scoped_account_ids:
+                    continue
+                if account_types.get(holding.account_id) == "checking":
+                    continue
+                current_investments += holding.market_value.amount
+            for account in self._session.scalars(
+                select(AccountModel).where(AccountModel.id.in_(account_ids))
+            ).all():
+                if account.account_type == "checking":
+                    current_checking += Decimal(str(account.balance_current or 0))
+            current_total = current_investments + current_checking
+            # The chart plots trading days only. A snapshot taken on a weekend
+            # or market holiday represents the preceding session's close, so
+            # date the reconciled point to that session; otherwise the chart
+            # drops it and shows the unreconciled estimate instead.
+            reconciled_date = points[-1].date
+            if not is_trading_day(reconciled_date):
+                reconciled_date = previous_trading_day(reconciled_date)
+            points = [point for point in points if point.date < reconciled_date]
+            points.append(
+                PerformancePoint(
+                    date=reconciled_date,
+                    value=Money(current_total).rounded(),
+                    investments=Money(current_investments).rounded() if current_investments else None,
+                    checking=Money(current_checking).rounded() if current_checking else None,
+                )
+            )
         return points
 
 
@@ -618,7 +746,7 @@ class SQLAlchemyPortfolioReadRepository:
         if not transactions:
             if current == 0:
                 return []
-            return [(account.updated_at.date(), current)]
+            return [(eastern_date(account.updated_at), current)]
 
         by_day: dict[date, Decimal] = {}
         for transaction in transactions:
@@ -626,7 +754,7 @@ class SQLAlchemyPortfolioReadRepository:
                 str(transaction.amount)
             )
         first_day = min(by_day)
-        last_day = max(date.today(), account.updated_at.date())
+        last_day = max(eastern_date(), eastern_date(account.updated_at))
         after_day = sum(by_day.values(), Decimal("0"))
         points: list[tuple[date, Decimal]] = []
         day = first_day
@@ -683,6 +811,7 @@ class SQLAlchemyPortfolioReadRepository:
             as_of=row.as_of,
             imported_daily_gain_loss=imported_daily_gain,
             imported_daily_gain_loss_percent=imported_daily_gain_percent,
+            provider=row.account.provider,
         )
 
     def _transaction_from_model(self, row: InvestmentTransactionModel) -> InvestmentTransaction:
@@ -718,6 +847,7 @@ class SQLAlchemyPortfolioReadRepository:
             ending_balance=Money(Decimal(row.ending_balance)).rounded(),
             transaction_count=row.transaction_count,
             transaction_net=Money(Decimal(row.transaction_net)).rounded(),
+            minimum_payment=(Money(Decimal(row.minimum_payment)).rounded() if row.minimum_payment is not None else None),
         )
 
 
@@ -772,6 +902,43 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
         ).first()
         return self._stored_connection(row) if row else None
 
+    def list_active_connections(self, provider: str) -> list[StoredConnection]:
+        rows = self._session.scalars(
+            select(IntegrationConnectionModel)
+            .where(
+                IntegrationConnectionModel.provider == provider,
+                IntegrationConnectionModel.status == "active",
+            )
+            .order_by(desc(IntegrationConnectionModel.created_at))
+        ).all()
+        return [self._stored_connection(row) for row in rows]
+
+    def get_active_connection_by_item_id(
+        self, provider: str, external_item_id: str
+    ) -> StoredConnection | None:
+        row = self._session.scalars(
+            select(IntegrationConnectionModel)
+            .where(
+                IntegrationConnectionModel.provider == provider,
+                IntegrationConnectionModel.external_item_id == external_item_id,
+                IntegrationConnectionModel.status == "active",
+            )
+            .limit(1)
+        ).first()
+        return self._stored_connection(row) if row else None
+
+    def get_active_connection_by_id(
+        self, provider: str, connection_id: str
+    ) -> StoredConnection | None:
+        row = self._session.scalar(
+            select(IntegrationConnectionModel).where(
+                IntegrationConnectionModel.id == UUID(connection_id),
+                IntegrationConnectionModel.provider == provider,
+                IntegrationConnectionModel.status == "active",
+            )
+        )
+        return self._stored_connection(row) if row else None
+
     def get_provider_account_ids(self, provider: str) -> set[str]:
         rows = self._session.scalars(
             select(AccountModel.provider_account_id).where(
@@ -780,6 +947,17 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
             )
         )
         return {account_id for account_id in rows if account_id}
+
+    def get_connection_account_masks(self, connection_id: str) -> tuple[str, ...]:
+        rows = self._session.scalars(
+            select(AccountModel.mask)
+            .where(
+                AccountModel.connection_id == UUID(connection_id),
+                AccountModel.mask.is_not(None),
+            )
+            .order_by(AccountModel.mask)
+        ).all()
+        return tuple(dict.fromkeys(str(mask) for mask in rows if mask))
 
     def deactivate_connection(self, connection_id: str) -> None:
         self._session.query(IntegrationConnectionModel).filter(
@@ -798,6 +976,7 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
         connection_id: str,
         provider: str,
         result: InvestmentSyncResult,
+        transactions_cursor: str | None = None,
     ) -> None:
         writer = SQLAlchemyInvestmentDataWriter(self._session)
         account_ids = writer.upsert_accounts(
@@ -806,11 +985,16 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
             connection_id=UUID(connection_id),
         )
         security_ids = writer.upsert_securities(provider, result)
-        writer.insert_holdings(account_ids, security_ids, result)
+        writer.insert_holdings(provider, account_ids, security_ids, result)
+        writer.remove_transactions(provider, result.removed_transaction_ids)
         writer.upsert_transactions(provider, account_ids, security_ids, result)
         self._session.query(IntegrationConnectionModel).filter(
             IntegrationConnectionModel.id == UUID(connection_id)
-        ).update({"last_synced_at": datetime.now(UTC), "updated_at": datetime.now(UTC)})
+        ).update({
+            "last_synced_at": datetime.now(UTC),
+            "updated_at": datetime.now(UTC),
+            "transactions_cursor": transactions_cursor,
+        })
         self._session.commit()
 
     def _upsert_accounts(
@@ -839,6 +1023,7 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
         result: InvestmentSyncResult,
     ) -> None:
         SQLAlchemyInvestmentDataWriter(self._session).insert_holdings(
+            "institution_csv",
             account_ids,
             security_ids,
             result,
@@ -866,6 +1051,7 @@ class SQLAlchemyIntegrationRepository(IntegrationRepository):
             encrypted_access_token=row.encrypted_access_token,
             institution_name=row.institution_name,
             status=row.status,
+            transactions_cursor=row.transactions_cursor,
         )
 
 
@@ -1000,7 +1186,7 @@ class SQLAlchemyCsvImportRepository:
     ) -> dict[str, int]:
         account_ids = self._writer.upsert_accounts(provider, result, connection_id=None)
         security_ids = self._writer.upsert_securities(provider, result)
-        self._writer.insert_holdings(account_ids, security_ids, result)
+        self._writer.insert_holdings(provider, account_ids, security_ids, result)
         self._writer.upsert_transactions(provider, account_ids, security_ids, result)
         self._writer.upsert_checking_statements(provider, account_ids, result)
         self._session.flush()
@@ -1010,6 +1196,14 @@ class SQLAlchemyCsvImportRepository:
             "holdings": len(result.holdings),
             "transactions": len(result.transactions),
         }
+
+
+def _is_cash_security(security: SecurityModel | None) -> bool:
+    if security is None:
+        return False
+    symbol = (security.symbol or "").rstrip("*").strip().upper()
+    security_type = (security.security_type or "").strip().lower().replace("-", "_")
+    return symbol in {"SPAXX", "FDRXX", "FCASH", "CORE", "CASH", "VMFXX", "SPRXX", "VMMXX", "FZDXX"} or security_type in {"cash", "money_market"}
 
 
 class SQLAlchemyInvestmentDataWriter:
@@ -1030,6 +1224,19 @@ class SQLAlchemyInvestmentDataWriter:
                     AccountModel.provider_account_id == account.provider_account_id,
                 )
             )
+            if row is None and account.mask:
+                # Provider account ids are not immutable across relinks. Reuse
+                # an existing masked account when Plaid presents a new id so
+                # refreshes cannot create a second visible account.
+                owner_id = self._session.info.get("owner_id")
+                query = select(AccountModel).where(
+                    AccountModel.provider == provider,
+                    AccountModel.account_type == account.account_type,
+                    AccountModel.mask == account.mask,
+                )
+                if owner_id is not None:
+                    query = query.where(AccountModel.owner_id == owner_id)
+                row = self._session.scalar(query.order_by(AccountModel.updated_at.desc()))
             if row is None:
                 row = AccountModel(
                     connection_id=connection_id,
@@ -1040,6 +1247,8 @@ class SQLAlchemyInvestmentDataWriter:
                     account_type=account.account_type,
                     institution_name=account.institution_name,
                     currency=account.currency,
+                    credit_limit=account.credit_limit,
+                    liability_details=account.liability_details,
                 )
                 self._session.add(row)
             else:
@@ -1051,6 +1260,8 @@ class SQLAlchemyInvestmentDataWriter:
                 if incoming_institution.lower() != "linked institution" or not row.institution_name.strip():
                     row.institution_name = incoming_institution
                 row.currency = account.currency
+                row.credit_limit = account.credit_limit
+                row.liability_details = account.liability_details
             row.balance_current = account.balance_current
             row.updated_at = datetime.now(UTC)
             self._session.flush()
@@ -1096,11 +1307,76 @@ class SQLAlchemyInvestmentDataWriter:
 
     def insert_holdings(
         self,
+        provider: str,
         account_ids: dict[str, UUID],
         security_ids: dict[str, UUID],
         result: InvestmentSyncResult,
     ) -> None:
-        for holding in result.holdings:
+        holdings_to_insert = list(result.holdings)
+        holdings_by_account: dict[str, list[SyncedHolding]] = {}
+        for holding in holdings_to_insert:
+            holdings_by_account.setdefault(holding.provider_account_id, []).append(holding)
+
+        # Plaid/Fidelity can return a sweep cash balance while temporarily
+        # omitting the account's securities. Do not let that partial response
+        # hide previously imported positions in the new latest snapshot.
+        for provider_account_id, account_holdings in holdings_by_account.items():
+            if not _is_plaid_provider(provider):
+                break
+            if not account_holdings or any(
+                not _is_cash_security(
+                    self._session.get(SecurityModel, security_ids.get(holding.provider_security_id))
+                )
+                for holding in account_holdings
+            ):
+                continue
+            account_id = account_ids.get(provider_account_id)
+            snapshot_at = max(holding.as_of for holding in account_holdings)
+            if account_id is None:
+                continue
+            previous_as_of = self._session.scalar(
+                select(func.max(HoldingModel.as_of)).where(
+                    HoldingModel.account_id == account_id,
+                    HoldingModel.as_of < snapshot_at,
+                )
+            )
+            if previous_as_of is None:
+                continue
+            previous_rows = self._session.scalars(
+                select(HoldingModel)
+                .where(
+                    HoldingModel.account_id == account_id,
+                    HoldingModel.as_of == previous_as_of,
+                )
+                .options(joinedload(HoldingModel.security))
+            ).all()
+            current_security_ids = {
+                security_ids[holding.provider_security_id]
+                for holding in account_holdings
+                if holding.provider_security_id in security_ids
+            }
+            for previous in previous_rows:
+                if _is_cash_security(previous.security) or previous.security_id in current_security_ids:
+                    continue
+                security_ids.setdefault(previous.security.provider_security_id, previous.security_id)
+                holdings_to_insert.append(
+                    SyncedHolding(
+                        provider_account_id=provider_account_id,
+                        provider_security_id=previous.security.provider_security_id,
+                        quantity=Decimal(str(previous.quantity)),
+                        cost_basis=Decimal(str(previous.cost_basis)),
+                        market_value=Decimal(str(previous.market_value)),
+                        price=Decimal(str(previous.price)),
+                        as_of=snapshot_at,
+                        # A carried-forward holding is not a fresh Plaid
+                        # quote. Never carry yesterday's daily gain into the
+                        # current snapshot.
+                        daily_gain_loss=None,
+                        daily_gain_loss_percent=None,
+                    )
+                )
+
+        for holding in holdings_to_insert:
             account_id = account_ids.get(holding.provider_account_id)
             security_id = security_ids.get(holding.provider_security_id)
             if account_id is None or security_id is None:
@@ -1126,6 +1402,7 @@ class SQLAlchemyInvestmentDataWriter:
             row.daily_gain_loss = holding.daily_gain_loss
             row.daily_gain_loss_percent = holding.daily_gain_loss_percent
 
+
     def upsert_transactions(
         self,
         provider: str,
@@ -1137,7 +1414,23 @@ class SQLAlchemyInvestmentDataWriter:
             (rule.account_id, rule.merchant_key): rule.category
             for rule in self._session.scalars(select(MerchantCategoryRuleModel)).all()
         }
+        seen_fingerprints: set[tuple] = set()
         for transaction in result.transactions:
+            if _is_plaid_provider(provider):
+                fingerprint = (
+                    transaction.provider_account_id,
+                    transaction.trade_date,
+                    transaction.settle_date,
+                    transaction.transaction_type,
+                    transaction.quantity,
+                    transaction.price,
+                    transaction.amount,
+                    transaction.fees,
+                    transaction.description.strip().casefold(),
+                )
+                if fingerprint in seen_fingerprints:
+                    continue
+                seen_fingerprints.add(fingerprint)
             account_id = account_ids.get(transaction.provider_account_id)
             if account_id is None:
                 continue
@@ -1175,6 +1468,46 @@ class SQLAlchemyInvestmentDataWriter:
             # existing transaction in this batch is updated instead of inserted twice.
             self._session.flush()
 
+        if _is_plaid_provider(provider):
+            self._remove_exact_duplicate_transactions(provider, set(account_ids.values()))
+
+    def _remove_exact_duplicate_transactions(self, provider: str, account_ids: set[UUID]) -> None:
+        if not account_ids:
+            return
+        rows = self._session.scalars(
+            select(InvestmentTransactionModel)
+            .where(
+                InvestmentTransactionModel.provider == provider,
+                InvestmentTransactionModel.account_id.in_(account_ids),
+            )
+            .order_by(InvestmentTransactionModel.created_at, InvestmentTransactionModel.id)
+        ).all()
+        seen: set[tuple] = set()
+        for row in rows:
+            fingerprint = (
+                row.account_id,
+                row.trade_date,
+                row.settle_date,
+                row.transaction_type,
+                row.quantity,
+                row.price,
+                row.amount,
+                row.fees,
+                row.description.strip().casefold(),
+            )
+            if fingerprint in seen:
+                self._session.delete(row)
+            else:
+                seen.add(fingerprint)
+
+    def remove_transactions(self, provider: str, transaction_ids: tuple[str, ...]) -> None:
+        if not transaction_ids:
+            return
+        self._session.query(InvestmentTransactionModel).filter(
+            InvestmentTransactionModel.provider == provider,
+            InvestmentTransactionModel.provider_transaction_id.in_(transaction_ids),
+        ).delete(synchronize_session=False)
+
     def upsert_checking_statements(
         self,
         provider: str,
@@ -1204,4 +1537,5 @@ class SQLAlchemyInvestmentDataWriter:
             row.ending_balance = statement.ending_balance
             row.transaction_count = statement.transaction_count
             row.transaction_net = statement.transaction_net
+            row.minimum_payment = statement.minimum_payment
             row.updated_at = datetime.now(UTC)

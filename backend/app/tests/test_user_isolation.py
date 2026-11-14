@@ -283,6 +283,69 @@ def test_category_correction_updates_matching_merchant_and_survives_reimport(
         } == {"eating_out"}
 
 
+def test_sql_like_category_is_stored_as_data_not_executed(authenticated_api, engine):
+    client, token, settings = authenticated_api
+    headers = {"Authorization": f"Bearer {token()}"}
+    alice = authentication.verify_identity_token(token(), settings)
+    with UserSession(engine, owner_id=alice.owner_id, autoflush=False) as session:
+        CsvImportService(SQLAlchemyCsvImportRepository(session)).import_files(
+            [("checking-sql-like-category.csv", MERCHANT_CSV)]
+        )
+        target = SQLAlchemyPortfolioReadRepository(session).list_transactions()[0]
+
+    category = "Venmo'); DROP TABLE accounts; --"
+    response = client.post(
+        f"/api/portfolio/transactions/{target.id}/category",
+        headers=headers,
+        json={"category": category},
+    )
+    assert response.status_code == 200
+    assert response.json()["category"] == category
+
+    with UserSession(engine, owner_id=alice.owner_id, autoflush=False) as session:
+        assert session.scalar(select(AccountModel.id)) is not None
+        rows = SQLAlchemyPortfolioReadRepository(session).list_transactions()
+        assert any(row.category == category for row in rows)
+
+
+def test_recurring_payment_category_preference_is_private_and_persistent(
+    authenticated_api, engine
+):
+    client, token, settings = authenticated_api
+    alice = authentication.verify_identity_token(token(), settings)
+    bob = authentication.verify_identity_token(token("bob"), settings)
+    alice_account_id = import_for(engine, alice.owner_id)
+    bob_account_id = import_for(engine, bob.owner_id)
+    alice_headers = {"Authorization": f"Bearer {token()}"}
+
+    response = client.put(
+        "/api/portfolio/recurring-payment-preferences",
+        headers=alice_headers,
+        json={
+            "account_id": str(alice_account_id),
+            "stream_key": "rent-payment",
+            "category": "subscription",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == {"stream_key": "rent-payment", "category": "subscription"}
+
+    response = client.get(
+        "/api/portfolio/recurring-payment-preferences",
+        headers=alice_headers,
+        params={"account_id": str(alice_account_id)},
+    )
+    assert response.status_code == 200
+    assert response.json() == [{"stream_key": "rent-payment", "category": "subscription"}]
+
+    response = client.get(
+        "/api/portfolio/recurring-payment-preferences",
+        headers=alice_headers,
+        params={"account_id": str(bob_account_id)},
+    )
+    assert response.status_code == 404
+
+
 def test_uploads_and_duplicate_detection_are_private_per_user(
     authenticated_api, engine, monkeypatch, tmp_path
 ):
@@ -317,10 +380,11 @@ def test_uploads_and_duplicate_detection_are_private_per_user(
     assert (
         client.post(f"/api/import/inbox/{inboxes['bob']}/retry", headers=headers).status_code == 404
     )
-    assert (
-        client.post(f"/api/import/inbox/{inboxes['alice']}/retry", headers=headers).status_code
-        == 409
+    retry_response = client.post(
+        f"/api/import/inbox/{inboxes['alice']}/retry", headers=headers
     )
+    assert retry_response.status_code == 200
+    assert retry_response.json()["files_processed"] == 1
 
 
 def test_upload_endpoint_rejects_oversized_batches(authenticated_api):
@@ -341,3 +405,37 @@ def test_local_authentication_cannot_be_used_for_production():
         )
     with pytest.raises(RuntimeError, match="loopback"):
         authentication.validate_auth_configuration(Settings(auth_mode="local", api_host="0.0.0.0"))
+
+
+def test_only_a_verified_email_is_trusted_for_privileges(authenticated_api):
+    _, token, settings = authenticated_api
+
+    verified = authentication.verify_identity_token(
+        token(email="owner@example.com", email_verified=True), settings
+    )
+    unverified = authentication.verify_identity_token(
+        token(email="owner@example.com", email_verified=False), settings
+    )
+    string_true = authentication.verify_identity_token(
+        token(email="owner@example.com", email_verified="true"), settings
+    )
+    missing = authentication.verify_identity_token(token(email="owner@example.com"), settings)
+
+    assert verified.email == "owner@example.com"
+    assert string_true.email == "owner@example.com"
+    assert unverified.email is None
+    assert missing.email is None
+    # The account identity does not depend on the email claim.
+    assert verified.owner_id == unverified.owner_id
+
+
+def test_unverified_email_cannot_claim_admin_access(authenticated_api, monkeypatch):
+    client, token, settings = authenticated_api
+    monkeypatch.setattr(settings, "analytics_admin_emails", ["owner@example.com"])
+
+    response = client.get(
+        "/api/admin/analytics/summary",
+        headers={"Authorization": f"Bearer {token('attacker', email='owner@example.com', email_verified=False)}"},
+    )
+
+    assert response.status_code == 403

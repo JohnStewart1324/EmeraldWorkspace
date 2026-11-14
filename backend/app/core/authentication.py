@@ -57,8 +57,16 @@ def verify_identity_token(token: str, settings: Settings) -> CurrentUser:
     subject = claims["sub"]
     if not isinstance(subject, str) or not subject.strip():
         raise jwt.InvalidTokenError("Missing subject.")
+    # Email grants privileges (admin access, complimentary plans). Users can
+    # change their own email attribute, and Cognito issues the new value
+    # before it is verified, so only a verified email is trusted.
     email_claim = claims.get("email")
-    email = email_claim.strip() if isinstance(email_claim, str) and "@" in email_claim else None
+    email_verified = claims.get("email_verified") in (True, "true")
+    email = (
+        email_claim.strip()
+        if email_verified and isinstance(email_claim, str) and "@" in email_claim
+        else None
+    )
     identity = hashlib.sha256(f"{settings.oidc_issuer}\0{subject}".encode()).hexdigest()
     return CurrentUser(owner_id=f"oidc:{identity}", email=email)
 
@@ -94,4 +102,17 @@ def get_current_user(request: Request, settings: Settings = Depends(get_settings
 def require_local_user(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     if not user.local:
         raise HTTPException(403, "This setting is managed by the server administrator.")
+    return user
+
+
+def require_admin_user(
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> CurrentUser:
+    """Require the configured admin email for hosted admin-only endpoints."""
+    if user.local:
+        return user
+    allowed_emails = {email.strip().casefold() for email in settings.analytics_admin_emails if email.strip()}
+    if not user.email or user.email.casefold() not in allowed_emails:
+        raise HTTPException(403, "Administrator access is required.")
     return user

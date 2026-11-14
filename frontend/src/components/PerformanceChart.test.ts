@@ -22,8 +22,8 @@ describe("bucketPerformancePoints", () => {
     expect(bucketPerformancePoints(points, "ytd", new Date("2026-02-18T12:00:00"))).toHaveLength(4);
   });
 
-  it("supports multi-year ranges", () => {
-    expect(bucketPerformancePoints(points, "5y", new Date("2026-02-18T12:00:00"))).toHaveLength(4);
+  it("supports the two-year Plaid history range", () => {
+    expect(bucketPerformancePoints(points, "2y", new Date("2026-02-18T12:00:00"))).toHaveLength(4);
   });
 
   it("excludes weekends and full-day US market holidays", () => {

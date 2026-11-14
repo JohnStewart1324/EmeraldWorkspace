@@ -1,17 +1,41 @@
-import { Gem } from "lucide-react";
+import { useId } from "react";
 
-/** Crystal-inspired mark shared by the sign-in page and portfolio header. */
+/**
+ * Emerald app mark: a faceted shield-gem on a light rounded tile.
+ * Shared by the header, sign-in, loading and public pages. The favicon
+ * (public/emerald-favicon.svg) and the Cognito logo
+ * (scripts/build-cognito-logo.ps1) draw the same geometry.
+ */
 export function EmeraldMark({ compact = false }: { compact?: boolean }) {
+  const id = useId().replace(/:/g, "");
   return (
     <span className={`emerald-mark${compact ? " emerald-mark-compact" : ""}`} aria-hidden="true">
-      <svg className="emerald-facet-ring" viewBox="0 0 100 100" fill="none">
-        <circle cx="50" cy="50" r="46" stroke="currentColor" strokeOpacity=".34" />
-        <circle cx="50" cy="50" r="39" stroke="currentColor" strokeOpacity=".14" />
-        <path d="m50 9 27 18-8 37-19 27-19-27-8-37L50 9Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-        <path d="m23 27 27 7 27-7M31 64l19-30 19 30M50 34v57" stroke="currentColor" strokeOpacity=".7" strokeWidth="1" />
-        <path d="m50 9 27 18-27 7-27-7L50 9Z" fill="currentColor" fillOpacity=".16" />
+      <svg viewBox="0 0 100 100" width="100%" height="100%">
+        <defs>
+          <linearGradient id={`${id}-top`} x1="30" y1="20" x2="70" y2="44" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#8fe8bf" />
+            <stop offset="1" stopColor="#4ccb94" />
+          </linearGradient>
+          <linearGradient id={`${id}-right`} x1="78" y1="32" x2="52" y2="84" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#1f9f6c" />
+            <stop offset="1" stopColor="#13865a" />
+          </linearGradient>
+          <clipPath id={`${id}-shield`}>
+            <path d={SHIELD} />
+          </clipPath>
+        </defs>
+        <rect x="1.5" y="1.5" width="97" height="97" rx="24" fill="#f3fbf7" stroke="#cfe9dc" strokeWidth="1.5" />
+        <g clipPath={`url(#${id}-shield)`}>
+          <path d="M21.6 31.3 50 46.1V90H10V31.3Z" fill="#3dbd8a" />
+          <path d="M50 46.1 10 82.2V95h40Z" fill="#1fab75" />
+          <path d="M50 46.1 78.4 31.3V95H50Z" fill={`url(#${id}-right)`} />
+          <path d="M50 15.5 78.4 31.3 50 46.1 21.6 31.3Z" fill={`url(#${id}-top)`} />
+        </g>
+        <path d={SHIELD} fill="none" stroke="#0f7a50" strokeOpacity=".18" strokeWidth=".8" strokeLinejoin="round" />
       </svg>
-      <Gem className="emerald-gem" strokeWidth={1.25} />
     </span>
   );
 }
+
+const SHIELD =
+  "M50 15.5 78.4 31.3C77.5 47 76.5 56 74 62 70 71 60 78.5 50 84.4 40 78.5 30 71 26 62 23.5 56 22.5 47 21.6 31.3Z";

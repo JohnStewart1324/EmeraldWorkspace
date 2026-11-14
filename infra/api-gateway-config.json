@@ -3,7 +3,8 @@
   "region": "us-east-2",
   "expectedAccountId": "213851291197",
   "websiteOrigin": "https://www.emeraldworkspace.com",
-  "backendOrigin": "http://midas-api.eba-2ixpaqzg.us-east-2.elasticbeanstalk.com",
+  "backendOrigin": "https://api.emeraldworkspace.com",
   "cognitoIssuer": "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_yJRkTITZB",
-  "cognitoClientId": "6be8ltankqgkdjcajid2enthud"
+  "cognitoClientId": "6be8ltankqgkdjcajid2enthud",
+  "originVerifySecretName": "midas/production/origin-verify"
 }

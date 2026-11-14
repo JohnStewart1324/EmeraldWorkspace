@@ -16,6 +16,7 @@ from app.application.ports import (
     SyncedSecurity,
     SyncedTransaction,
 )
+from app.core.time import eastern_date
 
 
 class FidelityCsvKind(StrEnum):
@@ -266,7 +267,7 @@ def parse_fidelity_activity_csv(content: str, as_of: datetime | None = None) -> 
                 provider_security_id=security_key,
                 transaction_type=action.lower().replace(" ", "_"),
                 category=None,
-                trade_date=trade_date or date.today(),
+                trade_date=trade_date or eastern_date(),
                 settle_date=settle_date,
                 quantity=quantity,
                 price=price,

@@ -15,6 +15,8 @@ from app.infrastructure.market_data.yahoo_finance import (
     normalize_market_symbol,
 )
 
+HISTORICAL_LOOKBACK_DAYS = 365 * 5
+
 
 class HistoricalPosition(Protocol):
     symbol: str
@@ -34,9 +36,10 @@ class BrokerageHistoryReconstructor:
     """Reconstruct an approximate daily value curve from current holdings.
 
     Plaid supplies current holdings and a bounded investment transaction
-    history, but not a daily portfolio-value series.  This reconstructs prior
+    history, but not a daily portfolio-value series. This reconstructs prior
     positions backwards from the latest holding snapshot and values them with
-    daily Yahoo closing prices.  It intentionally returns no estimate for a
+    daily Yahoo closing prices across the full five-year range exposed by the
+    performance chart. It intentionally returns no estimate for a
     security that cannot be priced, rather than silently inventing one.
     """
 
@@ -49,17 +52,27 @@ class BrokerageHistoryReconstructor:
         transactions: list[HistoricalTransaction],
         as_of: date,
     ) -> list[tuple[date, Decimal]]:
-        if not holdings or not transactions:
+        if not holdings:
             return []
 
-        transaction_dates = [transaction.trade_date for transaction in transactions]
-        start_date = min(transaction_dates)
-        if start_date >= as_of:
+        # Only reconstruct from the first real transaction onward. Earlier
+        # values would be fabricated because the account's actual starting
+        # position is unknown.
+        # A holdings snapshot is the valuation boundary. Ignore activity that
+        # is dated after it (clock skew or a delayed Plaid activity response),
+        # otherwise one future transaction can make the entire history range
+        # invalid and leave the chart with only a single snapshot.
+        usable_transactions = [
+            transaction for transaction in transactions if transaction.trade_date <= as_of
+        ]
+        if not usable_transactions:
             return []
+        transaction_dates = [transaction.trade_date for transaction in usable_transactions]
+        start_date = min(transaction_dates)
 
         transactions_by_symbol: dict[str, list[HistoricalTransaction]] = defaultdict(list)
         cash_transactions: list[HistoricalTransaction] = []
-        for transaction in transactions:
+        for transaction in usable_transactions:
             security = transaction.security
             if security is None:
                 cash_transactions.append(transaction)
@@ -173,7 +186,9 @@ def _price_on_or_before(prices: dict[date, Decimal], day: date) -> Decimal | Non
 
 
 def _is_cash_holding(holding: HistoricalPosition) -> bool:
-    return normalize_market_symbol(holding.symbol) in {"SPAXX", "FDRXX", "FCASH", "CORE", "CASH"} or holding.security_type in {
+    return normalize_market_symbol(holding.symbol) in {
+        "SPAXX", "FDRXX", "FCASH", "CORE", "CASH", "VMFXX", "SPRXX", "VMMXX", "FZDXX"
+    } or holding.security_type.strip().lower().replace("-", "_") in {
         "cash",
         "money_market",
     }

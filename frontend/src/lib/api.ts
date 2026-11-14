@@ -1,5 +1,5 @@
-import axios from "axios";
-import type { LinkTokenResponse, PortfolioDashboard, SyncSummary, Transaction, CheckingStatement, Account, PortfolioAIAnalysis } from "../types/portfolio";
+import axios, { type InternalAxiosRequestConfig } from "axios";
+import type { LinkTokenResponse, PortfolioDashboard, SyncSummary, Transaction, CheckingStatement, Account, PortfolioAIAnalysis, RecurringPaymentPreference, RecurringPaymentsResponse } from "../types/portfolio";
 import type { ActivityMonthOption } from "../lib/activityPeriods";
 import type {
   CsvDirectorySettings,
@@ -8,6 +8,7 @@ import type {
   ImportInbox
 } from "../types/import";
 import type { MarketRange, SecurityMarketData } from "../types/market";
+import type { BudgetAIContext } from "../components/BudgetingPanel";
 import { supportsFolderImports, validateApiTransport } from "./workspaceMode";
 import { uploadStatementsSequentially, type UploadProgress } from "./sequentialUploads";
 
@@ -24,11 +25,44 @@ export function setIdentityTokenProvider(provider: (() => Promise<string | null>
   identityTokenProvider = provider;
 }
 
+let identityTokenRefresher: (() => Promise<string | null>) | null = null;
+let authExpiredHandler: (() => void) | null = null;
+
+// Forces a new ID token after the API answers 401, so one expired token
+// does not leave the signed-in page broken until a full reload.
+export function setIdentityTokenRefresher(refresher: (() => Promise<string | null>) | null) {
+  identityTokenRefresher = refresher;
+}
+
+// Called when the session cannot be renewed, so the app can show sign-in.
+export function setAuthExpiredHandler(handler: (() => void) | null) {
+  authExpiredHandler = handler;
+}
+
 api.interceptors.request.use(async (config) => {
   if (typeof window !== "undefined") validateApiTransport(config.baseURL ?? "", window.location.protocol);
   const token = await identityTokenProvider?.();
   if (token) config.headers.set("Authorization", `Bearer ${token}`);
   return config;
+});
+
+type RetriableRequestConfig = InternalAxiosRequestConfig & { _authRetried?: boolean };
+
+api.interceptors.response.use(undefined, async (error: unknown) => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 401 || !identityTokenRefresher) {
+    throw error;
+  }
+  const config = error.config as RetriableRequestConfig | undefined;
+  if (config && !config._authRetried) {
+    config._authRetried = true;
+    const token = await identityTokenRefresher();
+    if (token) {
+      config.headers.set("Authorization", `Bearer ${token}`);
+      return api.request(config);
+    }
+  }
+  authExpiredHandler?.();
+  throw error;
 });
 
 export async function fetchDashboardBatch() {
@@ -38,6 +72,7 @@ export async function fetchDashboardBatch() {
       accounts: Account[];
       dashboards: Record<string, PortfolioDashboard>;
     }>("/api/portfolio/dashboard/batch", {
+      params: { _ts: Date.now() },
       timeout: 90000
     });
     return response.data;
@@ -56,15 +91,19 @@ export async function fetchDashboardBatch() {
 
 export async function fetchDashboard(accountId?: string | null) {
   const response = await api.get<PortfolioDashboard>("/api/portfolio/dashboard", {
-    params: accountId ? { account_id: accountId } : undefined,
+    params: {
+      ...(accountId ? { account_id: accountId } : {}),
+      _ts: Date.now(),
+    },
     timeout: 45000
   });
   return response.data;
 }
 
-export async function analyzePortfolio(accountId?: string | null) {
+export async function analyzePortfolio(accountId?: string | null, budget?: BudgetAIContext) {
   const response = await api.post<PortfolioAIAnalysis>("/api/portfolio/analysis", {
-    account_id: accountId ?? null
+    account_id: accountId ?? null,
+    budget: budget ?? null
   }, { timeout: 60000 });
   return response.data;
 }
@@ -87,10 +126,11 @@ export type PortfolioAIChatResponse = {
   chat_daily_limit: number | null;
 };
 
-export async function chatWithEmeraldAI(accountId: string | null, message: string) {
+export async function chatWithEmeraldAI(accountId: string | null, message: string, budget?: BudgetAIContext) {
   const response = await api.post<PortfolioAIChatResponse>("/api/portfolio/chat", {
     account_id: accountId,
-    message
+    message,
+    budget: budget ?? null
   }, { timeout: 60000 });
   return response.data;
 }
@@ -111,6 +151,32 @@ export async function fetchTransactions(accountId?: string | null, filters: Tran
   const response = await api.get<Transaction[]>("/api/portfolio/transactions", {
     params: Object.keys(params).length ? params : undefined
   });
+  return response.data;
+}
+
+export async function fetchRecurringPayments(accountId: string) {
+  const response = await api.get<RecurringPaymentsResponse>("/api/portfolio/recurring-payments", {
+    params: { account_id: accountId },
+    timeout: 30000
+  });
+  return response.data;
+}
+
+export async function fetchRecurringPaymentPreferences(accountId: string) {
+  const response = await api.get<RecurringPaymentPreference[]>("/api/portfolio/recurring-payment-preferences", {
+    params: { account_id: accountId }
+  });
+  return response.data;
+}
+
+export async function saveRecurringPaymentPreference(payload: {
+  account_id: string;
+  stream_key: string;
+  category: RecurringPaymentPreference["category"];
+}) {
+  const response = await api.put<RecurringPaymentPreference>(
+    "/api/portfolio/recurring-payment-preferences", payload
+  );
   return response.data;
 }
 
@@ -157,6 +223,18 @@ export async function createFidelityLinkToken() {
   return response.data;
 }
 
+export async function createFidelityUpdateLinkToken(connectionId: string) {
+  const response = await api.post<LinkTokenResponse>("/api/integrations/fidelity/update-link-token", {
+    connection_id: connectionId
+  }, {
+    // Plaid can take longer to mint an update-mode token while an Item is
+    // finishing a prior consent update. Do not leave the UI stuck in
+    // "Preparing" behind the shorter general API timeout.
+    timeout: 60000
+  });
+  return response.data;
+}
+
 export async function exchangeFidelityPublicToken(publicToken: string, institutionName?: string | null) {
   await api.post("/api/integrations/fidelity/exchange-public-token", {
     public_token: publicToken,
@@ -164,8 +242,18 @@ export async function exchangeFidelityPublicToken(publicToken: string, instituti
   });
 }
 
-export async function syncFidelity() {
-  const response = await api.post<SyncSummary>("/api/integrations/fidelity/sync");
+export async function syncFidelity(refresh = false, fullHistory = false) {
+  const response = await api.post<SyncSummary>("/api/integrations/fidelity/sync", undefined, {
+    params: { refresh, full_history: fullHistory },
+    // Plaid investment and transaction refreshes can legitimately take a few
+    // minutes, especially while an Item is catching up after consent.
+    timeout: 180000
+  });
+  return response.data;
+}
+
+export async function getFidelitySyncStatus(jobId: string) {
+  const response = await api.get<SyncSummary>(`/api/integrations/fidelity/sync-status/${jobId}`);
   return response.data;
 }
 
@@ -173,10 +261,15 @@ export async function resetFidelityConnection() {
   await api.post("/api/integrations/fidelity/reset");
 }
 
-export async function importCsvFiles(files: File[], onProgress?: (progress: UploadProgress) => void) {
+export async function importCsvFiles(
+  files: File[],
+  onProgress?: (progress: UploadProgress) => void,
+  institutionName?: string,
+) {
   return uploadStatementsSequentially(files, async (file) => {
     const formData = new FormData();
     formData.append("files", file);
+    if (institutionName) formData.append("institution", institutionName);
     const response = await api.post<CsvImportSummary>("/api/import/csv", formData, {
       // Let the browser/Axios supply the multipart boundary for this file.
       timeout: 60000
@@ -244,6 +337,31 @@ export async function requestDataExport() {
   return response.data;
 }
 
+export type PrivacyRequestRecord = {
+  id: string;
+  request_type: "access" | "correction" | "export" | "deletion" | "appeal";
+  details: string;
+  status: string;
+  appeal_of_id: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+};
+
+export async function fetchPrivacyRequests() {
+  const response = await api.get<{ requests: PrivacyRequestRecord[] }>("/api/privacy/requests");
+  return response.data.requests;
+}
+
+export async function createPrivacyRequest(payload: {
+  request_type: PrivacyRequestRecord["request_type"];
+  details: string;
+  appeal_of_id?: string;
+}) {
+  const response = await api.post<PrivacyRequestRecord>("/api/privacy/requests", payload);
+  return response.data;
+}
+
 export async function fetchSecurityMarketData(symbol: string, range: MarketRange = "6mo") {
   const response = await api.get<SecurityMarketData>(`/api/market/securities/${encodeURIComponent(symbol)}`, {
     params: { range },
@@ -290,6 +408,28 @@ export async function fetchBillingSubscription() {
   return response.data;
 }
 
+export type AnalyticsSummary = {
+  site_id: string;
+  period: "7d" | "30d" | "90d";
+  user_count: number;
+  users: Array<{ username: string | null; email: string | null; sub: string | null; status: string | null; enabled: boolean | null; created_at: string | null; last_modified_at: string | null }>;
+  metrics: { visitors: number; unique_ips: number; pageviews: number; events: number; signups: number; signins: number; imports: number; exports: number };
+  subscriptions: { plus: number; pro: number };
+  revenue: { currency: string; monthly_recurring: number; annualized: number; by_plan: { plus: number; pro: number }; basis: string };
+  event_counts: Array<{ event: string; count: number }>;
+  top_pages: Array<{ page: string; views: number }>;
+  daily_pageviews: Array<{ date: string; views: number }>;
+};
+
+export async function fetchAnalyticsSummary(period: AnalyticsSummary["period"] = "30d") {
+  const response = await api.get<AnalyticsSummary>("/api/admin/analytics/summary", { params: { period } });
+  return response.data;
+}
+
+export async function recordAnalyticsEvent(payload: { event_name: string; path: string; session_id: string }) {
+  await api.post("/api/analytics/events", payload, { timeout: 5000 });
+}
+
 export async function createBillingPortal() {
   const response = await api.post<{ url: string }>("/api/billing/portal", null, { timeout: 30000 });
   return response.data;
@@ -302,6 +442,7 @@ export function getErrorMessage(error: unknown) {
     }
     const detail = error.response?.data?.detail;
     if (typeof detail === "string") return detail;
+    if (error.response?.status === 401) return "Your session has expired. Sign in again to continue.";
     if (error.code === "ECONNABORTED") return "Loading your data took too long. Please retry.";
     if (!error.response) return "We couldn’t connect to the portfolio service. Please check your connection and retry. Your uploaded data has not been cleared.";
     if (error.response.status >= 500) {

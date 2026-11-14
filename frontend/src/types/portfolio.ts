@@ -13,6 +13,8 @@ export type Account = {
   mask: string | null;
   updated_at: string;
   balance_current?: Money;
+  credit_limit?: Money | null;
+  liability_details?: Record<string, unknown> | null;
 };
 
 export type Holding = {
@@ -26,6 +28,9 @@ export type Holding = {
   cost_basis: Money;
   market_value: Money;
   price: Money;
+  price_change?: Money;
+  price_change_percent?: number;
+  percent_of_account?: number;
   unrealized_gain_loss: Money;
   unrealized_gain_loss_percent: number;
   daily_gain_loss: Money;
@@ -84,6 +89,7 @@ export type PortfolioAIAnalysis = {
 
 export type Transaction = {
   id: string;
+  account_id?: string;
   account_name: string;
   symbol: string | null;
   transaction_type: string;
@@ -95,6 +101,32 @@ export type Transaction = {
   amount: Money;
   fees: Money;
   description: string;
+};
+
+export type RecurringPayment = {
+  id: string;
+  merchant: string;
+  description: string;
+  category: string | null;
+  frequency: "WEEKLY" | "BIWEEKLY" | "SEMI_MONTHLY" | "MONTHLY" | "ANNUALLY" | "UNKNOWN";
+  average_amount: Money;
+  latest_amount: Money | null;
+  first_charged: string;
+  last_charged: string;
+  next_payment_date: string | null;
+  occurrences: number;
+  active: boolean;
+  status: "MATURE" | "EARLY_DETECTION" | "TOMBSTONED" | "UNKNOWN";
+};
+
+export type RecurringPaymentsResponse = {
+  source: "plaid" | "transaction_history" | "unavailable";
+  payments: RecurringPayment[];
+};
+
+export type RecurringPaymentPreference = {
+  stream_key: string;
+  category: "bill" | "subscription";
 };
 
 export type CheckingStatement = {
@@ -110,6 +142,7 @@ export type CheckingStatement = {
   balance_change: number;
   net_spending: number;
   reconciled: boolean;
+  minimum_payment?: number | null;
 };
 
 export type LinkTokenResponse = {
@@ -122,4 +155,13 @@ export type SyncSummary = {
   securities: number;
   holdings: number;
   transactions: number;
+  warning?: string | null;
+  refresh_requested: boolean;
+  job_id?: string | null;
+  status?: "queued" | "running" | "completed" | "failed";
+  consent_required_connections: Array<{
+    connection_id: string;
+    institution_name: string;
+    account_masks: string[];
+  }>;
 };

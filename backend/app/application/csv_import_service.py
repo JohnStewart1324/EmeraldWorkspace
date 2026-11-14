@@ -66,6 +66,7 @@ class CsvImportService:
                     payload.file_name,
                     payload.content,
                     fallback_at=payload.imported_at,
+                    institution_name=payload.institution_name,
                 ),
             )
             for payload in payloads

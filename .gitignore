@@ -16,6 +16,8 @@ backend/*.spec
 coverage/
 *.tsbuildinfo
 logs/
+tmp/
+output/
 midas-backend-prodreadiness-*.zip
 
 .env

@@ -195,6 +195,20 @@ def test_plaid_categories_are_normalized_for_legacy_transactions() -> None:
     )
 
 
+def test_custom_category_preserves_user_label() -> None:
+    from app.application.transaction_categories import resolve_checking_category
+
+    assert (
+        resolve_checking_category(
+            "Venmo payment",
+            "purchase",
+            Decimal("-25.00"),
+            "Venmo",
+        )
+        == "Venmo"
+    )
+
+
 def test_uncategorized_expense_falls_back_to_other() -> None:
     assert (
         categorize_checking_transaction(

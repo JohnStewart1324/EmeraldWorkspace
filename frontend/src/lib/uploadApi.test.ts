@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock("axios", async (importOriginal) => {
   const actual = await importOriginal<typeof import("axios")>();
-  return { default: { ...actual.default, create: () => ({ post, interceptors: { request: { use: vi.fn() } } }) } };
+  return { default: { ...actual.default, create: () => ({ post, interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } } }) } };
 });
 import { getErrorMessage, importCsvFiles } from "./api";
 

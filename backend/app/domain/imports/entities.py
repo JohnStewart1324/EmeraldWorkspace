@@ -9,6 +9,7 @@ class ImportStatus(StrEnum):
     IMPORTED = "imported"
     DUPLICATE = "duplicate"
     ERROR = "error"
+    CLEARED = "cleared"
 
 
 @dataclass
@@ -26,6 +27,7 @@ class ImportSource:
     discovered_at: datetime
     message: str | None = None
     kind: str | None = None
+    institution_name: str | None = None
     accounts: int = 0
     holdings: int = 0
     transactions: int = 0

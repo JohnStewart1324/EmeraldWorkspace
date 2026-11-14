@@ -1,13 +1,20 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
 class LinkToken:
     token: str
     expiration: datetime | None
+
+
+@dataclass(frozen=True)
+class ConsentRequiredConnection:
+    id: str
+    institution_name: str
+    account_masks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -26,6 +33,8 @@ class SyncedAccount:
     institution_name: str
     currency: str
     balance_current: Decimal = Decimal("0")
+    credit_limit: Decimal | None = None
+    liability_details: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +71,7 @@ class SyncedCheckingStatement:
     ending_balance: Decimal
     transaction_count: int
     transaction_net: Decimal
+    minimum_payment: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +98,11 @@ class InvestmentSyncResult:
     transactions: list[SyncedTransaction]
     synced_at: datetime
     statements: tuple[SyncedCheckingStatement, ...] = ()
+    transactions_cursor: str | None = None
+    transactions_sync_warning: str | None = None
+    removed_transaction_ids: tuple[str, ...] = ()
+    consent_required_error: str | None = None
+    consent_required_account_masks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,10 +112,13 @@ class StoredConnection:
     encrypted_access_token: str
     institution_name: str
     status: str
+    transactions_cursor: str | None = None
 
 
 class FidelityAccessProvider(Protocol):
-    def create_link_token(self, client_user_id: str) -> LinkToken:
+    def create_link_token(
+        self, client_user_id: str, access_token: str | None = None
+    ) -> LinkToken:
         ...
 
     def exchange_public_token(self, public_token: str) -> AccessTokenExchange:
@@ -109,7 +127,12 @@ class FidelityAccessProvider(Protocol):
     def remove_item(self, access_token: str) -> None:
         ...
 
-    def sync_investments(self, access_token: str) -> InvestmentSyncResult:
+    def sync_investments(
+        self,
+        access_token: str,
+        transactions_cursor: str | None = None,
+        full_history: bool = False,
+    ) -> InvestmentSyncResult:
         ...
 
 
@@ -126,7 +149,23 @@ class IntegrationRepository(Protocol):
     def get_latest_active_connection(self, provider: str) -> StoredConnection | None:
         ...
 
+    def list_active_connections(self, provider: str) -> list[StoredConnection]:
+        ...
+
+    def get_active_connection_by_item_id(
+        self, provider: str, external_item_id: str
+    ) -> StoredConnection | None:
+        ...
+
+    def get_active_connection_by_id(
+        self, provider: str, connection_id: str
+    ) -> StoredConnection | None:
+        ...
+
     def get_provider_account_ids(self, provider: str) -> set[str]:
+        ...
+
+    def get_connection_account_masks(self, connection_id: str) -> tuple[str, ...]:
         ...
 
     def deactivate_connection(self, connection_id: str) -> None:
@@ -140,5 +179,6 @@ class IntegrationRepository(Protocol):
         connection_id: str,
         provider: str,
         result: InvestmentSyncResult,
+        transactions_cursor: str | None = None,
     ) -> None:
         ...

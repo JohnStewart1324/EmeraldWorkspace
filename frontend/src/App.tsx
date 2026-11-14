@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -6,10 +6,14 @@ import {
   Check,
   CircleHelp,
   LayoutDashboard,
+  PiggyBank,
   Plus,
+  Repeat2,
   RefreshCw,
   Settings,
   ShieldCheck,
+  Sun,
+  Moon,
   Trash2,
   TrendingUp,
   X,
@@ -23,6 +27,7 @@ import { AccountTabs } from "./components/AccountTabs";
 import { BackendErrorState } from "./components/BackendErrorState";
 import { CheckingActivityPanel } from "./components/CheckingActivityPanel";
 import { CheckingReconciliationPanel } from "./components/CheckingReconciliationPanel";
+import { SubscriptionsPanel } from "./components/SubscriptionsPanel";
 import { DataExportButton } from "./components/DataExportButton";
 import { EmptyPortfolioState } from "./components/EmptyPortfolioState";
 import { FidelityAccessPanel } from "./components/FidelityAccessPanel";
@@ -30,6 +35,7 @@ import { ImportPanel } from "./components/ImportPanel";
 import { LoadingPanel } from "./components/LoadingPanel";
 import { MetricCard } from "./components/MetricCard";
 import { HoldingsTable } from "./components/HoldingsTable";
+import { BudgetingPanel, getBudgetForAI } from "./components/BudgetingPanel";
 import { PerformanceChart } from "./components/PerformanceChart";
 import { TransactionsTable } from "./components/TransactionsTable";
 import { ActivityPeriodFilter } from "./components/ActivityPeriodFilter";
@@ -50,8 +56,10 @@ import {
 import {
   authRequired,
   completeCognitoRedirect,
+  forceRefreshIdentityToken,
   getIdentityToken,
   getSignedInEmail,
+  getSignedInUserId,
   getStoredIdToken,
   logoutWithCognito,
   loginWithCognito,
@@ -59,13 +67,17 @@ import {
 } from "./lib/auth";
 import { PublicLanding } from "./components/PublicLanding";
 import { LegalPage } from "./components/LegalPage";
+import { SecurityPolicyPage } from "./components/SecurityPolicyPage";
 import { EmeraldMark } from "./components/EmeraldMark";
 import { EmeraldAIChat } from "./components/EmeraldAIChat";
+import { AdminAnalyticsPage } from "./components/AdminAnalyticsPage";
 import {
   fetchActivityMonths,
   fetchCheckingStatements,
   fetchDashboardBatch,
+  setAuthExpiredHandler,
   setIdentityTokenProvider,
+  setIdentityTokenRefresher,
   fetchImportInbox,
   fetchTransactions,
   deleteAccount,
@@ -75,6 +87,8 @@ import {
   requestDataExport,
   createBillingCheckout,
   fetchBillingSubscription,
+  syncFidelity,
+  getFidelitySyncStatus,
   getErrorMessage
 } from "./lib/api";
 import { emptyDashboard } from "./lib/emptyState";
@@ -89,29 +103,85 @@ import {
   type PortfolioCache
 } from "./lib/portfolioCache";
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
-import type { PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement } from "./types/portfolio";
+import type { PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
 import { subscriptionPlans } from "./lib/plans";
+import { trackPageView } from "./lib/analytics";
+import { activityWindowStartDate } from "./lib/activityPeriods";
 
-type View = "overview" | "holdings" | "activity";
-type AccountSection = "details" | "privacy" | "subscription";
+type View = "overview" | "budgeting" | "holdings" | "activity" | "subscriptions";
+type AccountSection = "details" | "privacy" | "subscription" | "interface";
 const SELECTED_ACCOUNT_STORAGE_KEY = "midas.selectedAccountId";
+const THEME_MODE_STORAGE_KEY = "midas.themeMode";
+const ADMIN_EMAIL = "johnstewart2500@gmail.com";
+const LIVE_QUOTE_REFRESH_MS = 60_000;
+const PLAID_REFRESH_REQUEST_KEY = "midas.plaid-investments-refresh-requested";
+
+async function waitForFidelitySync(jobId: string): Promise<SyncSummary> {
+  for (let attempt = 0; attempt < 36; attempt += 1) {
+    await new Promise((resolve) => window.setTimeout(resolve, 5000));
+    const summary = await getFidelitySyncStatus(jobId);
+    if (summary.status === "completed" || summary.status === "failed") return summary;
+  }
+  return {
+    accounts: 0,
+    securities: 0,
+    holdings: 0,
+    transactions: 0,
+    warning: "The brokerage refresh is still running. Please check again shortly.",
+    refresh_requested: true,
+    consent_required_connections: [],
+    job_id: jobId,
+    status: "running"
+  };
+}
+
+function loadsRecurringHistory(accountType: string | null | undefined) {
+  const normalizedType = (accountType ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  return ["checking", "savings", "money_market", "credit", "credit_card"].includes(normalizedType);
+}
+
+function isCashEquivalentHolding(holding: { symbol: string; security_type: string }) {
+  const symbol = holding.symbol.replace(/\*+$/, "").trim().toUpperCase();
+  const securityType = holding.security_type.trim().toLowerCase().replace(/-/g, "_");
+  return ["SPAXX", "FDRXX", "FCASH", "CORE", "CASH", "VMFXX", "SPRXX", "VMMXX", "FZDXX"].includes(symbol)
+    || ["cash", "money_market"].includes(securityType);
+}
+
+function easternClock(value = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(value);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "00";
+  return {
+    dateKey: `${get("year")}-${get("month")}-${get("day")}`,
+    minutes: Number(get("hour")) * 60 + Number(get("minute"))
+  };
+}
 
 const views: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "budgeting", label: "Budgeting", icon: PiggyBank },
   { id: "holdings", label: "Holdings", icon: WalletCards },
   { id: "activity", label: "Activity", icon: Activity }
+  ,{ id: "subscriptions", label: "Subscriptions", icon: Repeat2 }
 ];
 
 export default function App() {
+  useEffect(() => { trackPageView(); }, []);
   const [dashboard, setDashboard] = useState<PortfolioDashboard>(emptyDashboard);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [activeView, setActiveView] = useState<View>("overview");
   const [performancePeriod, setPerformancePeriod] = useState<PerformancePeriod>("1m");
-  const [overviewSelected, setOverviewSelected] = useState(false);
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    return window.sessionStorage.getItem(SELECTED_ACCOUNT_STORAGE_KEY);
-  });
+  const [overviewSelected, setOverviewSelected] = useState(true);
+  // A full page refresh always starts from the consolidated Overview. Account
+  // selection is an in-session navigation choice, not a refresh restore point.
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [launchNotice, setLaunchNotice] = useState<string | null>(null);
@@ -130,6 +200,8 @@ export default function App() {
   });
   const [customEndDate, setCustomEndDate] = useState(() => todayDateKey());
   const [checkingStatements, setCheckingStatements] = useState<CheckingStatement[]>([]);
+  const [comparisonStatements, setComparisonStatements] = useState<CheckingStatement[]>([]);
+  const [comparisonMonthsByAccount, setComparisonMonthsByAccount] = useState<Record<string, string[]>>({});
   const [selectedCheckingStatementId, setSelectedCheckingStatementId] = useState<string | null>(null);
   const [portfolioCache, setPortfolioCache] = useState<PortfolioCache | null>(null);
   const requiresAuth = authRequired();
@@ -140,14 +212,28 @@ export default function App() {
   const [accountWindowOpen, setAccountWindowOpen] = useState(false);
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(true);
   const [accountSection, setAccountSection] = useState<AccountSection>("details");
+  const [themeMode, setThemeMode] = useState<"dark" | "light">(() => {
+    if (typeof window === "undefined") return "light";
+    return window.localStorage.getItem(THEME_MODE_STORAGE_KEY) === "dark" ? "dark" : "light";
+  });
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
   const [subscriptionPlan, setSubscriptionPlan] = useState<"basic" | "plus" | "pro">("basic");
   const [dataExportBusy, setDataExportBusy] = useState(false);
   const [aiAnalyses, setAiAnalyses] = useState<Record<string, PortfolioAIAnalysis>>({});
+  const [plaidConsentConnections, setPlaidConsentConnections] = useState<SyncSummary["consent_required_connections"]>([]);
   const bootstrapStarted = useRef(false);
   const skipInitialActivityRefresh = useRef(true);
   const latestWatchedImportId = useRef<string | null>(null);
+  const liveQuoteRefreshStartedAt = useRef(0);
+  const isPublicSurface = requiresAuth && (authChecking || !signedIn);
+
+  useLayoutEffect(() => {
+    const appliedTheme = isPublicSurface ? "light" : themeMode;
+    document.documentElement.dataset.theme = appliedTheme;
+    document.body.dataset.theme = appliedTheme;
+    if (!isPublicSurface) window.localStorage.setItem(THEME_MODE_STORAGE_KEY, themeMode);
+  }, [isPublicSurface, themeMode]);
 
   const handleDataExport = useCallback(async () => {
     setDataExportBusy(true);
@@ -185,6 +271,12 @@ export default function App() {
   useEffect(() => {
     if (!requiresAuth) return;
     setIdentityTokenProvider(() => getIdentityToken());
+    setIdentityTokenRefresher(() => forceRefreshIdentityToken());
+    setAuthExpiredHandler(() => setSignedIn(false));
+    return () => {
+      setIdentityTokenRefresher(null);
+      setAuthExpiredHandler(null);
+    };
   }, [requiresAuth]);
 
   const applyAccountView = useCallback((accountId: string | null, cache: PortfolioCache) => {
@@ -217,7 +309,7 @@ export default function App() {
     async (accountId: string | null = selectedAccountId) => {
       const transactionFilters =
         activityPeriod === "monthly"
-          ? { limit: 10000 }
+          ? { startDate: activityWindowStartDate(), endDate: todayDateKey(), limit: 10000 }
           : activityDateRange
             ? {
                 startDate: activityDateRange.startDate,
@@ -230,7 +322,7 @@ export default function App() {
       const transactionResults = await Promise.all([
         fetchTransactions(null, transactionFilters),
         ...batch.accounts.map((account) => fetchTransactions(
-          account.id, account.account_type === "checking" ? { limit: 10000 } : transactionFilters
+          account.id, loadsRecurringHistory(account.account_type) ? { limit: 10000 } : transactionFilters
         ))
       ]);
 
@@ -244,10 +336,13 @@ export default function App() {
       const cache = createPortfolioCache(batch, transactionsByKey);
       setPortfolioCache(cache);
 
+      const overviewRequest = accountId === null;
       const preferredAccountId = accountId && batch.accounts.some((account) => account.id === accountId)
         ? accountId
         : null;
-      const resolvedAccountId = preferredAccountId ?? sortAccounts(batch.accounts)[0]?.id ?? null;
+      const resolvedAccountId = overviewRequest
+        ? null
+        : preferredAccountId ?? sortAccounts(batch.accounts)[0]?.id ?? null;
       if (resolvedAccountId !== selectedAccountId) {
         setSelectedAccountId(resolvedAccountId);
       }
@@ -270,7 +365,7 @@ export default function App() {
 
     const transactionFilters =
       activityPeriod === "monthly"
-        ? { limit: 10000 }
+        ? { startDate: activityWindowStartDate(), endDate: todayDateKey(), limit: 10000 }
         : activityDateRange
           ? {
               startDate: activityDateRange.startDate,
@@ -294,7 +389,7 @@ export default function App() {
 
     const account = portfolioCache.accounts.find((item) => item.id === selectedAccountId);
     const accountTransactions = await fetchTransactions(
-      selectedAccountId, account?.account_type === "checking" ? { limit: 10000 } : transactionFilters
+      selectedAccountId, loadsRecurringHistory(account?.account_type) ? { limit: 10000 } : transactionFilters
     );
     portfolioCache.transactions.set(selectedAccountId, accountTransactions);
     setTransactions(accountTransactions);
@@ -308,13 +403,23 @@ export default function App() {
   }, [activityDateRange, activityPeriod, selectedActivityMonth]);
 
   const detailTransactions = useMemo(() => {
+    const accountTransactions = selectedAccountId
+      ? transactions.filter((transaction) => transaction.account_id === selectedAccountId)
+      : transactions;
     if (activityPeriod === "monthly" && selectedActivityMonth) {
-      return transactions.filter((transaction) =>
+      return accountTransactions.filter((transaction) =>
         transaction.trade_date.startsWith(selectedActivityMonth)
       );
     }
-    return transactions;
-  }, [activityPeriod, selectedActivityMonth, transactions]);
+    return accountTransactions;
+  }, [activityPeriod, selectedAccountId, selectedActivityMonth, transactions]);
+
+  const selectedAccountTransactions = useMemo(
+    () => selectedAccountId
+      ? transactions.filter((transaction) => transaction.account_id === selectedAccountId)
+      : transactions,
+    [selectedAccountId, transactions]
+  );
 
   const refresh = useCallback(
     async (accountId: string | null = selectedAccountId) => {
@@ -334,6 +439,38 @@ export default function App() {
     },
     [loadAllPortfolioData, portfolioCache, selectedAccountId]
   );
+
+  const refreshFromPlaid = useCallback(async () => {
+    setLaunchNotice("Requesting the latest investment values from Plaid…");
+    try {
+      // A manual refresh satisfies the same daily/post-close refresh window
+      // used by the automatic freshness check. Mark it before the portfolio
+      // reload so the cache update cannot immediately start another refresh.
+      const nowEastern = easternClock();
+      const afterMarketClose = nowEastern.minutes >= 16 * 60 + 30;
+      window.localStorage.setItem(
+        PLAID_REFRESH_REQUEST_KEY,
+        `${nowEastern.dateKey}:${afterMarketClose ? "post-close" : "daily"}`
+      );
+      let summary = await syncFidelity(true);
+      if (summary.job_id && summary.status !== "completed") {
+        setLaunchNotice("Plaid is updating your holdings. This can take up to two minutes…");
+        summary = await waitForFidelitySync(summary.job_id);
+      }
+      if (summary.consent_required_connections.length > 0) {
+        setPlaidConsentConnections(summary.consent_required_connections);
+        setConnectAccountsOpen(true);
+        setLaunchNotice("Plaid needs updated investment access before it can retrieve the latest values.");
+        return;
+      }
+      await refresh(selectedAccountId);
+      setLaunchNotice(summary.warning || "Latest holdings loaded from Plaid.");
+    } catch (refreshError) {
+      window.localStorage.removeItem(PLAID_REFRESH_REQUEST_KEY);
+      setLaunchNotice(null);
+      setError(getErrorMessage(refreshError));
+    }
+  }, [refresh, selectedAccountId]);
 
   const categorizeTransaction = useCallback(
     async (transactionId: string, category: string) => {
@@ -396,7 +533,8 @@ export default function App() {
   const handleAccountChange = useCallback(
     (accountId: string | null) => {
       setOverviewSelected(false);
-      if (portfolioCache?.accounts.find((account) => account.id === accountId)?.account_type === "checking") {
+      const nextAccountType = portfolioCache?.accounts.find((account) => account.id === accountId)?.account_type?.toLowerCase().replace(/[ -]+/g, "_");
+      if (["checking", "savings", "money_market", "credit", "credit_card", "mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(nextAccountType ?? "")) {
         setActiveView("overview");
       }
       setSelectedCheckingStatementId(null);
@@ -454,10 +592,14 @@ export default function App() {
 
   const handleActivityMonthChange = (month: string | null) => {
     setSelectedActivityMonth(month);
-    const matchingStatement = month
-      ? checkingStatements.find((statement) => statement.period_end.startsWith(month))
-      : null;
-    setSelectedCheckingStatementId(matchingStatement?.id ?? null);
+    if (!isCreditCardView) {
+      const matchingStatement = month
+        ? checkingStatements.find((statement) => statement.period_end.startsWith(month))
+        : null;
+      setSelectedCheckingStatementId(matchingStatement?.id ?? null);
+    } else {
+      setSelectedCheckingStatementId(null);
+    }
   };
 
   useEffect(() => {
@@ -496,7 +638,8 @@ export default function App() {
     const account = selectedAccountId
       ? dashboard.accounts.find((item) => item.id === selectedAccountId)
       : null;
-    if (account?.account_type !== "checking") {
+    const normalizedType = account?.account_type?.trim().toLowerCase().replace(/[ -]+/g, "_");
+    if (!["checking", "savings", "money_market", "credit", "credit_card", "mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(normalizedType ?? "")) {
       setCheckingStatements([]);
       setSelectedCheckingStatementId(null);
       return;
@@ -510,7 +653,9 @@ export default function App() {
         }
         setCheckingStatements(statements);
         setSelectedCheckingStatementId((current) =>
-          current && statements.some((statement) => statement.id === current) ? current : null
+          current && statements.some((statement) => statement.id === current)
+            ? current
+            : null
         );
       })
       .catch(() => {
@@ -524,6 +669,32 @@ export default function App() {
       cancelled = true;
     };
   }, [dashboard.accounts, selectedAccountId]);
+
+  useEffect(() => {
+    const accounts = (portfolioCache?.accounts ?? dashboard.accounts).filter((account) => {
+      const type = account.account_type.trim().toLowerCase().replace(/[ -]+/g, "_");
+      return ["checking", "savings", "money_market", "credit", "credit_card"].includes(type);
+    });
+    if (!accounts.length) {
+      setComparisonStatements([]);
+      setComparisonMonthsByAccount({});
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(accounts.map(async (account) => {
+      const [statements, months] = await Promise.all([
+        fetchCheckingStatements(account.id).catch(() => []),
+        fetchActivityMonths(account.id).catch(() => [])
+      ]);
+      return { accountId: account.id, statements, months: months.map((month) => month.id) };
+    }))
+      .then((results) => {
+        if (cancelled) return;
+        setComparisonStatements(results.flatMap((result) => result.statements));
+        setComparisonMonthsByAccount(Object.fromEntries(results.map((result) => [result.accountId, result.months])));
+      });
+    return () => { cancelled = true; };
+  }, [dashboard.accounts, portfolioCache]);
 
   useEffect(() => {
     if (skipInitialActivityRefresh.current) {
@@ -590,14 +761,12 @@ export default function App() {
       }
 
       try {
-        await loadAllPortfolioData(selectedAccountId);
+        await loadAllPortfolioData(null);
         if (importFeedback.error) {
           setError(importFeedback.error);
         } else {
           setError(null);
-          if (importFeedback.notice) {
-            setLaunchNotice(importFeedback.notice);
-          }
+          setLaunchNotice(importFeedback.notice);
         }
       } catch (loadError) {
         setPortfolioCache(null);
@@ -652,13 +821,106 @@ export default function App() {
   }, [folderImports, loadAllPortfolioData, selectedAccountId, signedIn]);
 
   useEffect(() => {
+    if (!signedIn || !portfolioCache) return;
+
+    const currentCache = portfolioCache;
+    let cancelled = false;
+    let refreshing = false;
+
+    async function refreshLiveQuotes() {
+      if (refreshing) return;
+      refreshing = true;
+      liveQuoteRefreshStartedAt.current = Date.now();
+      try {
+        const batch = await fetchDashboardBatch();
+        if (cancelled) return;
+
+        const nextCache: PortfolioCache = {
+          accounts: batch.accounts,
+          dashboards: new Map(Object.entries(batch.dashboards)),
+          transactions: currentCache.transactions
+        };
+        setPortfolioCache(nextCache);
+        setDashboard(
+          nextCache.dashboards.get(dashboardCacheKey(selectedAccountId)) ?? emptyDashboard
+        );
+      } catch {
+        // Live quote refresh is best effort; keep the last valid dashboard visible.
+      } finally {
+        refreshing = false;
+      }
+    }
+
+    // Refresh immediately so a newly opened page does not keep showing the
+    // previous day's snapshot until the first interval fires. The ref avoids
+    // re-triggering this immediately when the refreshed cache updates state.
+    if (Date.now() - liveQuoteRefreshStartedAt.current >= 30_000) {
+      void refreshLiveQuotes();
+    }
+    const timer = window.setInterval(() => void refreshLiveQuotes(), LIVE_QUOTE_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [portfolioCache, selectedAccountId, signedIn]);
+
+  useEffect(() => {
+    if (!signedIn || !portfolioCache) return;
+
+    const today = todayDateKey();
+    const nowEastern = easternClock();
+    const afterMarketClose = nowEastern.minutes >= 16 * 60 + 30;
+    const hasStaleInvestments = [...portfolioCache.dashboards.values()].some((candidate) =>
+      candidate.holdings.some((holding) => !isCashEquivalentHolding(holding))
+      && candidate.last_updated_at
+      && !candidate.last_updated_at.startsWith(today)
+    );
+    const hasPreCloseSnapshot = afterMarketClose && [...portfolioCache.dashboards.values()].some((candidate) => {
+      if (!candidate.last_updated_at || !candidate.holdings.some((holding) => !isCashEquivalentHolding(holding))) {
+        return false;
+      }
+      const updatedEastern = easternClock(new Date(candidate.last_updated_at));
+      return updatedEastern.dateKey === nowEastern.dateKey && updatedEastern.minutes < 16 * 60 + 30;
+    });
+    const refreshWindow = `${nowEastern.dateKey}:${afterMarketClose ? "post-close" : "daily"}`;
+    if (
+      (!hasStaleInvestments && !hasPreCloseSnapshot)
+      || window.localStorage.getItem(PLAID_REFRESH_REQUEST_KEY) === refreshWindow
+    ) {
+      return;
+    }
+
+    window.localStorage.setItem(PLAID_REFRESH_REQUEST_KEY, refreshWindow);
+    setLaunchNotice("Requesting the latest investment values from Plaid…");
+    void syncFidelity(true)
+      .then(async (summary) => {
+        if (summary.job_id && summary.status !== "completed") {
+          summary = await waitForFidelitySync(summary.job_id);
+        }
+        if (summary.consent_required_connections.length > 0) {
+          setPlaidConsentConnections(summary.consent_required_connections);
+          setConnectAccountsOpen(true);
+          setLaunchNotice("Plaid needs updated investment access before it can retrieve the latest values.");
+          return;
+        }
+        await refresh(selectedAccountId);
+        setLaunchNotice(summary.warning || "Latest holdings loaded from Plaid.");
+      })
+      .catch(() => {
+        window.localStorage.removeItem(PLAID_REFRESH_REQUEST_KEY);
+        setLaunchNotice(null);
+      });
+  }, [portfolioCache, refresh, selectedAccountId, signedIn]);
+
+  useEffect(() => {
     if (selectedAccountId && !dashboard.accounts.some((account) => account.id === selectedAccountId)) {
       setSelectedAccountId(null);
     }
   }, [dashboard.accounts, selectedAccountId]);
 
-  const gainTone = signedToneClass(dashboard.total_unrealized_gain_loss.amount);
   const dailyGainTone = signedToneClass(dashboard.total_daily_gain_loss.amount);
+  const liveUnrealizedGain = dashboard.total_unrealized_gain_loss;
+  const liveUnrealizedGainPercent = dashboard.total_unrealized_gain_loss_percent;
   const lastUpdated = useMemo(() => formatDate(dashboard.last_updated_at), [dashboard.last_updated_at]);
   const selectedAccountLabel = useMemo(() => {
     if (!selectedAccountId) {
@@ -669,9 +931,24 @@ export default function App() {
   }, [dashboard.accounts, selectedAccountId]);
 
   const tabAccounts = portfolioCache?.accounts ?? dashboard.accounts;
+  const comparisonAccounts = useMemo(
+    () => tabAccounts.filter((account) => {
+      const type = account.account_type.trim().toLowerCase().replace(/[ -]+/g, "_");
+      return ["checking", "savings", "money_market", "credit", "credit_card"].includes(type);
+    }),
+    [tabAccounts]
+  );
+  const comparisonTransactions = useMemo(
+    () => comparisonAccounts.flatMap((account) => portfolioCache?.transactions.get(account.id) ?? []),
+    [comparisonAccounts, portfolioCache]
+  );
   const plaidAccountCount = tabAccounts.filter((account) => accountSourceLabel(account.provider) === "Plaid").length;
   const plaidAccountLimit = subscriptionPlan === "plus" ? 2 : subscriptionPlan === "pro" ? 6 : null;
   const overviewAccountList = overviewAccounts(tabAccounts);
+  const investmentAccountIds = useMemo(
+    () => new Set(investmentAccounts(overviewAccountList).map((account) => account.id)),
+    [overviewAccountList]
+  );
   useEffect(() => {
     if (overviewSelected) return;
     if (!tabAccounts.length || investmentAccounts(tabAccounts).length > 1) {
@@ -721,37 +998,75 @@ export default function App() {
   const cashOnlyManualAccount = selectedAccount?.provider === "institution_csv"
     && dashboard.holdings.length > 0
     && dashboard.holdings.every((holding) => ["cash", "money_market"].includes(holding.security_type));
-  const accountIsChecking = selectedAccount?.account_type === "checking" || cashOnlyManualAccount;
-  const isCheckingView = accountIsChecking;
-  const cashAccountCount = overviewAccountList.filter((account) => account.account_type === "checking").length;
+  const normalizedSelectedAccountType = (selectedAccount?.account_type ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[ -]+/g, "_");
+  const isCreditCardView = ["credit", "credit_card"].includes(normalizedSelectedAccountType);
+  const isLiabilityView = ["mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(normalizedSelectedAccountType);
+  const accountIsChecking = !isCreditCardView && !isLiabilityView && (["checking", "savings", "money_market"].includes(normalizedSelectedAccountType) || cashOnlyManualAccount);
+  const isActivityAccountView = accountIsChecking || isCreditCardView || isLiabilityView;
+  const canViewSubscriptions = !overviewSelected && (accountIsChecking || isCreditCardView);
+  useEffect(() => {
+    if (activeView === "subscriptions" && !canViewSubscriptions) setActiveView("overview");
+  }, [activeView, canViewSubscriptions]);
+  const isCheckingView = isActivityAccountView;
+  const activityAccountKind = isCreditCardView ? "credit_card" : isLiabilityView ? "liability" : "checking";
   const investedHoldings = dashboard.holdings.filter(
-    (holding) => !["cash", "money_market"].includes(holding.security_type)
+    (holding) => !isCashEquivalentHolding(holding)
   );
+  const holdingsByAccount = useMemo(() => {
+    const groups = new Map<string, { accountName: string; holdings: typeof dashboard.holdings }>();
+    dashboard.holdings
+      .filter((holding) => investmentAccountIds.has(holding.account_id))
+      .forEach((holding) => {
+      const group = groups.get(holding.account_id);
+      if (group) {
+        group.holdings.push(holding);
+      } else {
+        groups.set(holding.account_id, {
+          accountName: holding.account_name,
+          holdings: [holding]
+        });
+      }
+      });
+    return [...groups.values()].sort((left, right) => left.accountName.localeCompare(right.accountName));
+  }, [dashboard.holdings, investmentAccountIds]);
+  const investmentAccountValue = useMemo(() => {
+    const accountDashboards = portfolioCache?.dashboards;
+    if (accountDashboards) {
+      return [...investmentAccountIds].reduce(
+        (total, accountId) => total + (accountDashboards.get(accountId)?.total_market_value.amount ?? 0),
+        0
+      );
+    }
+    return dashboard.holdings
+      .filter((holding) => investmentAccountIds.has(holding.account_id))
+      .reduce((total, holding) => total + holding.market_value.amount, 0);
+  }, [dashboard.holdings, investmentAccountIds, portfolioCache]);
   const investmentMoney = {
     amount: selectedAccount?.account_type === "checking"
       ? 0
       : overviewSelected
-        ? dashboard.total_market_value.amount
+        ? investmentAccountValue
         : investedHoldings.reduce((total, holding) => total + holding.market_value.amount, 0),
     currency: dashboard.total_market_value.currency
   };
   const checkingCashValue = overviewAccountList
-    .filter((account) => account.account_type === "checking")
+    .filter((account) => ["checking", "savings", "money_market"].includes(account.account_type))
     .reduce((total, account) => total + (account.balance_current?.amount ?? 0), 0);
-  const checkingCashMoney = {
-    amount: overviewSelected
-      ? checkingCashValue
-      : selectedAccount?.account_type === "checking" ? dashboard.cash_value.amount : 0,
-    currency: dashboard.total_market_value.currency
-  };
   const creditCardBalance = overviewAccountList
     .filter((account) => ["credit", "credit_card"].includes(account.account_type))
     .reduce((total, account) => total + (account.balance_current?.amount ?? 0), 0);
   const totalBalanceMoney = {
-    amount: dashboard.total_market_value.amount + (overviewSelected ? checkingCashValue : 0),
+    amount: dashboard.total_market_value.amount
+      + (overviewSelected ? checkingCashValue : 0),
     currency: dashboard.total_market_value.currency
   };
-  const visibleViews = isCheckingView ? views.filter((view) => view.id === "overview") : views;
+  const visibleViews = isActivityAccountView
+    ? views.filter((view) => view.id === "overview" || view.id === "budgeting" || (view.id === "subscriptions" && canViewSubscriptions))
+    : views.filter((view) => view.id !== "subscriptions");
+  const isAdmin = getSignedInEmail()?.trim().toLowerCase() === ADMIN_EMAIL;
   const hasRealAccounts = !loading && (portfolioCache?.accounts.length ?? dashboard.accounts.length) > 0;
   const loadState = portfolioLoadState(loading, portfolioCache?.accounts.length ?? dashboard.accounts.length, error);
   const showBackendError = loadState === "error";
@@ -763,14 +1078,21 @@ export default function App() {
   const generateAIAnalysis = useCallback(async () => {
     const cached = aiAnalyses[aiScopeKey];
     if (cached) return cached;
-    const result = await analyzePortfolio(selectedAccountId);
+    const result = await analyzePortfolio(selectedAccountId, getBudgetForAI());
     setAiAnalyses((current) => ({ ...current, [aiScopeKey]: result }));
     return result;
   }, [aiAnalyses, aiScopeKey, selectedAccountId]);
 
-  const publicPath = window.location.pathname.replace(/\/$/, "") as "/terms" | "/privacy" | "/cookies" | "";
+  const publicPath = window.location.pathname.replace(/\/$/, "") as "/terms" | "/privacy" | "/cookies" | "/security" | "/admin/analytics" | "";
+  if (publicPath === "/security") {
+    return <SecurityPolicyPage />;
+  }
   if (["/terms", "/privacy", "/cookies"].includes(publicPath)) {
     return <LegalPage kind={publicPath.slice(1) as "terms" | "privacy" | "cookies"} />;
+  }
+
+  if (publicPath === "/admin/analytics" && !authChecking && signedIn) {
+    return <AdminAnalyticsPage onBack={() => { window.location.assign("/"); }} />;
   }
 
   if (requiresAuth && (authChecking || !signedIn)) {
@@ -805,9 +1127,9 @@ export default function App() {
     />
   );
 
-  const reconciliationPanel = isCheckingView ? (
+  const reconciliationPanel = isCheckingView || isCreditCardView ? (
     <CheckingReconciliationPanel
-      transactions={transactions}
+      transactions={selectedAccountTransactions}
       activityPeriod={activityPeriod}
       selectedMonth={selectedActivityMonth}
       availableMonths={availableActivityMonths}
@@ -821,12 +1143,15 @@ export default function App() {
       statements={checkingStatements}
       selectedStatementId={selectedCheckingStatementId}
       onSelectStatement={handleStatementChange}
+      accountKind={activityAccountKind}
+      exactStatementPeriod={isCreditCardView}
     />
   ) : null;
 
   const checkingOverviewPanel = isCheckingView ? (
     <CheckingActivityPanel
-      transactions={transactions}
+      accountId={selectedAccountId}
+      transactions={selectedAccountTransactions}
       currentBalance={dashboard.cash_value.amount}
       periodLabel={activityPeriodLabel}
       activityPeriod={activityPeriod}
@@ -852,7 +1177,8 @@ export default function App() {
 
   const checkingTransactionsPanel = isCheckingView ? (
     <CheckingActivityPanel
-      transactions={transactions}
+      accountId={selectedAccountId}
+      transactions={selectedAccountTransactions}
       currentBalance={dashboard.cash_value.amount}
       periodLabel={activityPeriodLabel}
       activityPeriod={activityPeriod}
@@ -874,8 +1200,45 @@ export default function App() {
     />
   ) : null;
 
+  const currentAccountBalance = selectedAccount?.balance_current?.amount ?? dashboard.cash_value.amount;
+  const liabilityDetails = selectedAccount?.liability_details?.details as {
+    minimum_payment_amount?: number | string | null;
+    next_payment_due_amount?: number | string | null;
+    next_payment_due_date?: string | null;
+    is_overdue?: boolean | null;
+  } | undefined;
+
+  const creditCardTransactionsPanel = isCreditCardView ? (
+    <CheckingActivityPanel
+      accountId={selectedAccountId}
+      transactions={selectedAccountTransactions}
+      currentBalance={Math.abs(currentAccountBalance)}
+      periodLabel={activityPeriodLabel}
+      activityPeriod={activityPeriod}
+      selectedMonth={selectedActivityMonth}
+      selectedDate={selectedActivityDate}
+      selectedQuarter={selectedActivityQuarter}
+      onSelectMonth={setSelectedActivityMonth}
+      onSelectDate={setSelectedActivityDate}
+      selectedYear={selectedActivityYear}
+      onSelectQuarter={setSelectedActivityQuarter}
+      onSelectYear={setSelectedActivityYear}
+      statements={checkingStatements}
+      selectedStatementId={selectedCheckingStatementId}
+      onSelectStatement={handleStatementChange}
+      periodSelector={periodSelector}
+      customRange={customRange}
+      showTransactions={true}
+      showAnalysis={true}
+      showSpendingChart={false}
+      accountKind="credit_card"
+      exactStatementPeriod={true}
+      onCategorizeTransaction={categorizeTransaction}
+    />
+  ) : null;
+
   return (
-    <div className="midas-workspace min-h-screen">
+    <div className={`midas-workspace min-h-screen ${themeMode === "light" ? "theme-light" : "theme-dark"}`}>
       <header className="midas-header border-b border-ink-200 bg-ink-50/95 backdrop-blur">
         <div className="flex w-full items-center justify-between gap-5 px-4 py-4">
           <div className="flex min-w-0 items-center gap-4">
@@ -926,9 +1289,10 @@ export default function App() {
             />
             <button
               className="icon-button"
-              onClick={() => void (folderImports ? reimportAndRefresh() : refresh())}
+              onClick={() => void refreshFromPlaid()}
               disabled={loading}
-              title={folderImports ? (loading ? "Re-importing from watch folder..." : "Re-import from watch folder") : "Refresh portfolio"}
+              title="Refresh investment values from Plaid"
+              aria-label="Refresh investment values from Plaid"
             >
               <RefreshCw size={18} aria-hidden="true" className={loading ? "animate-spin" : undefined} />
             </button>
@@ -948,6 +1312,38 @@ export default function App() {
             </div>
           </div>
         </div>
+        {!loading && hasRealAccounts ? (
+          <div className="portfolio-header-context flex items-end justify-between gap-5 border-t border-ink-200/50 px-4 pb-4 pt-3">
+            <div className="min-w-0">
+              <h2 className="font-serif text-2xl font-bold text-ink-900 sm:text-3xl">
+                {overviewSelected ? "Portfolio Overview" : selectedAccountLabel ?? "Account"}
+              </h2>
+              <p className="mt-0.5 text-xs text-ink-500 sm:text-sm">
+                {overviewSelected
+                  ? `Consolidated holdings, performance, and cash across ${overviewAccountList.length} linked accounts`
+                  : "Snapshot of holdings, cash reserves, and value history for this account"}
+              </p>
+            </div>
+            <nav className="header-primary-nav flex shrink-0 gap-1 border border-ink-200 bg-panel p-1" aria-label="Primary portfolio navigation">
+              {visibleViews.map((view) => {
+                const Icon = view.icon;
+                const active = activeView === view.id;
+                return (
+                  <button
+                    key={view.id}
+                    className={`flex h-10 items-center gap-2 px-4 text-sm font-semibold transition ${
+                      active ? "ui-active" : "text-ink-900 hover:bg-primary-50 hover:text-primary-500"
+                    }`}
+                    onClick={() => setActiveView(view.id)}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    {view.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        ) : null}
       </header>
 
       {!loading ? (
@@ -972,7 +1368,7 @@ export default function App() {
                 className="app-account-sidebar-toggle"
                 aria-expanded={accountSidebarOpen}
                 aria-controls="uploaded-accounts-list"
-                onClick={() => setAccountSidebarOpen((open) => !open)}
+                onClick={() => setAccountSidebarOpen(true)}
               >
                 <span className="app-account-sidebar-toggle-label">Accounts</span>
               </button>
@@ -995,6 +1391,16 @@ export default function App() {
                 onChange={handleAccountChange}
               />
             </div>
+          ) : null}
+          {isAdmin ? (
+            <button
+              type="button"
+              className="app-admin-analytics-button"
+              onClick={() => { window.location.assign("/admin/analytics"); }}
+            >
+              <ShieldCheck size={16} aria-hidden="true" />
+              <span>Admin analytics</span>
+            </button>
           ) : null}
         </aside>
       ) : null}
@@ -1025,6 +1431,9 @@ export default function App() {
                 <button type="button" className={accountSection === "subscription" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("subscription"); }}>
                   <WalletCards size={17} aria-hidden="true" /> Manage Subscription
                 </button>
+                <button type="button" className={accountSection === "interface" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("interface"); }}>
+                  {themeMode === "light" ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} User Interface
+                </button>
               </nav>
               <button type="button" className="account-sidebar-signout" onClick={() => logoutWithCognito()}>
                 <ArrowUpRight size={17} aria-hidden="true" /> Sign out
@@ -1035,7 +1444,7 @@ export default function App() {
                 <div>
                   <p className="account-modal-eyebrow">Emerald account</p>
                   <h2 id="account-window-title">
-                    {accountSection === "details" ? "Account Details" : accountSection === "privacy" ? "Data & Privacy" : "Manage Subscription"}
+                    {accountSection === "details" ? "Account Details" : accountSection === "privacy" ? "Data & Privacy" : accountSection === "subscription" ? "Manage Subscription" : "User Interface"}
                   </h2>
                 </div>
                 <button type="button" className="icon-button" onClick={() => setAccountWindowOpen(false)} aria-label="Close account window">
@@ -1073,7 +1482,7 @@ export default function App() {
                     </div>
                   </section>
                 </div>
-              ) : (
+              ) : accountSection === "subscription" ? (
                 <div className="subscription-content">
                   <p className="account-section-copy subscription-intro-copy">Start with the essentials, then add more room for accounts, history, and insight as your financial picture grows.</p>
                   <div className="billing-interval-toggle" role="group" aria-label="Billing interval">
@@ -1108,63 +1517,38 @@ export default function App() {
                   </div>
                   <p className="subscription-footnote">Annual plans save the equivalent of two months. Plaid account linking is available on Plus and Pro plans.</p>
                 </div>
+              ) : (
+                <div className="account-details-content">
+                  <section className="account-detail-section">
+                    <h3>User Interface</h3>
+                    <p className="account-section-copy">Choose how Emerald looks on this device. Your preference is saved automatically.</p>
+                    <div className="interface-theme-toggle">
+                      <div>
+                        <strong>Lighting Theme</strong>
+                        <small>Switch between light and dark</small>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={themeMode === "light"}
+                        className="theme-switch"
+                        onClick={() => setThemeMode(themeMode === "light" ? "dark" : "light")}
+                      >
+                        <span className="theme-switch-track" aria-hidden="true"><span /></span>
+                        {themeMode === "light" ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+                        <span>{themeMode === "light" ? "Light" : "Dark"}</span>
+                      </button>
+                    </div>
+                  </section>
+                </div>
               )}
             </div>
           </section>
         </div>
       ) : null}
 
-      <main className={`app-main px-3 py-6 ${isCheckingView ? "checking-page-main" : ""} ${accountSidebarOpen ? "account-sidebar-open" : "account-sidebar-collapsed"}`}>
-        {!loading && hasRealAccounts ? (
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-ink-200/50 pb-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-primary-400">
-                  {overviewSelected ? "Consolidated Portfolio" : selectedAccount?.institution_name ?? "Account"}
-                </span>
-                {selectedAccount?.account_type ? (
-                  <span className="rounded bg-primary-50 px-2 py-0.5 text-[11px] font-semibold capitalize text-primary-400">
-                    {selectedAccount.account_type.replace("_", " ")}
-                  </span>
-                ) : null}
-              </div>
-              <h2 className="mt-1 font-serif text-2xl font-bold text-ink-900 sm:text-3xl">
-                {overviewSelected
-                  ? "Portfolio Overview"
-                  : selectedAccountLabel ?? "Account Overview"}
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-500 sm:text-sm">
-                {overviewSelected
-                  ? `Consolidated holdings, performance, and cash across ${overviewAccountList.length} linked accounts`
-                  : `Snapshot of holdings, cash reserves, and value history for this account`}
-              </p>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          {!loading && hasRealAccounts ? (
-            <nav className="flex gap-1 border border-ink-200 bg-panel p-1">
-              {visibleViews.map((view) => {
-                const Icon = view.icon;
-                const active = activeView === view.id;
-                return (
-                  <button
-                    key={view.id}
-                    className={`flex h-10 items-center gap-2 px-4 text-sm font-semibold transition ${
-                      active ? "ui-active" : "text-ink-900 hover:bg-primary-50 hover:text-primary-500"
-                    }`}
-                    onClick={() => setActiveView(view.id)}
-                  >
-                    <Icon size={17} aria-hidden="true" />
-                    {view.label}
-                  </button>
-                );
-              })}
-            </nav>
-          ) : (
-            <div className="h-10" aria-hidden="true" />
-          )}
+      <main className={`app-main px-3 py-6 ${isCheckingView ? "checking-page-main" : ""} ${isCreditCardView ? "credit-card-page-main" : ""} ${accountSidebarOpen ? "account-sidebar-open" : "account-sidebar-collapsed"}`}>
+        <div className="mb-6 flex flex-wrap items-center justify-end gap-4">
           <div className="flex flex-col items-end gap-2 text-sm text-ink-500">
             {!overviewSelected && selectedAccount ? (
               <button type="button" className="danger-button" onClick={() => void handleDeleteAccount()}>
@@ -1188,13 +1572,30 @@ export default function App() {
           </div>
         ) : null}
 
-        {isCheckingView && !loading ? (
+        {isActivityAccountView && !loading ? (
           <section
-            className="checking-balance midas-current-balance mb-6"
-            aria-label={`Current balance ${formatMoney(dashboard.cash_value.amount)}`}
+            className={`${isCreditCardView ? "credit-card-balance" : "checking-balance"} midas-current-balance mb-6`}
+            aria-label={`Current balance ${formatMoney(isCreditCardView || isLiabilityView ? Math.abs(currentAccountBalance) : currentAccountBalance)}`}
           >
-            <div className="midas-current-balance-label">Current balance</div>
-            <div className="midas-current-balance-value">{formatMoney(dashboard.cash_value.amount)}</div>
+            <div className="credit-card-balance-details">
+              <div>
+                <div className="midas-current-balance-label">Current balance</div>
+                <div className="midas-current-balance-value">{formatMoney(isCreditCardView || isLiabilityView ? Math.abs(currentAccountBalance) : currentAccountBalance)}</div>
+              </div>
+              {isCreditCardView && selectedAccount?.credit_limit ? (
+                <div>
+                  <div className="midas-current-balance-label">Credit limit</div>
+                  <div className="midas-current-balance-value">{formatMoney(selectedAccount.credit_limit.amount)}</div>
+                </div>
+              ) : null}
+              {isLiabilityView && liabilityDetails?.next_payment_due_date ? (
+                <div>
+                  <div className="midas-current-balance-label">Next payment</div>
+                  <div className="midas-current-balance-value">{liabilityDetails.next_payment_due_amount != null ? formatMoney({ amount: Number(liabilityDetails.next_payment_due_amount), currency: selectedAccount?.currency ?? "USD" }) : "See lender"}</div>
+                  <div className="text-xs text-ink-500">Due {liabilityDetails.next_payment_due_date}{liabilityDetails.is_overdue ? " · Overdue" : ""}</div>
+                </div>
+              ) : null}
+            </div>
           </section>
         ) : null}
 
@@ -1231,6 +1632,7 @@ export default function App() {
                   setConnectAccountsOpen(false);
                   await refresh(selectedAccountId);
                 }}
+                initialConsentConnections={plaidConsentConnections}
               />
             </section>
           </div>
@@ -1248,11 +1650,11 @@ export default function App() {
             />
           </div>
         ) : (
-          <div className={`account-workspace ${isCheckingView ? "checking-page-layout" : ""}`}>
+          <div className={`account-workspace ${isCheckingView || isCreditCardView ? "checking-page-layout" : ""}`}>
             <div className="account-workspace-content">
-              <div className={isCheckingView ? "checking-activity-layout" : undefined}>
+              <div className={isCheckingView || isCreditCardView ? "checking-activity-layout" : undefined}>
                 {activeView === "overview" ? (
-                  isCheckingView ? checkingOverviewPanel : (
+                  isCheckingView ? checkingOverviewPanel : isCreditCardView ? creditCardTransactionsPanel : (
                     <div className="space-y-5">
                       <>
                         <section
@@ -1272,33 +1674,25 @@ export default function App() {
                             detail={accountIsChecking
                               ? "Checking account balance"
                               : overviewSelected
-                                ? `${dashboard.holdings.length} holdings · investment cash included`
+                                ? "Total value across all investment accounts"
                                 : `${investedHoldings.length} holdings · cash shown separately`}
                             icon={accountIsChecking ? ShieldCheck : TrendingUp}
                             tone={accountIsChecking ? "amber" : "blue"}
                           />
                           {overviewSelected || !accountIsChecking ? (
                             <MetricCard
-                              label={
-                                overviewSelected
-                                  ? cashAccountCount > 0
-                                    ? "Cash & Checking"
-                                    : "Cash Reserves"
-                                  : "Cash Holdings"
-                              }
+                              label={overviewSelected ? "Checking" : "Cash Holdings"}
                               value={formatMoney(
                                 overviewSelected
                                   ? {
-                                      amount: dashboard.cash_value.amount + checkingCashValue,
+                                      amount: checkingCashValue,
                                       currency: dashboard.total_market_value.currency
                                     }
                                   : dashboard.cash_value
                               )}
                               detail={
                                 overviewSelected
-                                  ? cashAccountCount > 0
-                                    ? `${formatMoney(dashboard.cash_value)} brokerage cash · ${formatMoney(checkingCashMoney)} checking`
-                                    : "Brokerage cash and money-market reserves across accounts"
+                                  ? "Checking account balances"
                                   : "Cash and money-market positions in this account"
                               }
                               icon={ShieldCheck}
@@ -1333,8 +1727,8 @@ export default function App() {
                           />
                           <MetricCard
                             label="Unrealized Gain"
-                            value={<span className={gainTone}>{formatMoney(dashboard.total_unrealized_gain_loss)}</span>}
-                            detail={<span className={signedToneClass(dashboard.total_unrealized_gain_loss_percent)}>{formatPercent(dashboard.total_unrealized_gain_loss_percent)}</span>}
+                            value={<span className={signedToneClass(liveUnrealizedGain.amount)}>{formatMoney(liveUnrealizedGain)}</span>}
+                            detail={<span className={signedToneClass(liveUnrealizedGainPercent)}>{formatPercent(liveUnrealizedGainPercent)}</span>}
                             icon={ArrowUpRight}
                             tone="blue"
                           />
@@ -1356,6 +1750,18 @@ export default function App() {
                   )
                 ) : null}
 
+                {activeView === "budgeting" ? (
+                  <BudgetingPanel
+                    key={getSignedInUserId() ?? "local-user"}
+                    userScopeId={getSignedInUserId()}
+                    checkingStatements={checkingStatements}
+                    comparisonAccounts={comparisonAccounts}
+                    comparisonStatements={comparisonStatements}
+                    comparisonMonthsByAccount={comparisonMonthsByAccount}
+                    comparisonTransactions={comparisonTransactions}
+                  />
+                ) : null}
+
                 {activeView === "holdings" ? (
                   isCheckingView ? (
                     <section className="surface p-6" aria-labelledby="checking-holdings-title">
@@ -1363,20 +1769,38 @@ export default function App() {
                       <p className="mt-2 text-sm text-ink-500">Checking accounts do not contain investment holdings.</p>
                     </section>
                   ) : (
-                    <HoldingsTable holdings={dashboard.holdings} />
+                    <div className="flex flex-col gap-5">
+                      {holdingsByAccount.map((group) => (
+                        <HoldingsTable
+                          key={group.accountName}
+                          holdings={group.holdings}
+                          title={group.accountName}
+                        />
+                      ))}
+                    </div>
                   )
                 ) : null}
 
                 {activeView === "activity" ? (
                   isCheckingView ? (
                     checkingTransactionsPanel
+                  ) : isCreditCardView ? (
+                    creditCardTransactionsPanel
                   ) : (
-                    <TransactionsTable transactions={detailTransactions} />
+                    <TransactionsTable key={selectedAccountId ?? "all"} transactions={detailTransactions} />
                   )
+                ) : null}
+
+                {activeView === "subscriptions" && canViewSubscriptions ? (
+                  <SubscriptionsPanel
+                    accountId={selectedAccountId}
+                    accountProvider={selectedAccount?.provider}
+                    transactions={selectedAccountTransactions}
+                  />
                 ) : null}
               </div>
             </div>
-            {isCheckingView && !loading ? (
+            {(isCheckingView || isCreditCardView) && activeView !== "subscriptions" && activeView !== "budgeting" && !loading ? (
               <aside className="account-reconciliation-column" aria-label="Statement reconciliation">
                 {reconciliationPanel}
               </aside>
@@ -1391,7 +1815,7 @@ export default function App() {
         onImported={() => refresh(selectedAccountId)}
       />
 
-      <EmeraldAIChat key={aiScopeKey} accountId={selectedAccountId} plan={subscriptionPlan} disabled={loading || !hasRealAccounts} />
+      <EmeraldAIChat key={aiScopeKey} accountId={selectedAccountId} plan={subscriptionPlan} budgetProvider={getBudgetForAI} disabled={loading || !hasRealAccounts} />
     </div>
   );
 }

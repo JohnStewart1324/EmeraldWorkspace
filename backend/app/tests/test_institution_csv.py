@@ -77,3 +77,53 @@ def test_iq_transaction_layout_wins_when_export_contains_position_like_headers()
 
     assert parsed.result.accounts[0].account_type == "checking"
     assert len(parsed.result.transactions) == 1
+
+
+def test_iq_export_accepts_preamble_alternate_headers_and_credit_card_type() -> None:
+    content = (
+        "IQ Credit Union Account Activity\n"
+        "Exported 11/06/2026\n"
+        "Posting Date,Transaction Description,Debit Amount,Credit Amount,Running Balance,Account No,Account Type\n"
+        "11/05/2026,Monthly card charge,42.15,,112.85,123456,Credit Card\n"
+        "11/06/2026,Payment received,,100.00,12.85,123456,Credit Card\n"
+    )
+
+    parsed = parse_csv_import("account-activity.csv", content)
+
+    assert parsed.kind == CsvImportKind.INSTITUTION_CSV
+    assert parsed.result.accounts[0].institution_name == "IQ Credit Union"
+    assert parsed.result.accounts[0].account_type == "credit_card"
+    assert parsed.result.accounts[0].balance_current == Decimal("12.85")
+    assert [item.amount for item in parsed.result.transactions] == [Decimal("-42.15"), Decimal("100")]
+
+
+def test_iq_generic_exported_transactions_filename_is_not_routed_to_chase() -> None:
+    content = (
+        "Posting Date,Description,Amount,Balance\n"
+        "11/05/2026,Monthly card charge,-42.15,112.85\n"
+        "11/06/2026,Payment received,100.00,212.85\n"
+    )
+
+    parsed = parse_csv_import("ExportedTransactions (2).csv", content)
+
+    assert parsed.kind == CsvImportKind.INSTITUTION_CSV
+    assert parsed.result.accounts[0].institution_name == "IQ Credit Union"
+    assert parsed.result.accounts[0].account_type == "checking"
+    assert [item.amount for item in parsed.result.transactions] == [Decimal("-42.15"), Decimal("100")]
+
+
+def test_explicit_institution_selection_overrides_generic_filename_detection() -> None:
+    content = (
+        "Posting Date,Description,Amount,Balance\n"
+        "11/05/2026,Monthly card charge,-42.15,112.85\n"
+        "11/06/2026,Payment received,100.00,212.85\n"
+    )
+
+    parsed = parse_csv_import(
+        "statement.csv",
+        content,
+        institution_name="IQ Credit Union",
+    )
+
+    assert parsed.result.accounts[0].institution_name == "IQ Credit Union"
+    assert [item.amount for item in parsed.result.transactions] == [Decimal("-42.15"), Decimal("100")]

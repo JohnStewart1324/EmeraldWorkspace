@@ -41,6 +41,13 @@ const TAX_TERMS = [
   "county tax", "city tax", "tax board"
 ];
 
+const SHOPPING_MERCHANT_TERMS = [
+  "amazon", "apple store", "best buy", "costco", "dollar general", "dollar tree",
+  "ebay", "etsy", "gamestop", "home depot", "ikea", "kohls", "lowes", "macys",
+  "marshalls", "newegg", "nordstrom", "old navy", "poshmark", "ross", "sephora",
+  "target", "tj maxx", "ulta", "walmart", "wayfair", "zappos", "zara"
+];
+
 // Plaid can return several merchant-category names that the UI intentionally
 // presents as the same Personal bucket. Normalize those keys before grouping
 // so one import cannot create several visually identical rows.
@@ -76,6 +83,7 @@ const SUPPORTED_CATEGORY_KEYS = new Set([
   "refund",
   "credit"
 ]);
+const SHOPPING_CATEGORY_ALIASES = new Set(["shops", "shopping", "shopping_and_retail", "general_merchandise"]);
 
 function collapsePossessives(value: string) {
   return value.split(" ").reduce<string[]>((tokens, token) => {
@@ -112,12 +120,35 @@ export function resolvedCheckingCategory(transaction: Transaction) {
   if (TAX_TERMS.some((term) => includesMerchantTerm(description, term))) {
     return "taxes";
   }
+  const isCreditCardPayment = (
+    includesMerchantTerm(description, "payment") && (
+      includesMerchantTerm(description, "credit card") ||
+      includesMerchantTerm(description, "card payment") ||
+      includesMerchantTerm(description, "cardmember")
+    )
+  ) || includesMerchantTerm(description, "autopay");
+  if (isCreditCardPayment || suppliedCategory === "credit_card_payment") {
+    return "transfer";
+  }
+  if (suppliedCategory && SHOPPING_CATEGORY_ALIASES.has(suppliedCategory)) {
+    return "retail";
+  }
+  if (suppliedCategory === "rent") {
+    return "housing";
+  }
   if (
     suppliedCategory &&
     !PERSONAL_CATEGORY_ALIASES.has(suppliedCategory) &&
     SUPPORTED_CATEGORY_KEYS.has(suppliedCategory)
   ) {
     return suppliedCategory;
+  }
+  if (
+    transaction.category?.trim() &&
+    suppliedCategory &&
+    !PERSONAL_CATEGORY_ALIASES.has(suppliedCategory)
+  ) {
+    return transaction.category.trim();
   }
   if (transaction.amount.amount >= 0) {
     return suppliedCategory ?? "credit";
@@ -129,6 +160,9 @@ export function resolvedCheckingCategory(transaction: Transaction) {
   if (DINING_MERCHANT_TERMS.some((term) => includesMerchantTerm(description, term))) {
     return "eating_out";
   }
+  if (SHOPPING_MERCHANT_TERMS.some((term) => includesMerchantTerm(description, term))) {
+    return "retail";
+  }
   return "other";
 }
 
@@ -136,6 +170,14 @@ function transactionDateKeys(transaction: Transaction) {
   return [transaction.trade_date, transaction.settle_date].filter(
     (value): value is string => Boolean(value)
   ).map((value) => value.slice(0, 10));
+}
+
+export function compareTransactionsNewestFirst(left: Transaction, right: Transaction) {
+  return right.trade_date.localeCompare(left.trade_date)
+    || (right.settle_date ?? "").localeCompare(left.settle_date ?? "")
+    || Math.abs(right.amount.amount) - Math.abs(left.amount.amount)
+    || left.description.localeCompare(right.description)
+    || left.id.localeCompare(right.id);
 }
 
 export function transactionMatchesDateRange(
@@ -154,14 +196,20 @@ export function selectCheckingActivity(
   period: ActivityPeriod,
   month: string | null,
   selectedDate: string | null = null,
-  selectedCustomRange: ActivityDateRange | null = null
+  selectedCustomRange: ActivityDateRange | null = null,
+  exactStatementPeriod = false
 ) {
   const range = statement
-    ? statementCalendarRange(statement)
+    ? exactStatementPeriod ? statementPeriodRange(statement) : statementCalendarRange(statement)
     : getActivityPeriodRange(period, new Date(), month, selectedDate, null, null, selectedCustomRange);
-  return range
+  const filtered = range
     ? transactions.filter((transaction) => transactionMatchesDateRange(transaction, range.startDate, range.endDate))
-    : transactions;
+    : [...transactions];
+  return filtered.sort(compareTransactionsNewestFirst);
+}
+
+export function statementPeriodRange(statement: CheckingStatement) {
+  return { startDate: statement.period_start, endDate: statement.period_end };
 }
 
 export function statementCalendarRange(statement: CheckingStatement) {
@@ -180,6 +228,6 @@ export function categorySpending(transactions: Transaction[]) {
   return [...grouped.entries()].map(([category, entries]) => ({
     category,
     amount: entries.reduce((sum, transaction) => sum - transaction.amount.amount, 0),
-    transactions: [...entries].sort((left, right) => right.trade_date.localeCompare(left.trade_date))
+    transactions: [...entries].sort(compareTransactionsNewestFirst)
   })).sort((left, right) => right.amount - left.amount);
 }

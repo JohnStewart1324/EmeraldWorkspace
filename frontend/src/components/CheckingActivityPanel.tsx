@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, ReceiptText } from "lucide-react";
+import { ChevronRight, Plus, ReceiptText, Trash2 } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -12,12 +12,14 @@ import {
   YAxis
 } from "recharts";
 import type { Transaction, CheckingStatement } from "../types/portfolio";
-import { formatMonthLabel, getCalendarMonthRange, quarterKeyForMonth, type ActivityDateRange, type ActivityPeriod } from "../lib/activityPeriods";
+import { formatMonthLabel, formatStatementPeriod, getCalendarMonthRange, quarterKeyForMonth, type ActivityDateRange, type ActivityPeriod } from "../lib/activityPeriods";
 import { formatDate, formatMoney } from "../lib/format";
-import { categorySpending, resolvedCheckingCategory, selectCheckingActivity } from "../lib/checkingActivity";
+import { categorySpending, compareTransactionsNewestFirst, resolvedCheckingCategory, selectCheckingActivity } from "../lib/checkingActivity";
+import { SHARED_EXPENSE_CATEGORIES } from "../lib/categoryConfig";
 import { chartTheme } from "../lib/theme";
 
 type CheckingActivityPanelProps = {
+  accountId?: string | null;
   transactions: Transaction[];
   currentBalance: number;
   periodLabel: string;
@@ -39,6 +41,8 @@ type CheckingActivityPanelProps = {
   showTransactions?: boolean;
   showAnalysis?: boolean;
   showSpendingChart?: boolean;
+  accountKind?: "checking" | "credit_card" | "liability";
+  exactStatementPeriod?: boolean;
   onCategorizeTransaction?: (transactionId: string, category: string) => Promise<{
     merchant: string;
     category: string;
@@ -68,6 +72,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   credit: "Credit",
   other: "Personal"
 };
+for (const category of SHARED_EXPENSE_CATEGORIES) CATEGORY_LABELS[category.id] = category.name;
 
 // Keep numeric columns in their own space. A translate here made amounts overlap
 // the category column when the activity panel was narrower than the chart.
@@ -115,6 +120,7 @@ function categoryColor(category: string, index = 0) {
 }
 
 export function CheckingActivityPanel({
+  accountId = null,
   transactions,
   currentBalance,
   periodLabel,
@@ -136,8 +142,14 @@ export function CheckingActivityPanel({
   showTransactions = false,
   showAnalysis = true,
   showSpendingChart = true,
+  accountKind = "checking",
+  exactStatementPeriod = false,
   onCategorizeTransaction
 }: CheckingActivityPanelProps) {
+  const customCategoryStorageKey = "midas.shared.customCategories";
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+  const [customCategoryDraft, setCustomCategoryDraft] = useState("");
+  const [customCategoryEditorOpen, setCustomCategoryEditorOpen] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
   const [visibleTransactionCount, setVisibleTransactionCount] = useState(INITIAL_TRANSACTION_COUNT);
@@ -145,6 +157,49 @@ export function CheckingActivityPanel({
   const [categoryUpdateMessage, setCategoryUpdateMessage] = useState<string | null>(null);
   const [updatingCategory, setUpdatingCategory] = useState(false);
   const [transactionSearch, setTransactionSearch] = useState("");
+
+  useEffect(() => {
+    try {
+      const keys = [customCategoryStorageKey];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (key?.startsWith("midas.checking.customCategories.")) keys.push(key);
+      }
+      const categories = keys.flatMap((key) => {
+        try {
+          const stored = JSON.parse(localStorage.getItem(key) ?? "[]");
+          return Array.isArray(stored) ? stored.filter((value): value is string => typeof value === "string" && value.trim().length > 0) : [];
+        } catch {
+          return [];
+        }
+      });
+      setCustomCategories([...new Set(categories)]);
+    } catch {
+      setCustomCategories([]);
+    }
+  }, [customCategoryStorageKey]);
+
+  const saveCustomCategories = (categories: string[]) => {
+    setCustomCategories(categories);
+    if (customCategoryStorageKey) localStorage.setItem(customCategoryStorageKey, JSON.stringify(categories));
+  };
+
+  const addCustomCategory = () => {
+    const category = customCategoryDraft.trim().replace(/\s+/g, " ");
+    if (!category || category.length > 80 || customCategories.some((item) => item.toLowerCase() === category.toLowerCase())) return;
+    saveCustomCategories([...customCategories, category]);
+    setCustomCategoryDraft("");
+    setCustomCategoryEditorOpen(false);
+  };
+
+  const removeCustomCategory = (category: string) => {
+    saveCustomCategories(customCategories.filter((item) => item !== category));
+    setSelectedCategories((previous) => {
+      const next = new Set(previous);
+      next.delete(category);
+      return next;
+    });
+  };
 
   const selectedStatement = useMemo(
     () => statements.find((statement) => statement.id === selectedStatementId) ?? null,
@@ -154,14 +209,15 @@ export function CheckingActivityPanel({
   const isMonthlyView = activityPeriod === "monthly";
 
   const detailSource = useMemo(() => {
-    return selectCheckingActivity(transactions, selectedStatement, activityPeriod, selectedMonth, selectedDate, customRange);
+    return selectCheckingActivity(transactions, selectedStatement, activityPeriod, selectedMonth, selectedDate, customRange, exactStatementPeriod);
   }, [
     activityPeriod,
     selectedDate,
     customRange,
     selectedMonth,
     selectedStatement,
-    transactions
+    transactions,
+    exactStatementPeriod
   ]);
 
   const visibleTransactions = detailSource;
@@ -178,9 +234,13 @@ export function CheckingActivityPanel({
   }, [activityTransactions, transactionSearch]);
 
   const categoryKeys = useMemo(
-    () => [...new Set(searchedActivityTransactions.filter((transaction) => transaction.amount.amount < 0)
-      .map((transaction) => resolvedCheckingCategory(transaction)))].sort(),
-    [searchedActivityTransactions]
+    () => [...new Set([
+      ...SHARED_EXPENSE_CATEGORIES.map((category) => category.id),
+      ...searchedActivityTransactions.filter((transaction) => transaction.amount.amount < 0)
+        .map((transaction) => resolvedCheckingCategory(transaction)),
+      ...customCategories
+    ])].sort(),
+    [customCategories, searchedActivityTransactions]
   );
 
   useEffect(() => {
@@ -190,7 +250,7 @@ export function CheckingActivityPanel({
   const spendingTransactions = searchedActivityTransactions.filter((transaction) => transaction.amount.amount < 0);
   const incomeTransactions = activityTransactions
     .filter((transaction) => transaction.amount.amount > 0)
-    .sort((left, right) => right.trade_date.localeCompare(left.trade_date));
+    .sort(compareTransactionsNewestFirst);
   const totalIncome = incomeTransactions.reduce(
     (sum, transaction) => sum + transaction.amount.amount,
     0
@@ -219,7 +279,7 @@ export function CheckingActivityPanel({
       sum + (transaction.amount.amount < 0 ? Math.abs(transaction.amount.amount) : 0),
     0
   );
-  const categoryRows = buildCategoryRows(spendingTransactions, fullActivityTotal);
+  const categoryRows = buildCategoryRows(spendingTransactions, fullActivityTotal, [...SHARED_EXPENSE_CATEGORIES.map((category) => category.id), ...customCategories]);
   const chartCategoryRows = buildCategoryRows(filteredActivityTransactions, categoryOutflowTotal);
 
   const titlePrefix =
@@ -228,7 +288,9 @@ export function CheckingActivityPanel({
       : isMonthlyView && selectedMonth
         ? periodLabel
         : periodLabel || "All";
-  const spendingHeading = `${titlePrefix} activity`;
+  const isCreditCard = accountKind === "credit_card";
+  const isLiability = accountKind === "liability";
+  const spendingHeading = `${titlePrefix} ${isCreditCard ? "credit card activity" : isLiability ? "liability activity" : "activity"}`;
   const headlineAmount = Math.abs(activityNetTotal);
   const headlineLabel = selectedStatement
     ? activityNetTotal < 0 ? "Net loss" : activityNetTotal > 0 ? "Net gain" : "No net change"
@@ -249,8 +311,12 @@ export function CheckingActivityPanel({
       return;
     }
     onSelectMonth(monthId);
-    const matchingStatement = findStatementForMonth(statements, monthId);
-    if (matchingStatement) onSelectStatement(matchingStatement.id);
+    if (accountKind !== "credit_card") {
+      const matchingStatement = findStatementForMonth(statements, monthId);
+      if (matchingStatement) onSelectStatement(matchingStatement.id);
+    } else {
+      onSelectStatement(null);
+    }
   };
 
   const toggleCategory = (category: string) => {
@@ -377,7 +443,7 @@ export function CheckingActivityPanel({
                   </div>
                 )}
               </div>
-              <p className="mt-2 text-xs text-ink-500">Monthly net spending history</p>
+              <p className="mt-2 text-xs text-ink-500">{isCreditCard ? "Monthly charges history" : isLiability ? "Monthly payment history" : "Monthly net spending history"}</p>
               {isMonthlyView ? (
                 <p className="mt-3 text-xs text-ink-500">Click a month to view its spending breakdown.</p>
               ) : null}
@@ -391,14 +457,14 @@ export function CheckingActivityPanel({
             <details className="group border border-primary-500/25 bg-primary-50">
               <summary className="cursor-pointer list-none px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 [&::-webkit-details-marker]:hidden">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-ink-500">Total income</span>
+                  <span className="text-xs font-semibold uppercase tracking-wide text-ink-500">{isCreditCard ? "Payments & credits" : isLiability ? "Payments & credits" : "Total income"}</span>
                   <ChevronRight size={18} className="shrink-0 text-primary-700 transition-transform group-open:rotate-90" aria-hidden="true" />
                 </div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-primary-700">{formatMoney(totalIncome)}</div>
-                <p className="mt-1 text-xs text-ink-500">View sources · Includes incoming transfers</p>
+                  <p className="mt-1 text-xs text-ink-500">{isCreditCard ? "View payments, refunds, and account credits" : isLiability ? "View payments, refunds, and credits" : "View sources · Includes incoming transfers"}</p>
               </summary>
               <div className="border-t border-primary-500/25 px-4 py-3">
-                <p className="mb-2 text-xs font-medium text-ink-500">Money received · {titlePrefix}</p>
+                <p className="mb-2 text-xs font-medium text-ink-500">{isCreditCard ? "Payments and credits" : "Money received"} · {titlePrefix}</p>
                 {incomeTransactions.length ? (
                   <ul className="max-h-80 divide-y divide-ink-200 overflow-y-auto" aria-label="Income sources">
                     {incomeTransactions.map((transaction) => (
@@ -414,7 +480,7 @@ export function CheckingActivityPanel({
                     ))}
                   </ul>
                 ) : (
-                  <p className="py-2 text-sm text-ink-500">No income received during this period.</p>
+                  <p className="py-2 text-sm text-ink-500">{isCreditCard || isLiability ? "No payments or credits during this period." : "No income received during this period."}</p>
                 )}
                 <div className="mt-2 flex justify-between gap-3 border-t border-ink-200 pt-3 text-sm font-semibold text-ink-900">
                   <span>{incomeTransactions.length} incoming payment{incomeTransactions.length === 1 ? "" : "s"}</span>
@@ -423,13 +489,13 @@ export function CheckingActivityPanel({
               </div>
             </details>
             <div className="border border-ink-200 bg-ink-50 px-4 py-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-ink-500">Total spending</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-ink-500">{isCreditCard ? "Total charges" : isLiability ? "Total activity" : "Total spending"}</div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-ink-900">{formatMoney(fullActivityTotal)}</div>
-              <p className="mt-1 text-xs text-ink-500">All outgoing payments and transfers during this period.</p>
+              <p className="mt-1 text-xs text-ink-500">{isCreditCard ? "Purchases and charges during this period." : isLiability ? "Payments and activity during this period." : "All outgoing payments and transfers during this period."}</p>
             </div>
             {reconciliationPanel}
           </div>
-          <h2 className="text-base font-semibold text-ink-900">{titlePrefix} spending by category</h2>
+          <h2 className="text-base font-semibold text-ink-900">{titlePrefix} {isCreditCard ? "charges" : isLiability ? "activity" : "spending"} by category</h2>
           {onCategorizeTransaction ? (
             <p className="mt-1 min-h-4 max-w-[40rem] text-xs text-primary-800" role="status" aria-live="polite">
               {updatingCategory
@@ -455,7 +521,39 @@ export function CheckingActivityPanel({
                 <thead>
                   <tr className="border-b-2 border-ink-400 text-left text-sm font-semibold text-ink-900">
                     <th className="sr-only pb-2">Include</th>
-                    <th className="pb-2 pr-3">Category</th>
+                    <th className="relative pb-2 pr-3">
+                      <div className="flex items-center gap-2">
+                        <span>Category</span>
+                        {onCategorizeTransaction && accountKind === "checking" ? (
+                          <button
+                            type="button"
+                            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-primary-700 transition hover:bg-primary-50 hover:text-primary-900"
+                            onClick={() => setCustomCategoryEditorOpen((open) => !open)}
+                            aria-label="Add checking category"
+                            aria-expanded={customCategoryEditorOpen}
+                          >
+                            <Plus size={15} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        {customCategoryEditorOpen && onCategorizeTransaction && accountKind === "checking" ? (
+                          <div className="absolute left-20 top-7 z-20 flex items-center gap-1 border border-ink-200 bg-panel p-1.5 shadow-lg">
+                            <label className="sr-only" htmlFor={`custom-category-${accountId ?? "account"}`}>New checking category</label>
+                            <input
+                              id={`custom-category-${accountId ?? "account"}`}
+                              value={customCategoryDraft}
+                              onChange={(event) => setCustomCategoryDraft(event.target.value)}
+                              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomCategory(); } }}
+                              maxLength={80}
+                              placeholder="New category"
+                              className="w-36 border border-ink-200 bg-white px-2 py-1 text-xs font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-500 focus:outline-none"
+                            />
+                            <button type="button" className="command-button h-7 px-2 text-xs" onClick={addCustomCategory} disabled={!customCategoryDraft.trim()}>
+                              Add
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </th>
                     <th className={`pb-2 text-right ${CATEGORY_NUMERIC_COL}`}>Amount spent</th>
                     <th className={`pb-2 text-right ${CATEGORY_NUMERIC_COL}`}>Items</th>
                     <th className={`pb-2 text-right ${CATEGORY_NUMERIC_COL}`}>Percent of total</th>
@@ -506,26 +604,41 @@ export function CheckingActivityPanel({
                                   : ""
                               }`}
                             >
-                              <button
-                                type="button"
-                                className="flex w-full min-w-0 items-start gap-2 text-left font-semibold text-ink-900 transition hover:text-primary-800"
-                                onClick={() => setExpandedCategory(expanded ? null : row.category)}
-                                aria-expanded={expanded}
-                              >
-                                <span
-                                  className="mt-1.5 h-2.5 w-2.5 shrink-0"
-                                  style={{
-                                    backgroundColor:
-                                      categoryColor(row.category, chartIndex >= 0 ? chartIndex : index)
-                                  }}
-                                />
-                                <span className="min-w-0 break-words">{row.label}</span>
-                                <ChevronRight
-                                  size={17}
-                                  className={`mt-0.5 shrink-0 transition ${expanded ? "rotate-90" : ""}`}
-                                  aria-hidden="true"
-                                />
-                              </button>
+                              <div className="flex min-w-0 items-start gap-2">
+                                <button
+                                  type="button"
+                                  className="flex min-w-0 flex-1 items-start gap-2 text-left font-semibold text-ink-900 transition hover:text-primary-800"
+                                  onClick={() => setExpandedCategory(expanded ? null : row.category)}
+                                  aria-expanded={expanded}
+                                >
+                                  <span
+                                    className="mt-1.5 h-2.5 w-2.5 shrink-0"
+                                    style={{
+                                      backgroundColor:
+                                        categoryColor(row.category, chartIndex >= 0 ? chartIndex : index)
+                                    }}
+                                  />
+                                  <span className="min-w-0 break-words">{row.label}</span>
+                                  <ChevronRight
+                                    size={17}
+                                    className={`mt-0.5 shrink-0 transition ${expanded ? "rotate-90" : ""}`}
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                                {customCategories.includes(row.category) ? (
+                                  <span className="flex shrink-0 items-center gap-1">
+                                    <span className="text-[10px] font-normal uppercase tracking-wide text-ink-500">Custom</span>
+                                    <button
+                                      type="button"
+                                      className="text-ink-500 hover:text-rose-700"
+                                      onClick={() => removeCustomCategory(row.category)}
+                                      aria-label={`Remove custom category ${row.label}`}
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                    </button>
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
                             <td
                               className={`whitespace-nowrap py-3 text-right align-top tabular-nums text-ink-900 ${CATEGORY_NUMERIC_COL}`}
@@ -648,7 +761,7 @@ export function CheckingActivityPanel({
         <div className="border-b border-ink-200 px-5 py-4">
           <div className="flex items-center gap-2">
             <ReceiptText size={18} className="text-primary-700" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-ink-900">Checking activity</h2>
+            <h2 className="text-base font-semibold text-ink-900">{isCreditCard ? "Credit card activity" : isLiability ? "Liability activity" : "Checking activity"}</h2>
           </div>
           <p className="text-sm text-ink-500">Transactions for {titlePrefix}</p>
         </div>
@@ -667,7 +780,7 @@ export function CheckingActivityPanel({
               {visibleTransactions.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-5 py-10 text-center text-sm text-ink-500">
-                    No checking activity in this selection.
+                    No {isCreditCard ? "credit card" : isLiability ? "liability" : "checking"} activity in this selection.
                   </td>
                 </tr>
               ) : (
@@ -714,17 +827,6 @@ export function CheckingActivityPanel({
       ) : null}
     </div>
   );
-}
-
-function formatStatementPeriod(end: string) {
-  const startDate = new Date(`${end.slice(0, 7)}-01T12:00:00`);
-  const endDate = new Date(`${end}T12:00:00`);
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric"
-  });
-  return `${formatter.format(startDate)} – ${formatter.format(endDate)}`;
 }
 
 function findStatementForMonth(statements: CheckingStatement[], monthId: string) {
@@ -793,12 +895,19 @@ export function buildMonthlyActivity(
     });
 }
 
-function buildCategoryRows(transactions: Transaction[], activityTotal: number) {
-  return categorySpending(transactions)
+function buildCategoryRows(transactions: Transaction[], activityTotal: number, extraCategories: string[] = []) {
+  const spending = categorySpending(transactions);
+  const existing = new Set(spending.map(({ category }) => category));
+  return [
+    ...spending,
+    ...extraCategories
+      .filter((category) => !existing.has(category))
+      .map((category) => ({ category, amount: 0, transactions: [] as Transaction[] }))
+  ]
     .map(({ category, amount, transactions: sortedTransactions }) => {
       return {
         category,
-        label: CATEGORY_LABELS[category] ?? "Personal",
+        label: CATEGORY_LABELS[category] ?? category,
         amount,
         percent: activityTotal > 0 ? (amount / activityTotal) * 100 : 0,
         transactions: sortedTransactions

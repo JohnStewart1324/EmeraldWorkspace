@@ -79,4 +79,12 @@ describe("overview account precedence", () => {
     ];
     expect(overviewAccounts(accounts).map((account) => account.id)).toEqual(["plaid-chase", "manual-iq"]);
   });
+
+  it("keeps only one relinked Plaid record for the same masked account", () => {
+    const accounts = [
+      { id: "new-plaid", name: "Brokerage", account_type: "brokerage", institution_name: "Fidelity", currency: "USD", provider: "fidelity_access", mask: "9021", updated_at: "2026-11-11T00:00:00Z" },
+      { id: "old-plaid", name: "Brokerage", account_type: "brokerage", institution_name: "Fidelity", currency: "USD", provider: "fidelity_access", mask: "9021", updated_at: "2026-11-10T00:00:00Z" }
+    ];
+    expect(overviewAccounts(accounts).map((account) => account.id)).toEqual(["new-plaid"]);
+  });
 });

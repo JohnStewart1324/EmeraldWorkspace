@@ -256,6 +256,17 @@ export async function getIdentityToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+// Called after the API rejects a token (for example, it expired while the tab
+// was idle): ignore the cached token and ask Cognito for a fresh one.
+export async function forceRefreshIdentityToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = refreshIdToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 export async function getAccessToken(): Promise<string | null> {
   const currentToken = getStoredAccessToken();
   if (currentToken) return currentToken;
@@ -345,6 +356,22 @@ export function getSignedInEmail(): string | null {
       email?: unknown;
     };
     return typeof payload.email === "string" && payload.email.includes("@") ? payload.email : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Stable Cognito subject used to namespace user-owned browser data. */
+export function getSignedInUserId(): string | null {
+  const token = getStoredIdToken();
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as {
+      sub?: unknown;
+    };
+    return typeof payload.sub === "string" && payload.sub ? payload.sub : null;
   } catch {
     return null;
   }

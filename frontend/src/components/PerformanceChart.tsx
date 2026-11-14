@@ -41,14 +41,14 @@ export function PerformanceChart({
     date: formatPerformanceLabel(point.date, period),
     fullDate: point.date,
     investments: showSeriesSelector
-      ? point.investments?.amount ?? point.value.amount
+      ? point.investments?.amount ?? null
       : point.value.amount,
-    checking: showSeriesSelector ? point.checking?.amount ?? 0 : 0
+    checking: showSeriesSelector ? point.checking?.amount ?? null : null
   }));
   const selectedValues = data.flatMap((point) => [
     ...(displayedSeries.investments ? [point.investments] : []),
     ...(displayedSeries.checking ? [point.checking] : [])
-  ]);
+  ]).filter((value): value is number => value !== null);
   const hasHistory = data.length > 1 && selectedValues.length > 0;
   const yDomain = chartValueDomain(selectedValues);
 
@@ -156,7 +156,7 @@ export function PerformanceChart({
             <>
               <p className="text-sm font-semibold text-ink-900">Single snapshot recorded</p>
               <p className="mt-1 text-sm font-medium text-primary-400">
-                Current value: {formatMoney((displayedSeries.investments ? data[0].investments : 0) + (displayedSeries.checking ? data[0].checking : 0))} on {data[0].fullDate}
+                Current value: {formatMoney((displayedSeries.investments ? data[0].investments ?? 0 : 0) + (displayedSeries.checking ? data[0].checking ?? 0 : 0))} on {data[0].fullDate}
               </p>
               <p className="mt-2 max-w-md text-xs text-ink-500">
                 A performance trend line will automatically appear once a second snapshot arrives for this period.
@@ -279,7 +279,7 @@ function performanceRangeStart(period: PerformancePeriod, referenceDate: Date) {
   if (period === "ytd") {
     return new Date(referenceDate.getFullYear(), 0, 1);
   }
-  const years = period === "1y" ? 1 : period === "3y" ? 3 : period === "5y" ? 5 : 0;
+  const years = period === "1y" ? 1 : period === "2y" ? 2 : 0;
   if (years > 0) {
     start.setFullYear(start.getFullYear() - years);
     return start;

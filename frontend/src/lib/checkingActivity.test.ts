@@ -89,6 +89,19 @@ describe("selectCheckingActivity", () => {
 
     expect(result).toHaveLength(1);
   });
+
+  it("sorts checking activity newest first with stable tie-breakers", () => {
+    const older = transaction("2026-09-24");
+    older.id = "older";
+    const newer = transaction("2026-09-25");
+    newer.id = "newer";
+    const sameDay = transaction("2026-09-25");
+    sameDay.id = "same-day-larger";
+    sameDay.amount.amount = -25;
+
+    const result = selectCheckingActivity([older, sameDay, newer], null, "yearly", null);
+    expect(result.map((item) => item.id)).toEqual(["same-day-larger", "newer", "older"]);
+  });
 });
 
 describe("resolvedCheckingCategory", () => {
@@ -110,12 +123,41 @@ describe("resolvedCheckingCategory", () => {
     expect(resolvedCheckingCategory(item)).toBe("retail");
   });
 
+  it("groups rent with housing", () => {
+    const item = transaction("2026-10-04");
+    item.description = "Apartment rent";
+    item.amount.amount = -1800;
+    item.category = "rent";
+    expect(resolvedCheckingCategory(item)).toBe("housing");
+  });
+
+  it("groups credit card payments with transfers", () => {
+    const item = transaction("2026-10-05");
+    item.description = "Credit Card Payment";
+    item.category = "housing";
+    expect(resolvedCheckingCategory(item)).toBe("transfer");
+  });
+
+  it("normalizes shops and common shopping merchants to Shopping", () => {
+    const shops = transaction("2026-10-06");
+    shops.category = "shops";
+    expect(resolvedCheckingCategory(shops)).toBe("retail");
+
+    const merchant = transaction("2026-10-07");
+    merchant.description = "Target store purchase";
+    merchant.category = "other";
+    expect(resolvedCheckingCategory(merchant)).toBe("retail");
+  });
+
   it("normalizes Plaid's equivalent Personal categories into one bucket", () => {
-    for (const category of ["personal", "miscellaneous", "general_merchandise", "service"]) {
+    for (const category of ["personal", "miscellaneous", "service"]) {
       const item = transaction("2026-10-03");
       item.category = category;
       expect(resolvedCheckingCategory(item)).toBe("other");
     }
+    const merchandise = transaction("2026-10-03");
+    merchandise.category = "general_merchandise";
+    expect(resolvedCheckingCategory(merchandise)).toBe("retail");
   });
 
   it("assigns tax-related expenses to taxes even when an old category exists", () => {

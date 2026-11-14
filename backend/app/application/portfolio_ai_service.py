@@ -88,17 +88,49 @@ def _number(value: Decimal) -> float:
     return float(value)
 
 
+def _budget_number(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(number, 1_000_000_000.0))
+
+
+def _sanitize_budget(budget: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(budget, dict):
+        return None
+    categories = budget.get("categories")
+    safe_categories = []
+    if isinstance(categories, list):
+        for item in categories[:50]:
+            if not isinstance(item, dict):
+                continue
+            safe_categories.append({
+                "name": _untrusted_text(item.get("name"), 80),
+                "percent": _budget_number(item.get("percent")),
+                "monthly_amount": _budget_number(item.get("monthly_amount")),
+            })
+    return {
+        "income_basis": _untrusted_text(budget.get("income_basis"), 30),
+        "income_frequency": _untrusted_text(budget.get("income_frequency"), 30),
+        "annual_income": _budget_number(budget.get("annual_income")),
+        "monthly_income": _budget_number(budget.get("monthly_income")),
+        "categories": safe_categories,
+    }
+
+
 def build_portfolio_context(
     snapshot: PortfolioSnapshot,
     transactions: list[InvestmentTransaction] | None = None,
+    budget: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     holdings = sorted(snapshot.holdings, key=lambda holding: holding.market_value.amount, reverse=True)
     transaction_facts = sorted(
         transactions or [],
         key=lambda transaction: transaction.trade_date,
         reverse=True,
-    )[:2000]
-    return {
+    )[:10000]
+    context = {
         "as_of": snapshot.last_updated_at.isoformat() if snapshot.last_updated_at else None,
         "market_value": _number(snapshot.total_market_value.amount),
         "cost_basis": _number(snapshot.total_cost_basis.amount),
@@ -137,6 +169,10 @@ def build_portfolio_context(
             for item in transaction_facts
         ],
     }
+    safe_budget = _sanitize_budget(budget)
+    if safe_budget is not None:
+        context["budget"] = safe_budget
+    return context
 
 
 def _iter_response_candidates(value: Any):
@@ -154,6 +190,25 @@ def _iter_response_candidates(value: Any):
     elif isinstance(value, list):
         for child in value:
             yield from _iter_response_candidates(child)
+
+
+def _contains_response_refusal(value: Any) -> bool:
+    if isinstance(value, dict):
+        if isinstance(value.get("refusal"), str) and value["refusal"].strip():
+            return True
+        return any(_contains_response_refusal(child) for child in value.values())
+    if isinstance(value, list):
+        return any(_contains_response_refusal(child) for child in value)
+    return False
+
+
+def _json_fallback_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Retry with JSON mode for compatible models that omit parsed structured output."""
+    return {
+        **payload,
+        "text": {"format": {"type": "json_object"}},
+        "max_output_tokens": max(int(payload.get("max_output_tokens", 0)), 1600),
+    }
 
 
 def _extract_json(response: dict[str, Any]) -> dict[str, Any]:
@@ -198,12 +253,13 @@ def generate_portfolio_chat(
     user_message: str,
     settings: Settings,
     transactions: list[InvestmentTransaction] | None = None,
+    budget: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     openai_api_key = settings.resolved_openai_api_key
     if not openai_api_key:
         raise PortfolioAIUnavailable("Emerald AI is not configured on the portfolio service yet.")
 
-    context = json.dumps(build_portfolio_context(snapshot, transactions), separators=(",", ":"))
+    context = json.dumps(build_portfolio_context(snapshot, transactions, budget), separators=(",", ":"))
     visual_item_schema = {
         "type": "object", "additionalProperties": False,
         "properties": {"label": {"type": "string"}, "value": {"type": "string"}, "percent": {"type": ["number", "null"]}},
@@ -274,17 +330,49 @@ def generate_portfolio_chat(
             result.raise_for_status()
     except httpx.HTTPError as exc:
         raise PortfolioAIUnavailable("The Emerald AI service is temporarily unavailable.") from exc
-    response = _sanitize_chat_response(_extract_json(result.json()))
+    response_json = result.json()
+    try:
+        structured_response = _extract_json(response_json)
+    except PortfolioAIUnavailable:
+        if _contains_response_refusal(response_json):
+            structured_response = {
+                "reply": "I can explain the portfolio and budget data, but I could not provide that analysis in this response. Please try again.",
+                "visuals": [],
+            }
+        else:
+            try:
+                with httpx.Client(timeout=45) as client:
+                    retry = client.post(
+                        "https://api.openai.com/v1/responses",
+                        headers={
+                            "Authorization": f"Bearer {openai_api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json=_json_fallback_payload(payload),
+                    )
+                    retry.raise_for_status()
+                structured_response = _extract_json(retry.json())
+            except httpx.HTTPError as exc:
+                raise PortfolioAIUnavailable("The Emerald AI service is temporarily unavailable.") from exc
+    response = _sanitize_chat_response(structured_response)
     response["disclaimer"] = EMERALD_AI_DISCLOSURE
     return response
 
 
-def generate_portfolio_analysis(snapshot: PortfolioSnapshot, settings: Settings) -> dict[str, Any]:
+def generate_portfolio_analysis(
+    snapshot: PortfolioSnapshot,
+    settings: Settings,
+    budget: dict[str, Any] | None = None,
+    transactions: list[InvestmentTransaction] | None = None,
+) -> dict[str, Any]:
     openai_api_key = settings.resolved_openai_api_key
     if not openai_api_key:
         raise PortfolioAIUnavailable("AI analysis is not configured on the portfolio service yet.")
 
-    context = json.dumps(build_portfolio_context(snapshot), separators=(",", ":"))
+    context = json.dumps(
+        build_portfolio_context(snapshot, transactions=transactions, budget=budget),
+        separators=(",", ":"),
+    )
     schema = {
         "type": "object",
         "additionalProperties": False,
@@ -329,7 +417,7 @@ def generate_portfolio_analysis(snapshot: PortfolioSnapshot, settings: Settings)
                 "schema": schema,
             }
         },
-        "max_output_tokens": 900,
+        "max_output_tokens": 1600,
     }
     try:
         with httpx.Client(timeout=45) as client:
@@ -345,7 +433,35 @@ def generate_portfolio_analysis(snapshot: PortfolioSnapshot, settings: Settings)
     except httpx.HTTPError as exc:
         raise PortfolioAIUnavailable("The AI analysis service is temporarily unavailable.") from exc
 
-    analysis = _sanitize_analysis(_extract_json(result.json()))
+    response_json = result.json()
+    try:
+        structured_analysis = _extract_json(response_json)
+    except PortfolioAIUnavailable:
+        if _contains_response_refusal(response_json):
+            structured_analysis = {
+                "headline": "Portfolio data overview",
+                "summary": "I can explain the portfolio data, but the AI service declined to provide a structured analysis in this response.",
+                "highlights": [],
+                "watchouts": [],
+                "next_steps": [],
+                "disclaimer": EMERALD_AI_DISCLOSURE,
+            }
+        else:
+            try:
+                with httpx.Client(timeout=45) as client:
+                    retry = client.post(
+                        "https://api.openai.com/v1/responses",
+                        headers={
+                            "Authorization": f"Bearer {openai_api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json=_json_fallback_payload(payload),
+                    )
+                    retry.raise_for_status()
+                structured_analysis = _extract_json(retry.json())
+            except httpx.HTTPError as exc:
+                raise PortfolioAIUnavailable("The AI analysis service is temporarily unavailable.") from exc
+    analysis = _sanitize_analysis(structured_analysis)
     analysis["generated_at"] = datetime.now(UTC)
     analysis["data_as_of"] = snapshot.last_updated_at
     return analysis

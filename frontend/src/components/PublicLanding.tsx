@@ -11,77 +11,75 @@ export function PublicLanding({ onSignIn, onSignUp }: PublicLandingProps) {
   return (
     <div className="public-site">
       <header className="public-nav">
-        <a className="public-brand" href="/" aria-label="Emerald home">
+        <a className="public-brand" href="/" aria-label="Emerald Home">
           <EmeraldMark compact />
           <span>Emerald</span>
         </a>
-        <nav className="public-nav-links" aria-label="Main navigation">
+        <nav className="public-nav-links" aria-label="Main Navigation">
           <a href="#features">Features</a>
-          <a href="#how-it-works">How it works</a>
+          <a href="#how-it-works">How It Works</a>
           <a href="#plans">Plans</a>
-          <button type="button" className="public-nav-signin" onClick={onSignIn}>Sign in</button>
+          <button type="button" className="public-nav-signin" onClick={onSignIn}>Sign In</button>
         </nav>
       </header>
 
       <main>
         <section className="public-hero">
           <div className="public-hero-copy">
-            <p className="public-eyebrow"><Sparkles size={14} aria-hidden="true" /> Portfolio clarity, without the noise</p>
-            <h1>See the complete financial picture clearly.</h1>
+            <p className="public-eyebrow"><Sparkles size={14} aria-hidden="true" /> Portfolio Clarity Without The Noise</p>
+            <h1>See The Complete Financial Picture Clearly</h1>
             <p className="public-hero-description">
-              Emerald brings investment holdings, account activity, and imported statements into one calm, private workspace.
+              Emerald Brings Investment Holdings Account Activity And Imported Statements Into One Calm Private Workspace
             </p>
             <div className="public-hero-actions">
               <button type="button" className="public-primary-button" onClick={onSignUp}>
-                Create an account <ArrowRight size={17} aria-hidden="true" />
+                Create An Account <ArrowRight size={17} aria-hidden="true" />
               </button>
-              <a className="public-secondary-link" href="#how-it-works">See how it works</a>
+              <a className="public-secondary-link" href="#how-it-works">See How It Works</a>
             </div>
-            <p className="public-hero-note"><LockKeyhole size={14} aria-hidden="true" /> Data remains separated by account.</p>
+            <p className="public-hero-note"><LockKeyhole size={14} aria-hidden="true" /> Data Remains Separated By Account</p>
           </div>
 
-          <div className="public-product-preview" aria-label="Emerald product preview">
-            <div className="preview-window-bar"><span /><span /><span /><strong>Emerald overview</strong></div>
+          <div className="public-product-preview" aria-label="Emerald Product Preview">
+            <div className="preview-window-bar"><strong>Emerald Workspace</strong><small>Illustrative Preview</small></div>
             <div className="preview-window-body">
               <div className="preview-sidebar">
                 <div className="preview-logo"><EmeraldMark compact /></div>
                 <span className="preview-sidebar-active">Overview</span>
-                <span>Activity</span>
                 <span>Accounts</span>
-                <span>Reports</span>
               </div>
               <div className="preview-dashboard">
-                <div className="preview-dashboard-heading"><div><small>PORTFOLIO OVERVIEW</small><h2>Complete financial picture</h2></div><span>Oct 2026</span></div>
-                <div className="preview-metrics"><div><small>Total balance</small><strong>$128,430</strong><em>+8.4%</em></div><div><small>Investments</small><strong>$104,210</strong><em>+6.1%</em></div><div><small>Cash accounts</small><strong>$24,220</strong><em>+2.8%</em></div></div>
-                <div className="preview-chart"><div className="preview-chart-line" /><span className="preview-chart-label label-one">$128k</span><span className="preview-chart-label label-two">$112k</span><span className="preview-chart-label label-three">$96k</span></div>
-                <div className="preview-lower-grid"><div><small>ALLOCATION</small><div className="preview-bars"><i /><i /><i /><i /></div></div><div><small>RECENT ACTIVITY</small><p>Monthly statement imported <b>Today</b></p><p>Portfolio refreshed <b>2d ago</b></p></div></div>
+                <div className="preview-dashboard-heading"><div><small>Portfolio Overview</small><h2>Complete Financial Picture</h2></div><span>Oct 2026</span></div>
+                <div className="preview-metrics"><div><small>Total Balance</small><strong>128430 Dollars</strong><em>84 Percent</em></div><div><small>Investments</small><strong>104210 Dollars</strong><em>61 Percent</em></div><div><small>Cash Accounts</small><strong>24220 Dollars</strong><em>28 Percent</em></div></div>
+                <div className="preview-chart"><div className="preview-chart-line" /><span className="preview-chart-label label-one">128k Dollars</span><span className="preview-chart-label label-two">112k Dollars</span><span className="preview-chart-label label-three">96k Dollars</span></div>
+                <div className="preview-lower-grid"><div><small>Allocation</small><div className="preview-bars"><i /><i /><i /><i /></div></div><div><small>Recent Activity</small><p>Monthly Statement Imported <b>Today</b></p><p>Portfolio Refreshed <b>2 Days Ago</b></p></div></div>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="public-trust-strip"><span>Built for a clearer view of holdings, spending, and overall financial position.</span><span>Manual imports · Private by account · Export anytime</span></section>
+        <section className="public-trust-strip"><span>Built For A Clearer View Of Holdings Spending And Overall Financial Position</span><span>Manual Imports Private By Account Export Anytime</span></section>
 
         <section id="features" className="public-section public-features-section">
-          <div className="public-section-heading"><p className="public-eyebrow">A better financial view</p><h2>Everything important, in one place.</h2><p>Emerald turns scattered statements and account activity into a clear, structured view.</p></div>
+          <div className="public-section-heading"><p className="public-eyebrow">A Better Financial View</p><h2>Everything Important In One Place</h2><p>Emerald Turns Scattered Statements And Account Activity Into A Clear Structured View</p></div>
           <div className="public-feature-grid">
-            <article><BarChart3 size={23} /><h3>Portfolio overview</h3><p>See holdings, balances, allocation, performance, and gains without jumping between accounts.</p></article>
-            <article><Upload size={23} /><h3>Statement imports</h3><p>Supported CSV, PDF, OFX, and QFX files can be organized in one workspace.</p></article>
-            <article><WalletCards size={23} /><h3>Account activity</h3><p>Spending, transfers, income, and transactions are presented across imported accounts.</p></article>
-            <article><Sparkles size={23} /><h3>Educational AI</h3><p>Imported portfolios receive general explanations with clear limitations.</p></article>
-            <article><FileText size={23} /><h3>Useful reports</h3><p>Exportable reports provide a portable record of imported financial information.</p></article>
-            <article><LockKeyhole size={23} /><h3>Privacy by account</h3><p>Portfolio records are scoped to each account, with secure sign-in for hosted users.</p></article>
+            <article><BarChart3 size={23} /><h3>Portfolio Overview</h3><p>See Holdings Balances Allocation Performance And Gains Without Jumping Between Accounts</p></article>
+            <article><Upload size={23} /><h3>Statement Imports</h3><p>Supported CSV PDF OFX And QFX Files Can Be Organized In One Workspace</p></article>
+            <article><WalletCards size={23} /><h3>Account Activity</h3><p>Spending Transfers Income And Transactions Are Presented Across Imported Accounts</p></article>
+            <article><Sparkles size={23} /><h3>Educational AI</h3><p>Imported Portfolios Receive General Explanations With Clear Limitations</p></article>
+            <article><FileText size={23} /><h3>Useful Reports</h3><p>Exportable Reports Provide A Portable Record Of Imported Financial Information</p></article>
+            <article><LockKeyhole size={23} /><h3>Privacy By Account</h3><p>Portfolio Records Are Scoped To Each Account With Secure Sign In For Hosted Users</p></article>
           </div>
         </section>
 
-        <section id="how-it-works" className="public-section public-how-section"><div className="public-section-heading"><p className="public-eyebrow">How it works</p><h2>From scattered files to a clearer picture.</h2></div><div className="public-steps"><div><span>01</span><h3>Import financial data</h3><p>Statements from selected accounts can be imported into the workspace.</p></div><div><span>02</span><h3>Emerald organizes the data</h3><p>Holdings, transactions, activity, and categories come together in one view.</p></div><div><span>03</span><h3>Review the essentials</h3><p>Trends, general explanations, and exportable information remain readily available.</p></div></div></section>
+        <section id="how-it-works" className="public-section public-how-section"><div className="public-section-heading"><p className="public-eyebrow">How It Works</p><h2>From Scattered Files To A Clearer Picture</h2></div><div className="public-steps"><div><span>01</span><h3>Import Financial Data</h3><p>Statements From Selected Accounts Can Be Imported Into The Workspace</p></div><div><span>02</span><h3>Emerald Organizes The Data</h3><p>Holdings Transactions Activity And Categories Come Together In One View</p></div><div><span>03</span><h3>Review The Essentials</h3><p>Trends General Explanations And Exportable Information Remain Readily Available</p></div></div></section>
 
-        <section id="plans" className="public-section public-plans-section"><div className="public-section-heading"><p className="public-eyebrow">Simple plans</p><h2>Start small. Go deeper when needed.</h2><p>Basic keeps the essentials free. Plus and Pro add room for more accounts, history, imports, and insight.</p></div><div className="public-plan-grid">{subscriptionPlans.map((plan) => <article key={plan.id} className={`public-plan-card${plan.featured ? " featured" : ""}`}><div><p className="public-plan-label">{plan.name}</p><strong>{plan.price}</strong><small>/ month</small><p>{plan.description}</p></div><ul>{plan.features.slice(0, 5).map((feature) => <li key={feature}><Check size={15} aria-hidden="true" />{feature}</li>)}</ul></article>)}</div></section>
+        <section id="plans" className="public-section public-plans-section"><div className="public-section-heading"><p className="public-eyebrow">Simple Plans</p><h2>Start Small Go Deeper When Needed</h2><p>Basic Keeps The Essentials Free Plus And Pro Add Room For More Accounts History Imports And Insight</p></div><div className="public-plan-grid">{subscriptionPlans.map((plan) => <article key={plan.id} className={`public-plan-card${plan.featured ? " featured" : ""}`}><div><p className="public-plan-label">{plan.name}</p><strong>{plan.price}</strong><small>Per Month</small><p>{plan.description}</p></div><ul>{plan.features.slice(0, 5).map((feature) => <li key={feature}><Check size={15} aria-hidden="true" />{feature}</li>)}</ul></article>)}</div></section>
 
-        <section className="public-disclaimer"><p><strong>Emerald is a tracking and educational tool.</strong> It is not a registered investment adviser, broker-dealer, financial planner, tax adviser, or fiduciary. Emerald AI does not provide personalized recommendations to buy, sell, or hold securities.</p></section>
+        <section className="public-disclaimer"><p><strong>Emerald Is A Tracking And Educational Tool</strong> It Is Not A Registered Investment Adviser Broker Dealer Financial Planner Tax Adviser Or Fiduciary Emerald AI Does Not Provide Personalized Recommendations To Buy Sell Or Hold Securities</p></section>
       </main>
 
-      <footer className="public-footer"><div><a className="public-brand" href="/"><EmeraldMark compact /><span>Emerald</span></a><p>See the whole picture.</p></div><nav aria-label="Legal"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/cookies">Cookies</a><a href="mailto:support@emeraldworkspace.com">Support</a></nav><small>© 2026 Emerald. Draft policies require legal review before launch.</small></footer>
+      <footer className="public-footer"><div><a className="public-brand" href="/"><EmeraldMark compact /><span>Emerald</span></a><p>See The Whole Picture</p></div><nav aria-label="Legal"><a href="/security">Information Security</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/cookies">Cookies</a><a href="/legal/emerald-workspace-data-retention-and-disposal-policy.pdf">Data Retention</a><a href="mailto:emeraldworkspacehelp@gmail.com">Support</a></nav><small>2026 Emerald Workspace Legal Pages Are Identified As Drafts Where Applicable</small></footer>
     </div>
   );
 }

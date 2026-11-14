@@ -10,6 +10,13 @@ const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   ira: "IRA",
   "401k": "401(k)",
   hsa: "HSA"
+  ,mortgage: "Mortgage"
+  ,student_loan: "Student loan"
+  ,auto_loan: "Auto loan"
+  ,consumer_loan: "Consumer loan"
+  ,home_equity_loan: "Home equity loan"
+  ,line_of_credit: "Line of credit"
+  ,home_equity: "Home equity line"
 };
 
 const INSTITUTION_BRANDS = [
@@ -79,7 +86,8 @@ export function sortAccounts(accounts: Account[]) {
 }
 
 export function isInvestmentAccount(account: Account) {
-  return !["checking", "savings", "credit", "credit_card", "money_market"].includes(account.account_type);
+  const normalizedType = account.account_type.trim().toLowerCase().replace(/[ -]+/g, "_");
+  return !["checking", "savings", "credit", "credit_card", "money_market", "mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(normalizedType);
 }
 
 export function investmentAccounts(accounts: Account[]) {
@@ -94,10 +102,17 @@ export function overviewAccounts(accounts: Account[]) {
   };
   const plaid = accounts.filter(isPlaid);
   const manual = accounts.filter((account) => !isPlaid(account));
-  const plaidKeys = new Set(plaid.map(accountKey).filter((key): key is string => Boolean(key)));
+  const plaidKeys = new Set<string>();
+  const canonicalPlaid = plaid.filter((account) => {
+    const key = accountKey(account);
+    if (!key) return true;
+    if (plaidKeys.has(key)) return false;
+    plaidKeys.add(key);
+    return true;
+  });
   const manualKeys = new Set<string>();
   return [
-    ...plaid,
+    ...canonicalPlaid,
     ...manual.filter((account) => {
       const key = accountKey(account);
       if (!key) return true;

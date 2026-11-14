@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from app.domain.common import Money
 from app.domain.portfolio.entities import Holding, Security, is_cash_equivalent
+from app.interfaces.schemas import HoldingResponse
 
 
 def test_is_cash_equivalent_recognizes_money_market_symbols() -> None:
@@ -16,6 +17,18 @@ def test_is_cash_equivalent_recognizes_money_market_symbols() -> None:
     )
 
     assert is_cash_equivalent(security)
+
+
+def test_is_cash_equivalent_recognizes_common_cash_fund_symbols_case_insensitively() -> None:
+    for symbol in ("VMFXX", "SPRXX", "VMMXX", "FZDXX", "spaxx*"):
+        security = Security(
+            id=uuid4(),
+            symbol=symbol,
+            name="Cash reserve",
+            security_type="mutual_fund",
+            currency="USD",
+        )
+        assert is_cash_equivalent(security)
 
 
 def test_money_market_holding_has_zero_unrealized_gain() -> None:
@@ -84,3 +97,30 @@ def test_invested_holdings_gain_excludes_money_market() -> None:
     )
 
     assert gain == Decimal("200.00")
+
+
+def test_holding_response_adjusts_broker_total_gain_by_live_value_delta() -> None:
+    holding = Holding(
+        id=uuid4(),
+        account_id=uuid4(),
+        account_name="Brokerage",
+        security=Security(
+            id=uuid4(),
+            symbol="VTI",
+            name="Vanguard Total Stock Market ETF",
+            security_type="etf",
+            currency="USD",
+        ),
+        quantity=Decimal("10"),
+        # These are the latest institution-reported Plaid values.
+        cost_basis=Money.usd("1000.00"),
+        market_value=Money.usd("1200.00"),
+        price=Money.usd("120.00"),
+        as_of=datetime.now(UTC),
+    )
+
+    response = HoldingResponse.from_domain(holding, live_price=Decimal("130.00"))
+
+    assert response.market_value.amount == Decimal("1300.00")
+    assert response.unrealized_gain_loss.amount == Decimal("300.00")
+    assert response.unrealized_gain_loss_percent == 30.0

@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     rds_db_name: str = "postgres"
     app_secret_arn: str = ""
     openai_secret_arn: str = ""
+    # Shared secret the API gateway adds to every forwarded request. When set,
+    # the API refuses requests that reached the origin without the gateway.
+    origin_verify_secret_arn: str = ""
+    origin_verify_token: str = ""
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173"]
     )
@@ -59,14 +63,25 @@ class Settings(BaseSettings):
     stripe_billing_return_url: str = "http://127.0.0.1:5173/"
     promotional_pro_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # First-party admin analytics.
+    analytics_admin_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    cognito_user_pool_id: str = ""
+
     plaid_client_id: str = ""
     plaid_secret: str = ""
     plaid_secret_arn: str = ""
     plaid_env: str = "sandbox"
     plaid_products: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["investments", "transactions"]
+        default_factory=lambda: ["transactions"]
     )
+    plaid_additional_consented_products: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["investments", "liabilities"]
+    )
+    # Optional Plaid Dashboard Link customization. An unknown name causes
+    # INVALID_LINK_CUSTOMIZATION, so the default Link experience must omit it.
+    plaid_link_customization_name: str = ""
     plaid_country_codes: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["US"])
+    plaid_webhook_url: str = "https://n365mkczxj.execute-api.us-east-2.amazonaws.com/api/integrations/fidelity/webhook"
 
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
 
@@ -142,6 +157,14 @@ class Settings(BaseSettings):
         return value
 
     @property
+    def resolved_origin_verify_token(self) -> str:
+        return self._resolved_secret(
+            self.origin_verify_secret_arn,
+            self.origin_verify_token,
+            "ORIGIN_VERIFY_SECRET_ARN",
+        )
+
+    @property
     def resolved_stripe_secret_key(self) -> str:
         return self._resolved_secret(
             self.stripe_secret_arn,
@@ -194,6 +217,8 @@ class Settings(BaseSettings):
         "plaid_products",
         "plaid_country_codes",
         "promotional_pro_emails",
+        "analytics_admin_emails",
+        "plaid_additional_consented_products",
         mode="before",
     )
     @classmethod
@@ -217,6 +242,7 @@ class Settings(BaseSettings):
         except Exception:
             return False
         return bool(client_id and secret)
+
 
 
 @lru_cache

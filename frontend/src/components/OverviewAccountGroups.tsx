@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Account, PortfolioDashboard } from "../types/portfolio";
 import { accountSourceLabel, formatAccountLabel, institutionDisplay, isInvestmentAccount } from "../lib/accounts";
 import { formatMoney } from "../lib/format";
@@ -10,8 +11,8 @@ type OverviewAccountGroupsProps = {
 
 export function OverviewAccountGroups({ accounts, dashboards, onSelect }: OverviewAccountGroupsProps) {
   const investments = accounts.filter(isInvestmentAccount);
-  const checking = accounts.filter((account) => account.account_type === "checking");
-  const other = accounts.filter((account) => !isInvestmentAccount(account) && account.account_type !== "checking");
+  const checking = accounts.filter((account) => ["checking", "savings", "money_market"].includes(account.account_type));
+  const other = accounts.filter((account) => !isInvestmentAccount(account) && !["checking", "savings", "money_market"].includes(account.account_type));
 
   if (!accounts.length) return null;
 
@@ -53,13 +54,13 @@ function AccountGroup({
       {ordered.length ? ordered.map((account) => {
         const institution = institutionDisplay(account);
         const dashboard = dashboards.get(account.id);
-        const amount = account.account_type === "checking"
+        const amount = ["checking", "savings", "money_market"].includes(account.account_type)
           ? account.balance_current?.amount ?? dashboard?.cash_value.amount ?? 0
           : dashboard?.total_market_value.amount ?? account.balance_current?.amount ?? 0;
         const source = accountSourceLabel(account.provider);
         return (
           <button key={account.id} type="button" className="overview-account-row" onClick={() => onSelect(account.id)}>
-            <span className="overview-account-brand" style={{ color: institution.color }}>{institution.name}</span>
+            <span className="overview-account-brand" style={{ "--institution-color": institution.color } as CSSProperties}>{institution.name}</span>
             <span className="overview-account-name">{formatAccountLabel(account)}</span>
             <span className="overview-account-source">{source}</span>
             <span className="overview-account-value">{formatMoney({ amount, currency: account.currency })}</span>

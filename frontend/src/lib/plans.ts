@@ -20,13 +20,13 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     name: "Basic",
     price: "$0",
     annualPrice: "$0",
-    description: "A simple way to see the essentials of your portfolio.",
+    description: "A Simple Way To See The Essentials Of Your Portfolio",
     features: [
       "Portfolio overview",
-      "Up to 2 manually imported accounts",
-      "5 statement imports per month",
-      "12 months of activity",
-      "Data export"
+      "Up To 2 Manually Imported Accounts",
+      "5 Statement Imports Per Month",
+      "12 Months Of Activity",
+      "Data Export"
     ]
   },
   {
@@ -34,16 +34,16 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     name: "Plus",
     price: "$9.99",
     annualPrice: "$99",
-    description: "More room for your accounts, history, and everyday insights.",
+    description: "More Room For Your Accounts History And Everyday Insights",
     featured: true,
     features: [
-      "Everything in Basic",
-      "Up to 10 total accounts",
-      "Up to 2 Plaid-linked accounts",
-      "25 statement imports per month",
-      "Unlimited history",
-      "5 AI portfolio analyses per month",
-      "Standard email support"
+      "Everything In Basic",
+      "Up To 10 Total Accounts",
+      "Up To 2 Plaid Linked Accounts",
+      "25 Statement Imports Per Month",
+      "Unlimited History",
+      "5 AI Portfolio Analyses Per Month",
+      "Standard Email Support"
     ]
   },
   {
@@ -51,16 +51,16 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     name: "Pro",
     price: "$19.99",
     annualPrice: "$199",
-    description: "The complete workspace for deeper portfolio visibility.",
+    description: "The Complete Workspace For Deeper Portfolio Visibility",
     features: [
-      "Everything in Plus",
-      "Up to 15 total accounts",
-      "Up to 6 Plaid-linked accounts",
-      "100 statement imports per month",
-      "Unlimited Emerald AI prompts (100 per day)",
-      "30 AI portfolio analyses per month",
-      "Advanced reports and reconciliation",
-      "Priority email support"
+      "Everything In Plus",
+      "Up To 15 Total Accounts",
+      "Up To 6 Plaid Linked Accounts",
+      "100 Statement Imports Per Month",
+      "Unlimited Emerald AI Prompts 100 Per Day",
+      "30 AI Portfolio Analyses Per Month",
+      "Advanced Reports And Reconciliation",
+      "Priority Email Support"
     ]
   }
 ];

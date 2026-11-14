@@ -62,6 +62,37 @@ def test_chat_context_includes_transaction_facts_for_factual_questions() -> None
     }]
 
 
+def test_analysis_context_includes_transaction_facts() -> None:
+    snapshot = PortfolioSnapshot(
+        total_market_value=Money(Decimal("0")),
+        total_cost_basis=Money(Decimal("0")),
+        total_unrealized_gain_loss=Money(Decimal("0")),
+        total_unrealized_gain_loss_percent=Decimal("0"),
+        cash_value=Money(Decimal("0")),
+        holdings=[],
+        allocation=[],
+        performance=[],
+        last_updated_at=None,
+    )
+    transaction = InvestmentTransaction(
+        id=uuid4(),
+        account_id=uuid4(),
+        account_name="Checking",
+        security=None,
+        transaction_type="purchase",
+        category="eating_out",
+        trade_date=date(2026, 11, 1),
+        settle_date=None,
+        quantity=None,
+        price=None,
+        amount=Money(Decimal("-18.00")),
+        fees=Money(Decimal("0")),
+        description="Card Purchase Cafe",
+    )
+
+    assert build_portfolio_context(snapshot, transactions=[transaction])["transactions"][0]["description"] == "Card Purchase Cafe"
+
+
 def test_extract_json_accepts_responses_api_output_text() -> None:
     assert _extract_json({"output_text": '{"reply":"Ready","visuals":[]}'}) == {
         "reply": "Ready",
@@ -81,6 +112,13 @@ def test_extract_json_accepts_deeply_nested_parsed_response() -> None:
         "reply": "Ready",
         "visuals": [],
     }
+
+
+def test_response_refusal_is_detected() -> None:
+    from app.application.portfolio_ai_service import _contains_response_refusal
+
+    assert _contains_response_refusal({"output": [{"content": [{"refusal": "Cannot comply."}]}]})
+    assert not _contains_response_refusal({"output_text": "{\"reply\":\"Ready\",\"visuals\":[]}"})
 
 
 def test_chat_output_is_replaced_when_it_contains_instructions() -> None:

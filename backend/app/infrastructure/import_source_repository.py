@@ -65,6 +65,7 @@ class SQLAlchemyImportSourceRepository:
         row.status = source.status.value
         row.message = source.message
         row.kind = source.kind
+        row.institution_name = source.institution_name
         row.accounts = source.accounts
         row.holdings = source.holdings
         row.transactions = source.transactions
@@ -105,6 +106,7 @@ class SQLAlchemyImportSourceRepository:
             discovered_at=row.discovered_at,
             message=row.message,
             kind=row.kind,
+            institution_name=row.institution_name,
             accounts=row.accounts,
             holdings=row.holdings,
             transactions=row.transactions,

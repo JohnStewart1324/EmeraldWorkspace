@@ -3,6 +3,12 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles.css";
 
+// Public and loading surfaces always begin in light mode. The authenticated
+// app applies an explicitly saved dark preference after the auth state is known.
+const initialTheme = "light";
+document.documentElement.dataset.theme = initialTheme;
+document.body.dataset.theme = initialTheme;
+
 const desktop = window.portfolioDesktop;
 if (desktop?.platform) {
   document.documentElement.classList.add("electron");

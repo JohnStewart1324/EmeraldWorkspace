@@ -6,6 +6,7 @@ import { formatMoney, formatPercent, formatQuantity, signedToneClass } from "../
 type HoldingsTableProps = {
   holdings: Holding[];
   onSelectHolding?: (holding: Holding) => void;
+  title?: string;
 };
 
 type SortKey =
@@ -13,6 +14,7 @@ type SortKey =
   | "security_name"
   | "quantity"
   | "price"
+  | "price_change"
   | "market_value"
   | "daily_gain_loss"
   | "unrealized_gain_loss";
@@ -22,12 +24,12 @@ type FilterType = "all" | "stock" | "etf" | "mutual_fund" | "cash";
 
 function isCashEquivalent(symbol: string) {
   const clean = symbol.replace(/\*+$/, "").toUpperCase();
-  return ["SPAXX", "FDRXX", "FCASH", "CORE", "CASH", "VMFXX", "SPRXX"].includes(clean);
+  return ["SPAXX", "FDRXX", "FCASH", "CORE", "CASH", "VMFXX", "SPRXX", "VMMXX", "FZDXX"].includes(clean);
 }
 
 function isClickableHolding(holding: Holding) {
   if (isCashEquivalent(holding.symbol)) return false;
-  return !["cash", "money_market"].includes(holding.security_type.toLowerCase());
+  return !["cash", "money_market"].includes(holding.security_type.toLowerCase().replace(/-/g, "_"));
 }
 
 function gainTone(amount: number) {
@@ -42,7 +44,7 @@ const FILTER_OPTIONS: { id: FilterType; label: string }[] = [
   { id: "cash", label: "Cash & Reserves" }
 ];
 
-export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps) {
+export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }: HoldingsTableProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<FilterType>("all");
   const [sortKey, setSortKey] = useState<SortKey>("market_value");
@@ -66,12 +68,12 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
           !isCashEquivalent(holding.symbol);
         if (!isStock) return false;
       } else if (typeFilter === "etf") {
-        if (holding.security_type !== "etf") return false;
+        if (holding.security_type.toLowerCase() !== "etf") return false;
       } else if (typeFilter === "mutual_fund") {
-        if (holding.security_type !== "mutual_fund" || isCashEquivalent(holding.symbol)) return false;
+        if (holding.security_type.toLowerCase() !== "mutual_fund" || isCashEquivalent(holding.symbol)) return false;
       } else if (typeFilter === "cash") {
         const isCash =
-          ["cash", "money_market"].includes(holding.security_type) || isCashEquivalent(holding.symbol);
+          ["cash", "money_market"].includes(holding.security_type.toLowerCase().replace(/-/g, "_")) || isCashEquivalent(holding.symbol);
         if (!isCash) return false;
       }
 
@@ -106,6 +108,9 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
         case "price":
           comparison = left.price.amount - right.price.amount;
           break;
+        case "price_change":
+          comparison = (left.price_change?.amount ?? 0) - (right.price_change?.amount ?? 0);
+          break;
         case "market_value":
           comparison = left.market_value.amount - right.market_value.amount;
           break;
@@ -123,6 +128,10 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
   // Aggregate totals for the filtered set
   const filteredTotals = useMemo(() => {
     const totalValue = filteredHoldings.reduce((sum, h) => sum + h.market_value.amount, 0);
+    const totalPercentOfAccount = filteredHoldings.reduce(
+      (sum, h) => sum + (h.percent_of_account ?? 0),
+      0
+    );
     const totalDailyGain = filteredHoldings.reduce((sum, h) => sum + h.daily_gain_loss.amount, 0);
     const totalUnrealizedGain = filteredHoldings.reduce(
       (sum, h) => sum + h.unrealized_gain_loss.amount,
@@ -138,6 +147,7 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
 
     return {
       totalValue,
+      totalPercentOfAccount,
       totalDailyGain,
       dailyGainPercent,
       totalUnrealizedGain,
@@ -165,7 +175,7 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
         <div>
           <div className="flex items-center gap-2">
             <h2 id="holdings-section-title" className="text-base font-semibold text-ink-900">
-              Holdings
+              {title}
             </h2>
             <span className="rounded bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-400">
               {holdings.length} {holdings.length === 1 ? "position" : "positions"}
@@ -337,6 +347,43 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                 <th className="w-32 px-5 py-3 text-right font-semibold">
                   <button
                     type="button"
+                    onClick={() => handleSort("daily_gain_loss")}
+                    className="ml-auto flex items-center gap-1.5 hover:text-ink-900"
+                    aria-sort={
+                      sortKey === "daily_gain_loss"
+                        ? sortDirection === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : undefined
+                    }
+                  >
+                    <span className="flex flex-col items-end leading-tight">
+                      <span>Tdy $G/L</span>
+                      <span>TDY $G/L%</span>
+                    </span>
+                    {renderSortIcon("daily_gain_loss")}
+                  </button>
+                </th>
+                <th className="w-32 px-5 py-3 text-right font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("price_change")}
+                    className="ml-auto flex items-center gap-1.5 hover:text-ink-900"
+                    aria-sort={
+                      sortKey === "price_change"
+                        ? sortDirection === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : undefined
+                    }
+                  >
+                    <span>Change</span>
+                    {renderSortIcon("price_change")}
+                  </button>
+                </th>
+                <th className="w-32 px-5 py-3 text-right font-semibold">
+                  <button
+                    type="button"
                     onClick={() => handleSort("market_value")}
                     className="ml-auto flex items-center gap-1.5 hover:text-ink-900"
                     aria-sort={
@@ -351,22 +398,8 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                     {renderSortIcon("market_value")}
                   </button>
                 </th>
-                <th className="w-32 px-5 py-3 text-right font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => handleSort("daily_gain_loss")}
-                    className="ml-auto flex items-center gap-1.5 hover:text-ink-900"
-                    aria-sort={
-                      sortKey === "daily_gain_loss"
-                        ? sortDirection === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : undefined
-                    }
-                  >
-                    <span>Today</span>
-                    {renderSortIcon("daily_gain_loss")}
-                  </button>
+                <th className="w-28 px-5 py-3 text-right font-semibold">
+                  <span>% of Acct</span>
                 </th>
                 <th className="w-32 px-5 py-3 text-right font-semibold">
                   <button
@@ -415,7 +448,6 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                       ) : (
                         <div className="font-semibold text-ink-900">{holding.symbol}</div>
                       )}
-                      <div className="text-xs text-ink-500">{holding.account_name}</div>
                     </td>
                     <td className="px-5 py-4">
                       <div className="truncate text-ink-900" title={holding.security_name}>
@@ -431,9 +463,6 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                     <td className="px-5 py-4 text-right tabular-nums text-ink-900">
                       {formatMoney(holding.price)}
                     </td>
-                    <td className="px-5 py-4 text-right tabular-nums font-semibold text-ink-900">
-                      {formatMoney(holding.market_value)}
-                    </td>
                     <td className="px-5 py-4 text-right">
                       <div className={gainTone(holding.daily_gain_loss.amount)}>
                         {formatMoney(holding.daily_gain_loss)}
@@ -443,6 +472,29 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                       >
                         {formatPercent(holding.daily_gain_loss_percent)}
                       </div>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <div className={gainTone(holding.price_change?.amount ?? 0)}>
+                        {formatMoney(
+                          holding.price_change ?? {
+                            amount: 0,
+                            currency: holding.price.currency
+                          }
+                        )}
+                      </div>
+                      <div
+                        className={`text-xs tabular-nums ${signedToneClass(
+                          holding.price_change_percent ?? 0
+                        )}`}
+                      >
+                        {formatPercent(holding.price_change_percent ?? 0)}
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-right tabular-nums font-semibold text-ink-900">
+                      {formatMoney(holding.market_value)}
+                    </td>
+                    <td className="px-5 py-4 text-right tabular-nums text-ink-900">
+                      {formatPercent(holding.percent_of_account ?? 0)}
                     </td>
                     <td className="px-5 py-4 text-right">
                       <div className={gainTone(holding.unrealized_gain_loss.amount)}>
@@ -468,9 +520,6 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                     {hasActiveFilters ? ` of ${holdings.length}` : ""}):
                   </span>
                 </td>
-                <td className="px-5 py-3 text-right tabular-nums font-bold text-ink-900">
-                  {formatMoney({ amount: filteredTotals.totalValue, currency: filteredTotals.currency })}
-                </td>
                 <td className="px-5 py-3 text-right">
                   <span className={gainTone(filteredTotals.totalDailyGain)}>
                     {formatMoney({ amount: filteredTotals.totalDailyGain, currency: filteredTotals.currency })}
@@ -478,6 +527,13 @@ export function HoldingsTable({ holdings, onSelectHolding }: HoldingsTableProps)
                   <span className={`ml-1.5 tabular-nums ${signedToneClass(filteredTotals.dailyGainPercent)}`}>
                     ({formatPercent(filteredTotals.dailyGainPercent)})
                   </span>
+                </td>
+                <td className="px-5 py-3 text-right">—</td>
+                <td className="px-5 py-3 text-right tabular-nums font-bold text-ink-900">
+                  {formatMoney({ amount: filteredTotals.totalValue, currency: filteredTotals.currency })}
+                </td>
+                <td className="px-5 py-3 text-right tabular-nums font-bold text-ink-900">
+                  {formatPercent(filteredTotals.totalPercentOfAccount)}
                 </td>
                 <td className="px-5 py-3 text-right">
                   <span className={gainTone(filteredTotals.totalUnrealizedGain)}>

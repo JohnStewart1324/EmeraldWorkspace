@@ -1,0 +1,11 @@
+Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis,Cost Basis Per Share,Type
+DEMO-BR-2026,Midas Demo Brokerage,ORBT,Orbital Index Fund,148.250,$118.42,+$1.16,$17557.72,+$171.97,+0.99%,+$1937.45,+12.40%,35.8%,$15620.27,$105.36,Mutual Fund
+DEMO-BR-2026,Midas Demo Brokerage,GRVN,Green Valley Growth Fund,92.600,$96.18,-$0.71,$8906.27,-$65.75,-0.73%,+$684.11,+8.32%,18.2%,$8222.16,$88.79,Mutual Fund
+DEMO-BR-2026,Midas Demo Brokerage,BLUH,Blue Harbor Bond Fund,210.000,$42.68,+$0.08,$8962.80,+$16.80,+0.19%,+$262.80,+3.02%,18.3%,$8700.00,$41.43,Bond Fund
+DEMO-BR-2026,Midas Demo Brokerage,CASH,Demo Treasury Cash,7200.000,$1.00,+$0.00,$7200.00,+$0.00,+0.00%,+$0.00,+0.00%,14.7%,$7200.00,$1.00,Cash
+DEMO-BR-2026,Midas Demo Brokerage,ALTR,Altair Technology Fund,31.000,$207.44,-$2.63,$6430.64,-$81.53,-1.25%,+$422.64,+7.03%,13.1%,$6008.00,$193.81,ETF
+DEMO-ROTH-26,Midas Demo Roth IRA,ORBT,Orbital Index Fund,86.400,$118.42,+$1.16,$10231.49,+$100.22,+0.99%,+$1631.49,+18.97%,51.8%,$8600.00,$99.54,Mutual Fund
+DEMO-ROTH-26,Midas Demo Roth IRA,GRVN,Green Valley Growth Fund,54.700,$96.18,-$0.71,$5261.11,-$38.84,-0.73%,+$661.11,+14.38%,26.6%,$4600.00,$84.10,Mutual Fund
+DEMO-ROTH-26,Midas Demo Roth IRA,BLUH,Blue Harbor Bond Fund,96.000,$42.68,+$0.08,$4097.28,+$7.68,+0.19%,+$217.28,+5.60%,20.7%,$3880.00,$40.42,Bond Fund
+DEMO-ROTH-26,Midas Demo Roth IRA,CASH,Demo Treasury Cash,180.000,$1.00,+$0.00,$180.00,+$0.00,+0.00%,+$0.00,+0.00%,0.9%,$180.00,$1.00,Cash
+"Date downloaded 10/18/2026 9:00 PM ET"

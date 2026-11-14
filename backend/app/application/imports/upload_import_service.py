@@ -55,7 +55,11 @@ class UploadImportService:
             items=self._sources.list_recent(),
         )
 
-    def upload_and_import(self, files: list[tuple[str, bytes]]) -> CsvBatchImportSummary:
+    def upload_and_import(
+        self,
+        files: list[tuple[str, bytes]],
+        institution_name: str | None = None,
+    ) -> CsvBatchImportSummary:
         if not files:
             raise ValueError("Select at least one CSV, PDF, OFX, or QFX file to import.")
         if len(files) > MAX_IMPORT_FILES:
@@ -72,7 +76,7 @@ class UploadImportService:
         summaries = []
         with _import_lock:
             for file_name, content in files:
-                summary = self._ingest_one(file_name, content)
+                summary = self._ingest_one(file_name, content, institution_name=institution_name)
                 if summary is not None:
                     summaries.append(summary)
         return self._batch(summaries)
@@ -81,13 +85,16 @@ class UploadImportService:
         source = self._sources.get(import_id)
         if source is None:
             raise LookupError("Import not found.")
-        if source.status not in {ImportStatus.ERROR, ImportStatus.DETECTED}:
-            raise ValueError("Only failed or interrupted imports can be retried.")
         if not self._storage.exists(source.storage_key):
             raise FileNotFoundError("The original file is unavailable. Upload it again to retry.")
         content = self._storage.get(source.storage_key)
         with _import_lock:
-            summary = self._ingest_one(source.file_name, content, existing=source)
+            summary = self._ingest_one(
+                source.file_name,
+                content,
+                existing=source,
+                institution_name=source.institution_name,
+            )
         return self._batch([summary] if summary else [])
 
     def reprocess(self, import_id: UUID) -> CsvBatchImportSummary:
@@ -139,6 +146,7 @@ class UploadImportService:
         file_name: str,
         content: bytes,
         existing: ImportSource | None = None,
+        institution_name: str | None = None,
     ):
         safe_name = Path(file_name).name
         if Path(safe_name).suffix.lower() not in SUPPORTED_IMPORT_EXTENSIONS:
@@ -202,10 +210,16 @@ class UploadImportService:
 
         source.status = ImportStatus.DETECTED
         source.message = None
+        source.institution_name = institution_name or source.institution_name
         source = self._sources.save(source)
 
         try:
-            parsed = parse_file_import(safe_name, content, fallback_at=modified_at)
+            parsed = parse_file_import(
+                safe_name,
+                content,
+                fallback_at=modified_at,
+                institution_name=source.institution_name,
+            )
             summary = self._importer.import_payloads(
                 [
                     CsvFilePayload(
@@ -213,6 +227,7 @@ class UploadImportService:
                         content=content,
                         sort_at=parsed.sort_at,
                         imported_at=parsed.imported_at,
+                        institution_name=source.institution_name,
                     )
                 ]
             )

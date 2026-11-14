@@ -65,16 +65,16 @@ cleanup boundary.
 
 - Website (Amplify): https://main.d75hb5221n937.amplifyapp.com
 - API (browser-facing HTTPS gateway): https://n365mkczxj.execute-api.us-east-2.amazonaws.com
-- API origin (Elastic Beanstalk, gateway-to-origin HTTP only): http://midas-api.eba-2ixpaqzg.us-east-2.elasticbeanstalk.com
+- API origin (HTTPS custom origin): https://api.emeraldworkspace.com
 - Cognito Hosted UI domain: `midas-589479.auth.us-east-2.amazoncognito.com`
 
 Resource IDs are stored in `infra/aws-deploy.env` (gitignored if you add it).
 
 ## HTTPS API gateway
 
-The existing API and database are unchanged. The HTTP API Gateway `n365mkczxj`
-(`midas-https`, `us-east-2`) terminates browser HTTPS and forwards to the existing
-Beanstalk origin. Reconcile its configuration with:
+The HTTP API Gateway `n365mkczxj` (`midas-https`, `us-east-2`) terminates browser
+HTTPS and forwards to the Elastic Beanstalk origin over HTTPS. Reconcile its
+configuration with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy-api-gateway.ps1
@@ -100,9 +100,18 @@ An individually oversized file still requires a smaller export or an origin-limi
 change. Do not redeploy the SQLite-backed API merely to change the proxy limit
 without first addressing the data-persistence warning below.
 
-**Remaining transport limitation:** the gateway-to-origin hop is still HTTP, as
-explicitly approved. It is not end-to-end TLS. Add TLS at the origin before a
-broader production launch; do not claim all financial-data transport is encrypted.
+The gateway adds an `x-origin-verify` header (value in Secrets Manager:
+`midas/production/origin-verify`) to every forwarded request, and the API
+refuses requests without it (HTTP 403) when `ORIGIN_VERIFY_SECRET_ARN` is set on
+the Elastic Beanstalk environment. Only `/health` and the two signed provider
+webhooks are exempt. This keeps clients from bypassing the gateway's JWT and
+rate-limit controls through `api.emeraldworkspace.com` or the Beanstalk hostname.
+`scripts/deploy-api-gateway.ps1` reapplies the header on every reconcile; to
+rotate, update the secret, rerun that script, then restart the environment.
+
+The gateway-to-origin hop now uses HTTPS with the `api.emeraldworkspace.com`
+certificate. The Classic Load Balancer terminates TLS and forwards to the
+application instance over its private HTTP listener.
 
 ## First sign-in
 
@@ -114,6 +123,9 @@ broader production launch; do not claim all financial-data transport is encrypte
 
 - Launch with AWS could not migrate this repo (FastAPI + Electron is unsupported there).
 - CloudFront create was blocked until the project is verified with AWS Support; Amplify Hosting provides HTTPS instead.
-- API uses SQLite on the EB instance (`/var/app/data`). Redeploys can wipe data — move to RDS when ready.
-- Uploads still use server-local user folders; private S3 wiring is a follow-up.
-- Browser-to-gateway HTTPS is enabled; gateway-to-origin TLS remains outstanding.
+- API uses the managed PostgreSQL RDS instance; the application environment does not
+  hold the authoritative financial database on its local disk.
+- Uploaded imports use private S3-backed storage with owner-scoped application
+  access; do not publish the bucket or its objects as site assets.
+- Browser-to-gateway and gateway-to-origin HTTPS are enabled. The load balancer
+  terminates TLS before forwarding to the private instance listener.

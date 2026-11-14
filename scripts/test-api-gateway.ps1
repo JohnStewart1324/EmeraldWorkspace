@@ -48,6 +48,10 @@ try {
     }
     $forged = Request '/api/accounts' -Headers @{ Origin = $WebsiteOrigin; Authorization = 'Bearer invalid-test-token' }
     if ($forged.Status -ne 401) { throw 'An invalid token was not rejected.' }
+    $plaidWebhook = Request '/api/integrations/fidelity/webhook' -Method 'POST'
+    if ($plaidWebhook.Status -ne 401 -or $plaidWebhook.Body -notmatch 'Missing webhook signature') {
+        throw 'Plaid webhook route did not reach the signature-verifying backend handler.'
+    }
     $preflight = Request '/api/import/csv' -Method 'OPTIONS' -Headers @{
         Origin = $WebsiteOrigin
         'Access-Control-Request-Method' = 'POST'
@@ -58,7 +62,7 @@ try {
     }
     $untrusted = Request '/api/accounts' -Headers @{ Origin = 'https://untrusted.example' }
     if ($untrusted.Origin) { throw 'An untrusted website received CORS permission.' }
-    Write-Host 'Gateway checks passed: HTTPS health, anonymous/invalid-token rejection, upload preflight, restricted CORS.'
+    Write-Host 'Gateway checks passed: HTTPS health, protected-route rejection, Plaid webhook signature gate, upload preflight, restricted CORS.'
 } finally {
     $client.Dispose(); $handler.Dispose()
 }

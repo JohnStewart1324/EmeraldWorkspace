@@ -21,6 +21,10 @@ INSTITUTIONS = {
     "iq credit": "IQ Credit Union",
     "iq-credit-union": "IQ Credit Union",
     "iqcu": "IQ Credit Union",
+    # IQ Credit Union's web export uses a generic filename such as
+    # "ExportedTransactions (2).csv" and does not include the institution name
+    # in the CSV body.
+    "exportedtransactions": "IQ Credit Union",
     "schwab": "Charles Schwab",
     "charles schwab": "Charles Schwab",
     "vanguard": "Vanguard",
@@ -31,6 +35,7 @@ INSTITUTIONS = {
     "wells fargo": "Wells Fargo",
     "capital one": "Capital One",
 }
+SUPPORTED_INSTITUTIONS = tuple(dict.fromkeys(INSTITUTIONS.values()))
 
 _POSITION_FIELDS = {
     "symbol": ("symbol", "ticker", "ticker symbol"),
@@ -42,13 +47,14 @@ _POSITION_FIELDS = {
     "cost": ("cost basis", "cost basis total", "total cost"),
 }
 _TRANSACTION_FIELDS = {
-    "date": ("date", "transaction date", "posted date", "trade date"),
-    "description": ("description", "memo", "details", "transaction"),
-    "amount": ("amount", "transaction amount", "net amount"),
-    "debit": ("debit", "withdrawal", "withdrawals"),
-    "credit": ("credit", "deposit", "deposits"),
-    "balance": ("balance", "running balance", "available balance", "current balance"),
-    "account": ("account", "account number", "account #", "account id"),
+    "date": ("date", "transaction date", "posted date", "posting date", "date posted", "trade date", "effective date"),
+    "description": ("description", "transaction description", "memo", "details", "transaction", "merchant name"),
+    "amount": ("amount", "transaction amount", "net amount", "amount ($)"),
+    "debit": ("debit", "debit amount", "withdrawal", "withdrawals", "withdrawal amount"),
+    "credit": ("credit", "credit amount", "deposit", "deposits", "deposit amount"),
+    "balance": ("balance", "running balance", "available balance", "current balance", "balance ($)"),
+    "account": ("account", "account number", "account #", "account no", "account id"),
+    "account_type": ("account type", "type"),
 }
 
 
@@ -61,9 +67,17 @@ def detect_institution_csv(file_name: str, content: str) -> str | None:
 
 
 def parse_institution_csv(
-    file_name: str, content: str, as_of: datetime | None = None
+    file_name: str,
+    content: str,
+    as_of: datetime | None = None,
+    institution_name: str | None = None,
 ) -> InvestmentSyncResult:
-    institution = detect_institution_csv(file_name, content)
+    institution = institution_name or detect_institution_csv(file_name, content)
+    if institution is not None:
+        institution = next(
+            (supported for supported in SUPPORTED_INSTITUTIONS if supported.lower() == institution.lower()),
+            None,
+        )
     if institution is None:
         raise ValueError("The CSV does not identify a supported institution.")
     rows = _rows(content)
@@ -178,7 +192,7 @@ def _parse_transactions(
         account_id,
         f"{institution} ••••{account_id[-4:]}",
         account_id[-4:],
-        "checking",
+        _transaction_account_type(_cell(rows[0], _TRANSACTION_FIELDS["account_type"])),
         institution,
         "USD",
         balance_current=balance,
@@ -199,12 +213,34 @@ def _parse_transactions(
 
 
 def _rows(content: str) -> list[dict[str, str]]:
-    reader = csv.DictReader(io.StringIO(content))
+    raw_rows = list(csv.reader(io.StringIO(content)))
+    header_index = next((
+        index for index, row in enumerate(raw_rows)
+        if _looks_like_csv_header([_normalize_header(cell) for cell in row])
+    ), None)
+    if header_index is None:
+        return []
+    headers = [_normalize_header(cell) for cell in raw_rows[header_index]]
     return [
-        {_normalize_header(key): (value or "").strip() for key, value in row.items() if key}
-        for row in reader
-        if any((value or "").strip() for value in row.values())
+        {
+            header: (row[index] if index < len(row) else "").strip()
+            for index, header in enumerate(headers)
+            if header
+        }
+        for row in raw_rows[header_index + 1:]
+        if any((value or "").strip() for value in row)
     ]
+
+
+def _looks_like_csv_header(headers: list[str]) -> bool:
+    header_set = set(headers)
+    transaction_header = _has_fields(header_set, _TRANSACTION_FIELDS, ("date", "description")) and (
+        _find(header_set, _TRANSACTION_FIELDS["amount"])
+        or _find(header_set, _TRANSACTION_FIELDS["debit"])
+        or _find(header_set, _TRANSACTION_FIELDS["credit"])
+    )
+    position_header = _has_fields(header_set, _POSITION_FIELDS, ("symbol", "quantity", "value"))
+    return bool(transaction_header or position_header)
 
 
 def _has_fields(
@@ -233,10 +269,11 @@ def _normalize(value: str) -> str:
 def _decimal(value: str) -> Decimal:
     raw = (value or "").strip()
     parenthesized = raw.startswith("(") and raw.endswith(")")
+    trailing_minus = raw.endswith("-")
     cleaned = re.sub(r"[^0-9.\-]", "", raw)
     try:
         amount = Decimal(cleaned) if cleaned and cleaned != "-" else Decimal("0")
-        return -abs(amount) if parenthesized else amount
+        return -abs(amount) if parenthesized or trailing_minus else amount
     except InvalidOperation:
         return Decimal("0")
 
@@ -263,3 +300,14 @@ def _account_type(name: str) -> str:
     if "401" in lowered:
         return "401k"
     return "brokerage"
+
+
+def _transaction_account_type(value: str) -> str:
+    normalized = value.lower().replace("-", " ")
+    if "credit" in normalized:
+        return "credit_card"
+    if "saving" in normalized:
+        return "savings"
+    if "money market" in normalized:
+        return "money_market"
+    return "checking"

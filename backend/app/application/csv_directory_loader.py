@@ -11,6 +11,7 @@ class CsvFilePayload:
     content: bytes
     sort_at: datetime
     imported_at: datetime
+    institution_name: str | None = None
 
 
 def load_csv_files_from_directory(directory_path: str) -> list[CsvFilePayload]:
