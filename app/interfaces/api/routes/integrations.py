@@ -14,6 +14,13 @@ from app.application.integration_service import (
     FidelityConnectionMissing,
     FidelityProviderNotConfigured,
 )
+from app.application.consent_service import (
+    GRANTED,
+    PLAID_CONSENT_VERSION,
+    PLAID_DATA_SHARING,
+    REVOKED,
+    record_consent,
+)
 from app.core.authentication import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.infrastructure.database import engine, SessionLocal
@@ -312,6 +319,7 @@ def create_link_token(
 @router.post("/exchange-public-token", response_model=AuthorizationResponse)
 def exchange_public_token(
     request: PublicTokenExchangeRequest,
+    http_request: Request,
     session: Session = Depends(get_db_session),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
@@ -329,6 +337,18 @@ def exchange_public_token(
             ),
             detail=str(exc),
         ) from exc
+    # The user completed Plaid Link's consent screen to reach this point.
+    record_consent(
+        session,
+        owner_id=user.owner_id,
+        consent_type=PLAID_DATA_SHARING,
+        version=PLAID_CONSENT_VERSION,
+        action=GRANTED,
+        source="plaid_link",
+        institution_name=result.institution_name,
+        connection_ref=str(result.connection_id),
+        user_agent=http_request.headers.get("user-agent"),
+    )
     return AuthorizationResponse.from_domain(result)
 
 
@@ -471,6 +491,14 @@ def reset_fidelity(
     service = get_fidelity_integration_service(session)
     try:
         service.reset_latest_connection()
+        record_consent(
+            session,
+            owner_id=user.owner_id,
+            consent_type=PLAID_DATA_SHARING,
+            version=PLAID_CONSENT_VERSION,
+            action=REVOKED,
+            source="plaid_disconnect",
+        )
     except (FidelityProviderNotConfigured, PlaidProviderError) as exc:
         raise HTTPException(
             status_code=(

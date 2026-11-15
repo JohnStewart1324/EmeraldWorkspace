@@ -174,7 +174,7 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
           <div className="emerald-chat-footer">
             <span className="emerald-chat-quota">{locked ? <LockKeyhole size={13} /> : null}{locked ? (plan === "pro" ? "Daily limit reached" : "Upgrade required") : plan === "pro" ? `${remaining} Emerald AI prompt${remaining === 1 ? "" : "s"} remaining today` : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</span>
             <form className="emerald-chat-composer" onSubmit={submit}>
-              <input value={message} onChange={(event) => setMessage(event.target.value)} disabled={disabled || loading || locked} maxLength={1200} placeholder={disabled ? "Import portfolio data first" : "Ask Emerald AI…"} aria-label="Message Emerald AI" />
+              <input data-keep-caret value={message} onChange={(event) => setMessage(event.target.value)} disabled={disabled || loading || locked} maxLength={1200} placeholder={disabled ? "Import portfolio data first" : "Ask Emerald AI…"} aria-label="Message Emerald AI" />
               <button className="command-button" type="submit" disabled={disabled || loading || locked || !message.trim()} aria-label="Send message"><Send size={16} /></button>
             </form>
           </div>

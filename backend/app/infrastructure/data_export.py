@@ -20,6 +20,7 @@ from app.core.config import Settings
 from app.infrastructure.models import (
     AccountModel,
     CheckingStatementModel,
+    ConsentRecordModel,
     HoldingModel,
     ImportFileModel,
     IntegrationConnectionModel,
@@ -39,6 +40,7 @@ EXPORT_PREFIX = "exports"
 _EXPORT_MODELS = (
     AccountModel,
     CheckingStatementModel,
+    ConsentRecordModel,
     HoldingModel,
     ImportFileModel,
     IntegrationConnectionModel,

@@ -133,7 +133,7 @@ export type RecurringPaymentsResponse = {
 
 export type RecurringPaymentPreference = {
   stream_key: string;
-  category: "bill" | "subscription";
+  category: "bill" | "subscription" | "hidden";
 };
 
 export type CheckingStatement = {

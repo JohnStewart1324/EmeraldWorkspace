@@ -6,6 +6,7 @@ import {
   Check,
   CircleHelp,
   LayoutDashboard,
+  Menu,
   PiggyBank,
   Plus,
   Repeat2,
@@ -28,8 +29,9 @@ import { AccountTabs } from "./components/AccountTabs";
 import { BackendErrorState } from "./components/BackendErrorState";
 import { CheckingActivityPanel } from "./components/CheckingActivityPanel";
 import { CheckingReconciliationPanel } from "./components/CheckingReconciliationPanel";
-import { SubscriptionsPanel } from "./components/SubscriptionsPanel";
+import { SubscriptionsPanel, clearSubscriptionsCache } from "./components/SubscriptionsPanel";
 import { DataExportButton } from "./components/DataExportButton";
+import { ConsentGate, ConsentHistory } from "./components/ConsentGate";
 import { EmptyPortfolioState } from "./components/EmptyPortfolioState";
 import { FidelityAccessPanel } from "./components/FidelityAccessPanel";
 import { ImportPanel } from "./components/ImportPanel";
@@ -105,7 +107,7 @@ import {
   type PortfolioCache
 } from "./lib/portfolioCache";
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
-import type { PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
+import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
 import { subscriptionPlans } from "./lib/plans";
 import { trackPageView } from "./lib/analytics";
 import { activityWindowStartDate } from "./lib/activityPeriods";
@@ -214,6 +216,8 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [accountWindowOpen, setAccountWindowOpen] = useState(false);
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(true);
+  // Phones show the account sidebar as a slide-out menu instead of a fixed column.
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [accountSection, setAccountSection] = useState<AccountSection>("details");
   const [themeMode, setThemeMode] = useState<"dark" | "light">(() => {
     if (typeof window === "undefined") return "light";
@@ -310,6 +314,8 @@ export default function App() {
 
   const loadAllPortfolioData = useCallback(
     async (accountId: string | null = selectedAccountId) => {
+      // Imports, refreshes and deletions change charges; re-read them next time.
+      clearSubscriptionsCache();
       const transactionFilters =
         activityPeriod === "monthly"
           ? { startDate: activityWindowStartDate(), endDate: todayDateKey(), limit: 10000 }
@@ -497,13 +503,11 @@ export default function App() {
         notice: null
       };
 
-      try {
-        const subscription = await fetchBillingSubscription();
-        setSubscriptionPlan(subscription.plan_id);
-      } catch {
-        // Fail closed: Plaid access remains unavailable until billing status is known.
-        setSubscriptionPlan("basic");
-      }
+      // Runs alongside the portfolio load instead of delaying it. Fail closed:
+      // Plaid access remains unavailable until billing status is known.
+      void fetchBillingSubscription()
+        .then((subscription) => setSubscriptionPlan(subscription.plan_id))
+        .catch(() => setSubscriptionPlan("basic"));
 
       try {
         const importResult = await runLaunchCsvImport();
@@ -556,6 +560,13 @@ export default function App() {
     },
     [applyAccountView, portfolioCache]
   );
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileNavOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileNavOpen]);
 
   const handleOverviewChange = useCallback(() => {
     setOverviewSelected(true);
@@ -743,13 +754,11 @@ export default function App() {
         return;
       }
 
-      try {
-        const subscription = await fetchBillingSubscription();
-        setSubscriptionPlan(subscription.plan_id);
-      } catch {
-        // Fail closed: Plaid access remains unavailable until billing status is known.
-        setSubscriptionPlan("basic");
-      }
+      // Runs alongside the portfolio load instead of delaying it. Fail closed:
+      // Plaid access remains unavailable until billing status is known.
+      void fetchBillingSubscription()
+        .then((subscription) => setSubscriptionPlan(subscription.plan_id))
+        .catch(() => setSubscriptionPlan("basic"));
 
       let importFeedback: { error: string | null; notice: string | null } = {
         error: null,
@@ -1009,7 +1018,16 @@ export default function App() {
   const isLiabilityView = ["mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(normalizedSelectedAccountType);
   const accountIsChecking = !isCreditCardView && !isLiabilityView && (["checking", "savings", "money_market"].includes(normalizedSelectedAccountType) || cashOnlyManualAccount);
   const isActivityAccountView = accountIsChecking || isCreditCardView || isLiabilityView;
-  const canViewSubscriptions = !overviewSelected && (accountIsChecking || isCreditCardView);
+  // Subscriptions come from spending accounts: one checking/card account, or all of them on the overview.
+  const subscriptionAccounts = useMemo(() => {
+    const isSpending = (account: Account) => {
+      const type = account.account_type.trim().toLowerCase().replace(/[ -]+/g, "_");
+      return ["checking", "credit", "credit_card"].includes(type);
+    };
+    if (overviewSelected) return overviewAccountList.filter(isSpending);
+    return selectedAccount && (accountIsChecking || isCreditCardView) ? [selectedAccount] : [];
+  }, [overviewSelected, overviewAccountList, selectedAccount, accountIsChecking, isCreditCardView]);
+  const canViewSubscriptions = subscriptionAccounts.length > 0;
   useEffect(() => {
     if (activeView === "subscriptions" && !canViewSubscriptions) setActiveView("overview");
   }, [activeView, canViewSubscriptions]);
@@ -1068,7 +1086,7 @@ export default function App() {
   };
   const visibleViews = isActivityAccountView
     ? views.filter((view) => view.id === "overview" || view.id === "budgeting" || (view.id === "subscriptions" && canViewSubscriptions))
-    : views.filter((view) => view.id !== "subscriptions");
+    : views.filter((view) => view.id !== "subscriptions" || (overviewSelected && canViewSubscriptions));
   const isAdmin = getSignedInEmail()?.trim().toLowerCase() === ADMIN_EMAIL;
   const hasRealAccounts = !loading && (portfolioCache?.accounts.length ?? dashboard.accounts.length) > 0;
   const loadState = portfolioLoadState(loading, portfolioCache?.accounts.length ?? dashboard.accounts.length, error);
@@ -1245,6 +1263,18 @@ export default function App() {
       <header className="midas-header border-b border-ink-200 bg-ink-50/95 backdrop-blur">
         <div className="flex w-full items-center justify-between gap-5 px-4 py-4">
           <div className="flex min-w-0 items-center gap-4">
+            {!loading ? (
+              <button
+                type="button"
+                className="mobile-nav-button"
+                aria-label="Open accounts menu"
+                aria-expanded={mobileNavOpen}
+                aria-controls="portfolio-accounts-nav"
+                onClick={() => setMobileNavOpen(true)}
+              >
+                <Menu size={20} aria-hidden="true" />
+              </button>
+            ) : null}
             <EmeraldMark compact />
             <div className="min-w-0">
               <h1 className="midas-header-wordmark truncate text-ink-900">
@@ -1351,16 +1381,25 @@ export default function App() {
 
       {!loading ? (
         <aside
-          className={`app-account-sidebar ${accountSidebarOpen ? "is-open" : "is-collapsed"}`}
+          id="portfolio-accounts-nav"
+          className={`app-account-sidebar ${accountSidebarOpen ? "is-open" : "is-collapsed"}${mobileNavOpen ? " is-mobile-open" : ""}`}
           aria-label="Portfolio accounts"
         >
+          <button
+            type="button"
+            className="mobile-nav-close"
+            aria-label="Close accounts menu"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
           <div className="app-account-sidebar-top">
             <p className="account-filter-eyebrow">Portfolio view</p>
             <button
               type="button"
               className={`app-account-sidebar-overview account-tab ${overviewSelected ? "ui-active" : ""}`}
               aria-current={overviewSelected ? "page" : undefined}
-              onClick={handleOverviewChange}
+              onClick={() => { handleOverviewChange(); setMobileNavOpen(false); }}
             >
               <LayoutDashboard size={17} aria-hidden="true" />
               <span>Overview</span>
@@ -1380,7 +1419,7 @@ export default function App() {
                 className="app-account-sidebar-add"
                 aria-label="Link a new account"
                 title="Link a new account"
-                onClick={() => setConnectAccountsOpen(true)}
+                onClick={() => { setConnectAccountsOpen(true); setMobileNavOpen(false); }}
               >
                 <Plus size={17} aria-hidden="true" />
               </button>
@@ -1391,7 +1430,7 @@ export default function App() {
               <AccountTabs
                 accounts={tabAccounts}
                 selectedAccountId={selectedAccountId}
-                onChange={handleAccountChange}
+                onChange={(accountId) => { handleAccountChange(accountId); setMobileNavOpen(false); }}
               />
             </div>
           ) : null}
@@ -1407,6 +1446,10 @@ export default function App() {
           ) : null}
         </aside>
       ) : null}
+      {mobileNavOpen ? (
+        <div className="mobile-nav-backdrop" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
+      ) : null}
+      {signedIn ? <ConsentGate onSignOut={() => logoutWithCognito()} /> : null}
 
       {accountWindowOpen ? (
         <div className="account-modal-backdrop" role="presentation" onClick={() => setAccountWindowOpen(false)}>
@@ -1454,7 +1497,7 @@ export default function App() {
                   <X size={18} aria-hidden="true" />
                 </button>
               </div>
-              {accountNotice ? <p className="account-inline-notice" role="status">{accountNotice}</p> : null}
+              {accountNotice ? <div className="account-inline-notice dismissible-notice" role="status"><span>{accountNotice}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setAccountNotice(null)}><X size={16} aria-hidden="true" /></button></div> : null}
 
               {accountSection === "details" ? (
                 <AccountDetailsPanel
@@ -1479,6 +1522,11 @@ export default function App() {
                     <button type="button" className="secondary-button" onClick={handleDataExport} disabled={dataExportBusy}>
                       {dataExportBusy ? "Preparing export…" : "Request data export"}
                     </button>
+                    <div className="consent-history-section">
+                      <strong>Consent history</strong>
+                      <p>What you have agreed to, which version, and when. Plaid connections record when access was granted or withdrawn.</p>
+                      <ConsentHistory />
+                    </div>
                     <div className="account-ai-disclosure">
                       <strong>Emerald AI disclosures</strong>
                       <p>Emerald AI may process limited portfolio facts from your imported data to provide general educational explanations. It is not a registered investment adviser, broker-dealer, financial planner, tax adviser, or fiduciary, and does not provide personalized recommendations to buy, sell, or hold securities. Review its limitations before relying on any output.</p>
@@ -1498,7 +1546,6 @@ export default function App() {
                         <div>
                           <p className="subscription-tier-label">{plan.name}</p>
                           <p className="subscription-price">{billingInterval === "year" ? plan.annualPrice : plan.price} <small>/ {billingInterval === "year" ? "year" : "month"}</small></p>
-                          <p className="subscription-annual-price">or {plan.annualPrice} / year</p>
                           <p className="subscription-description">{plan.description}</p>
                         </div>
                         <ul>
@@ -1564,14 +1611,14 @@ export default function App() {
         </div>
 
         {launchNotice && !loading ? (
-          <div className="mb-5 border border-primary-500/25 bg-primary-50 px-4 py-3 text-sm text-primary-800">
-            {launchNotice}
+          <div className="dismissible-notice mb-5 border border-primary-500/25 bg-primary-50 px-4 py-3 text-sm text-primary-800" role="status">
+            <span>{launchNotice}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setLaunchNotice(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         ) : null}
 
         {error && !loading && hasRealAccounts ? (
-          <div className="mb-5 border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-            {error}
+          <div className="dismissible-notice mb-5 border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300" role="alert">
+            <span>{error}</span><button type="button" className="notice-dismiss" aria-label="Dismiss alert" onClick={() => setError(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         ) : null}
 
@@ -1798,14 +1845,10 @@ export default function App() {
                   )
                 ) : null}
 
-                {activeView === "fire" ? <FirePanel /> : null}
+                {activeView === "fire" ? <FirePanel key={getSignedInUserId() ?? "local-user"} userScopeId={getSignedInUserId()} investmentValue={Math.round(Math.max(0, investmentAccountValue))} /> : null}
 
                 {activeView === "subscriptions" && canViewSubscriptions ? (
-                  <SubscriptionsPanel
-                    accountId={selectedAccountId}
-                    accountProvider={selectedAccount?.provider}
-                    transactions={selectedAccountTransactions}
-                  />
+                  <SubscriptionsPanel accounts={subscriptionAccounts} />
                 ) : null}
               </div>
             </div>

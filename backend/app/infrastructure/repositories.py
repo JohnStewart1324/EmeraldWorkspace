@@ -42,6 +42,7 @@ from app.infrastructure.models import (
     PortfolioAIUsageModel,
     RecurringPaymentPreferenceModel,
     SavingsGoalModel,
+    ConsentRecordModel,
     SecurityModel,
     SubscriptionModel,
 )
@@ -207,6 +208,7 @@ class SQLAlchemyAccountRepository:
             ImportFileModel,
             PortfolioAIUsageModel,
             SavingsGoalModel,
+            ConsentRecordModel,
         ):
             self._session.query(model).filter(model.owner_id == owner_id).delete(
                 synchronize_session=False

@@ -18,11 +18,16 @@
   user input, explain the blocker. Never claim a local-only change is deployed.
 - Deploy after a coherent verified change, not after each intermediate file edit.
 - Production frontend requests must use the HTTPS gateway
-  `https://n365mkczxj.execute-api.us-east-2.amazonaws.com`, never the HTTP
-  Beanstalk origin. Gateway configuration is in `infra/api-gateway-config.json`;
+  `https://n365mkczxj.execute-api.us-east-2.amazonaws.com`, never the Beanstalk
+  origin directly. Gateway configuration is in `infra/api-gateway-config.json`;
   reconcile it with `scripts/deploy-api-gateway.ps1`. Keep Cognito JWT authorization
   on financial API routes and CORS restricted to the existing website origin.
-  The origin hop remains HTTP (user-approved limitation); do not call it end-to-end TLS.
+- The gateway reaches the origin over HTTPS at `https://api.emeraldworkspace.com`
+  (ACM certificate). The origin's Classic Load Balancer accepts HTTPS only (port 80
+  disabled) with TLS 1.2 or newer, then forwards to the instance over private HTTP
+  inside the VPC. These listener and TLS settings live in the Beanstalk option
+  settings (`aws:elb:listener:443`, `aws:elb:listener:80`, `aws:elb:policies:tls12`);
+  change them there, never directly on the load balancer. See `infra/README.md`.
 - Cognito's sign-in, registration, and recovery screens are hosted separately from
   Amplify. For their visual branding, edit `infra/cognito/midas-hosted-ui.css`, run
   `scripts/deploy-cognito-theme.ps1`, and verify those live pages. The deployment

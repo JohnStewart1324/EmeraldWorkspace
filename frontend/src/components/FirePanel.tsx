@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type Inputs = { age: number; assets: number; savings: number; spending: number; income: number; returnRate: number; inflation: number; withdrawal: number; horizon: number };
 const defaults: Inputs = { age: 35, assets: 0, savings: 1000, spending: 50000, income: 0, returnRate: 7, inflation: 3, withdrawal: 4, horizon: 60 };
@@ -27,9 +27,23 @@ export function calculateFire(i: Inputs) {
   return { target, months, balance, progress: target > 0 ? Math.min(100, i.assets / target * 100) : 100 };
 }
 
-export function FirePanel() {
-  const [inputs, setInputs] = useState<Inputs>(defaults);
+export function FirePanel({ investmentValue, userScopeId }: { investmentValue: number; userScopeId: string | null }) {
+  const storageKey = `emerald-fire-assumptions:${userScopeId ?? "local-user"}`;
+  const [inputs, setInputs] = useState<Inputs>(() => {
+    const initial = { ...defaults, assets: investmentValue };
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+      if (!saved || typeof saved !== "object") return initial;
+      for (const field of fields) {
+        const value = saved[field.key];
+        // Round to cents: earlier versions could save float artifacts like 41631.759999999995.
+        if (typeof value === "number" && Number.isFinite(value) && value >= field.min && value <= field.max) initial[field.key] = Math.round(value * 100) / 100;
+      }
+    } catch { /* Use the initial assumptions if saved data is unavailable. */ }
+    return initial;
+  });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  useEffect(() => { try { window.localStorage.setItem(storageKey, JSON.stringify(inputs)); } catch { /* Storage may be unavailable. */ } }, [inputs, storageKey]);
   const result = useMemo(() => calculateFire(inputs), [inputs]);
   return <div className="flex flex-col gap-5">
     <section className="surface p-6">
@@ -42,7 +56,7 @@ export function FirePanel() {
       </div>
     </section>
     <section className="surface p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-ink-900">Your assumptions</h3><p className="text-sm text-ink-500">Amounts are in today's dollars.</p></div><button type="button" className="secondary-button" onClick={() => { setInputs(defaults); setDrafts({}); }}>Reset assumptions</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-ink-900">Your assumptions</h3><p className="text-sm text-ink-500">Amounts are in today's dollars. Your assumptions are saved on this device.</p></div><button type="button" className="secondary-button" onClick={() => { setInputs({ ...defaults, assets: investmentValue }); setDrafts({}); }}>Reset assumptions</button></div>
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">{fields.map(f => <label key={f.key} className="flex flex-col gap-1 text-sm text-ink-900"><span className="font-semibold">{f.label}</span><input className="w-full rounded border border-emerald-200 bg-transparent px-3 py-2 text-ink-900" type="number" min={f.min} max={f.max} step={f.step} value={drafts[f.key] ?? inputs[f.key]} onChange={e => { const value = e.target.value; setDrafts(d => ({ ...d, [f.key]: value })); const n = Number(value); if (value !== "" && Number.isFinite(n) && n >= f.min && n <= f.max) setInputs(old => ({ ...old, [f.key]: n })); }} onBlur={() => setDrafts(d => { const next = { ...d }; delete next[f.key]; return next; })} /><span className="text-xs text-ink-500">{f.hint}</span></label>)}</div>
       <p className="mt-5 text-sm text-ink-500">The target is annual spending minus other income, divided by the withdrawal rate. The projection assumes steady returns, monthly contributions that keep pace with inflation, and income available throughout retirement. It does not model market swings, changing expenses, or taxes separately. This is an estimate, not a guarantee.</p>
     </section>

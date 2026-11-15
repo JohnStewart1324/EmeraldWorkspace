@@ -6,6 +6,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
+import httpx
+
 from app.core.market_calendar import current_session, is_trading_day
 from app.domain.common import Money
 from app.domain.portfolio.entities import Holding, is_cash_equivalent
@@ -19,6 +21,8 @@ from app.infrastructure.market_data.yahoo_finance import (
 )
 
 _CENTS = Decimal("0.01")
+# Market data failures that mean "no quote for this symbol right now".
+_QUOTE_ERRORS = (MarketDataUnavailableError, httpx.HTTPError, ValueError, KeyError, TypeError)
 
 
 @dataclass(frozen=True)
@@ -212,7 +216,9 @@ class DailyGainService:
             for future in as_completed(futures):
                 try:
                     quote = future.result()
-                except MarketDataUnavailableError:
+                except _QUOTE_ERRORS:
+                    # One unpriceable symbol (delisted, private, unknown to
+                    # Yahoo) must never take down the whole dashboard.
                     continue
                 if quote is not None:
                     quotes[futures[future]] = quote
@@ -223,7 +229,7 @@ class DailyGainService:
         if callable(fetch_intraday) and not daily_only:
             try:
                 return _quote_from_intraday(fetch_intraday(symbol))
-            except MarketDataUnavailableError:
+            except _QUOTE_ERRORS:
                 # Securities without intraday bars (and pre-market requests
                 # that return no bars) fall back to the daily series.
                 pass
