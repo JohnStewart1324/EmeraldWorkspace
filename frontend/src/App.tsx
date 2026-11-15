@@ -23,6 +23,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { AccountDailyGains } from "./components/AccountDailyGains";
 import { AccountDetailsPanel } from "./components/AccountDetailsPanel";
+import { DividendIncomePanel } from "./components/DividendIncomePanel";
 import { AccountTabs } from "./components/AccountTabs";
 import { BackendErrorState } from "./components/BackendErrorState";
 import { CheckingActivityPanel } from "./components/CheckingActivityPanel";
@@ -36,6 +37,7 @@ import { LoadingPanel } from "./components/LoadingPanel";
 import { MetricCard } from "./components/MetricCard";
 import { HoldingsTable } from "./components/HoldingsTable";
 import { BudgetingPanel, getBudgetForAI } from "./components/BudgetingPanel";
+import { FirePanel } from "./components/FirePanel";
 import { PerformanceChart } from "./components/PerformanceChart";
 import { TransactionsTable } from "./components/TransactionsTable";
 import { ActivityPeriodFilter } from "./components/ActivityPeriodFilter";
@@ -108,7 +110,7 @@ import { subscriptionPlans } from "./lib/plans";
 import { trackPageView } from "./lib/analytics";
 import { activityWindowStartDate } from "./lib/activityPeriods";
 
-type View = "overview" | "budgeting" | "holdings" | "activity" | "subscriptions";
+type View = "overview" | "budgeting" | "holdings" | "activity" | "fire" | "subscriptions";
 type AccountSection = "details" | "privacy" | "subscription" | "interface";
 const SELECTED_ACCOUNT_STORAGE_KEY = "midas.selectedAccountId";
 const THEME_MODE_STORAGE_KEY = "midas.themeMode";
@@ -169,6 +171,7 @@ const views: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "budgeting", label: "Budgeting", icon: PiggyBank },
   { id: "holdings", label: "Holdings", icon: WalletCards },
   { id: "activity", label: "Activity", icon: Activity }
+  ,{ id: "fire", label: "FIRE", icon: ArrowUpRight }
   ,{ id: "subscriptions", label: "Subscriptions", icon: Repeat2 }
 ];
 
@@ -1745,6 +1748,10 @@ export default function App() {
                           <AccountDailyGains gains={dashboard.account_daily_gains} />
                         ) : null}
 
+                        {!selectedAccountId && dashboard.dividend_income?.length ? (
+                          <DividendIncomePanel income={dashboard.dividend_income} />
+                        ) : null}
+
                       </>
                     </div>
                   )
@@ -1790,6 +1797,8 @@ export default function App() {
                     <TransactionsTable key={selectedAccountId ?? "all"} transactions={detailTransactions} />
                   )
                 ) : null}
+
+                {activeView === "fire" ? <FirePanel /> : null}
 
                 {activeView === "subscriptions" && canViewSubscriptions ? (
                   <SubscriptionsPanel

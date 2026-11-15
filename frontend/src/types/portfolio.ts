@@ -58,6 +58,12 @@ export type PerformancePoint = {
   checking?: Money;
 };
 
+export type MonthlyIncome = {
+  /** Calendar month as YYYY-MM. */
+  month: string;
+  amount: Money;
+};
+
 export type PortfolioDashboard = {
   total_market_value: Money;
   total_cost_basis: Money;
@@ -70,6 +76,7 @@ export type PortfolioDashboard = {
   allocation: AllocationSlice[];
   performance: PerformancePoint[];
   account_daily_gains: AccountDailyGain[];
+  dividend_income?: MonthlyIncome[];
   last_updated_at: string | null;
   data_source: "database" | "import";
   accounts: Account[];

@@ -19,6 +19,7 @@ from app.core.market_calendar import is_trading_day, previous_trading_day
 from app.core.time import eastern_date
 from app.domain.accounts.entities import CASH_ACCOUNT_TYPES, BrokerageAccount, is_investment_account
 from app.domain.common import Money
+from app.domain.portfolio.income import MonthlyIncome, income_amount, is_investment_income
 from app.domain.portfolio.entities import (
     AllocationSlice,
     CheckingStatement,
@@ -40,6 +41,7 @@ from app.infrastructure.models import (
     MerchantCategoryRuleModel,
     PortfolioAIUsageModel,
     RecurringPaymentPreferenceModel,
+    SavingsGoalModel,
     SecurityModel,
     SubscriptionModel,
 )
@@ -204,6 +206,7 @@ class SQLAlchemyAccountRepository:
             IntegrationConnectionModel,
             ImportFileModel,
             PortfolioAIUsageModel,
+            SavingsGoalModel,
         ):
             self._session.query(model).filter(model.owner_id == owner_id).delete(
                 synchronize_session=False
@@ -348,7 +351,56 @@ class SQLAlchemyPortfolioReadRepository:
             allocation=allocation,
             performance=self._performance_points(account_id=account_id),
             last_updated_at=latest_as_of,
+            monthly_income=self._monthly_income(account_id=account_id),
         )
+
+    def _monthly_income(self, account_id: UUID | None = None, months: int = 12) -> tuple[MonthlyIncome, ...]:
+        """Dividend, interest and distribution income per calendar month.
+
+        Covers the trailing ``months`` months including the current one, with
+        zero-filled months so the series is always complete. Only investment
+        accounts count: checking-account interest is not portfolio income.
+        """
+        if account_id is not None:
+            account_ids = [account_id]
+        else:
+            account_ids = self._portfolio_value_account_ids()
+        account_types = dict(
+            self._session.execute(
+                select(AccountModel.id, AccountModel.account_type).where(AccountModel.id.in_(account_ids))
+            ).all()
+        ) if account_ids else {}
+        investment_ids = [key for key, kind in account_types.items() if is_investment_account(kind)]
+
+        today = eastern_date()
+        month_starts = []
+        year, month = today.year, today.month
+        for _ in range(months):
+            month_starts.append(date(year, month, 1))
+            year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+        month_starts.reverse()
+        totals = {start: Decimal("0") for start in month_starts}
+
+        if investment_ids:
+            rows = self._session.execute(
+                select(
+                    InvestmentTransactionModel.provider,
+                    InvestmentTransactionModel.transaction_type,
+                    InvestmentTransactionModel.description,
+                    InvestmentTransactionModel.trade_date,
+                    InvestmentTransactionModel.amount,
+                ).where(
+                    InvestmentTransactionModel.account_id.in_(investment_ids),
+                    InvestmentTransactionModel.trade_date >= month_starts[0],
+                    InvestmentTransactionModel.trade_date <= today,
+                )
+            ).all()
+            for provider, kind, description, trade_date, amount in rows:
+                if not is_investment_income(kind, description or ""):
+                    continue
+                key = date(trade_date.year, trade_date.month, 1)
+                totals[key] += income_amount(provider, Decimal(str(amount)))
+        return tuple(MonthlyIncome(month=start, amount=Money(totals[start]).rounded()) for start in month_starts)
 
     def list_holdings(self, account_id: UUID | None = None) -> list[Holding]:
         if account_id is not None:

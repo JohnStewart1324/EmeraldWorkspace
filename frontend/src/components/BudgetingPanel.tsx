@@ -1,25 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PiggyBank, Plus, Trash2 } from "lucide-react";
-import { formatDate, formatMoney } from "../lib/format";
+import { formatMoney } from "../lib/format";
 import { formatStatementPeriod, todayDateKey } from "../lib/activityPeriods";
 import { resolvedCheckingCategory } from "../lib/checkingActivity";
 import { formatAccountLabel } from "../lib/accounts";
 import { defaultBudgetCategories, SHARED_EXPENSE_CATEGORY_IDS } from "../lib/categoryConfig";
 import type { Account, CheckingStatement, Transaction } from "../types/portfolio";
 import { CheckingActivityPanel } from "./CheckingActivityPanel";
+import { GoalsPanel } from "./GoalsPanel";
+import { diffGoals, goalsToUpload, normalizeGoals, type SavingsGoal } from "../lib/goals";
+import { deleteGoal, fetchGoals, saveGoal } from "../lib/api";
 
 type IncomeMode = "post_tax" | "hourly";
 type IncomeFrequency = "monthly" | "annual" | "biweekly";
 type BudgetCategory = { id: string; name: string; percent: number; included: boolean };
-type BudgetGoal = {
-  id: string;
-  name: string;
-  amount: number;
-  startDate: string;
-  monthlyContribution: number;
-  contributedThisMonth: number;
-  contributedMonth: string;
-};
 
 type BudgetState = {
   incomeMode: IncomeMode;
@@ -28,7 +22,6 @@ type BudgetState = {
   hoursPerWeek: string;
   hourlyRate: string;
   categories: BudgetCategory[];
-  goals: BudgetGoal[];
 };
 
 type BudgetingPanelProps = {
@@ -55,38 +48,54 @@ const DEFAULT_STATE: BudgetState = {
   incomeFrequency: "annual",
   hoursPerWeek: "40",
   hourlyRate: "",
-  categories: defaultBudgetCategories(),
-  goals: []
+  categories: defaultBudgetCategories()
 };
-
-function resetGoalsForCurrentMonth(goals: BudgetGoal[]) {
-  const currentMonth = todayDateKey().slice(0, 7);
-  return goals.map((goal) => goal.contributedMonth === currentMonth
-    ? goal
-    : { ...goal, contributedThisMonth: 0, contributedMonth: currentMonth });
-}
 
 function storageKeyForScope(scopeId: string | null | undefined) {
   const scope = scopeId?.trim() || "overview";
   return `${STORAGE_KEY_PREFIX}:${scope}`;
 }
 
-function normalizeGoals(value: unknown) {
-  if (!Array.isArray(value)) return [];
-  return resetGoalsForCurrentMonth(value.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const goal = item as Partial<BudgetGoal>;
-    if (!goal.id || !goal.name) return [];
-    return [{
-      id: String(goal.id),
-      name: String(goal.name),
-      amount: Math.max(0, Number(goal.amount) || 0),
-      startDate: typeof goal.startDate === "string" && goal.startDate ? goal.startDate : todayDateKey(),
-      monthlyContribution: Math.max(0, Number(goal.monthlyContribution) || 0),
-      contributedThisMonth: Math.max(0, Number(goal.contributedThisMonth) || 0),
-      contributedMonth: typeof goal.contributedMonth === "string" ? goal.contributedMonth : todayDateKey().slice(0, 7)
-    } satisfies BudgetGoal];
-  }));
+// Goals used to live in this browser's budget data. They now sync through
+// the API per signed-in user; older browser goals wait here until uploaded.
+const PENDING_GOALS_PREFIX = "emerald.goals.pending";
+
+function pendingGoalsKey(scopeId: string | null | undefined) {
+  return `${PENDING_GOALS_PREFIX}:${scopeId?.trim() || "overview"}`;
+}
+
+/** Move browser-stored goals aside before the budget data is rewritten without them. */
+function setAsideBrowserGoals(scopeId: string | null | undefined) {
+  if (typeof window === "undefined") return;
+  try {
+    const saved = window.localStorage.getItem(storageKeyForScope(scopeId));
+    const legacy = saved ? (JSON.parse(saved) as { goals?: unknown }).goals : undefined;
+    if (!Array.isArray(legacy) || legacy.length === 0) return;
+    const pendingRaw = window.localStorage.getItem(pendingGoalsKey(scopeId));
+    const pending = pendingRaw ? JSON.parse(pendingRaw) : [];
+    const merged = [...(Array.isArray(pending) ? pending : []), ...legacy];
+    window.localStorage.setItem(pendingGoalsKey(scopeId), JSON.stringify(merged));
+  } catch {
+    // Unreadable browser data is ignored; server goals are unaffected.
+  }
+}
+
+function readPendingGoals(scopeId: string | null | undefined): SavingsGoal[] {
+  try {
+    const raw = window.localStorage.getItem(pendingGoalsKey(scopeId));
+    const goals = normalizeGoals(raw ? JSON.parse(raw) : [], todayDateKey());
+    return [...new Map(goals.map((goal) => [goal.id, goal])).values()];
+  } catch {
+    return [];
+  }
+}
+
+function clearPendingGoals(scopeId: string | null | undefined) {
+  try {
+    window.localStorage.removeItem(pendingGoalsKey(scopeId));
+  } catch {
+    // Nothing else to do; the next load retries.
+  }
 }
 
 function readInitialState(transactions: Transaction[] = [], scopeId: string | null = null): BudgetState {
@@ -97,7 +106,11 @@ function readInitialState(transactions: Transaction[] = [], scopeId: string | nu
     // when another account is selected in the same browser.
     const saved = window.localStorage.getItem(storageKeyForScope(scopeId));
     if (!saved) return { ...DEFAULT_STATE, categories: defaultBudgetCategories(transactions) };
-    const parsed = JSON.parse(saved) as Partial<BudgetState> & { annualSalary?: string; incomeMode?: IncomeMode | "salary" };
+    const { goals: _browserGoals, ...parsed } = JSON.parse(saved) as Partial<BudgetState> & {
+      annualSalary?: string;
+      incomeMode?: IncomeMode | "salary";
+      goals?: unknown;
+    };
     const savedCategories = Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : [];
     const hasOnlySharedCategories = savedCategories.length > 0 && savedCategories.every((category) => SHARED_EXPENSE_CATEGORY_IDS.has(category.id));
     return {
@@ -108,8 +121,7 @@ function readInitialState(transactions: Transaction[] = [], scopeId: string | nu
       incomeFrequency: parsed.incomeFrequency ?? "annual",
       categories: hasOnlySharedCategories
         ? savedCategories.map((category) => ({ ...category, included: category.included !== false }))
-        : defaultBudgetCategories(transactions),
-      goals: normalizeGoals(parsed.goals)
+        : defaultBudgetCategories(transactions)
     };
   } catch {
     return DEFAULT_STATE;
@@ -152,7 +164,14 @@ export function BudgetingPanel({
   comparisonMonthsByAccount = {},
   comparisonTransactions = []
 }: BudgetingPanelProps) {
-  const [state, setState] = useState<BudgetState>(() => readInitialState(comparisonTransactions, userScopeId));
+  const [state, setState] = useState<BudgetState>(() => {
+    setAsideBrowserGoals(userScopeId);
+    return readInitialState(comparisonTransactions, userScopeId);
+  });
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const [goalsLoading, setGoalsLoading] = useState(true);
+  const [goalsError, setGoalsError] = useState<string | null>(null);
+  const goalSaveQueues = useRef(new Map<string, Promise<unknown>>());
   const [comparisonAccountIds, setComparisonAccountIds] = useState<string[] | null>(null);
   const [comparisonMonth, setComparisonMonth] = useState("");
   const [comparisonVisible, setComparisonVisible] = useState(false);
@@ -161,15 +180,47 @@ export function BudgetingPanel({
     window.localStorage.setItem(storageKeyForScope(userScopeId), JSON.stringify(state));
   }, [userScopeId, state]);
 
+  const loadGoals = useCallback(async () => {
+    setGoalsLoading(true);
+    setGoalsError(null);
+    try {
+      let stored = await fetchGoals();
+      const toUpload = goalsToUpload(stored, readPendingGoals(userScopeId));
+      if (toUpload.length > 0) {
+        stored = [...stored, ...(await Promise.all(toUpload.map(saveGoal)))];
+      }
+      clearPendingGoals(userScopeId);
+      setGoals(stored);
+    } catch {
+      setGoalsError("Your goals couldn't be loaded. Check your connection and try again.");
+    } finally {
+      setGoalsLoading(false);
+    }
+  }, [userScopeId]);
+
   useEffect(() => {
-    const resetGoals = () => setState((current) => {
-      const goals = resetGoalsForCurrentMonth(current.goals);
-      return goals.every((goal, index) => goal === current.goals[index]) ? current : { ...current, goals };
+    void loadGoals();
+  }, [loadGoals]);
+
+  // Saves for one goal run in order so a slow request cannot overwrite a newer one.
+  function queueGoalWrite(goalId: string, write: () => Promise<unknown>) {
+    const previous = goalSaveQueues.current.get(goalId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(write);
+    goalSaveQueues.current.set(goalId, next);
+    return next;
+  }
+
+  function handleGoalsChange(next: SavingsGoal[]) {
+    const { saves, deletes } = diffGoals(goals, next);
+    setGoals(next);
+    const writes = [
+      ...saves.map((goal) => queueGoalWrite(goal.id, () => saveGoal(goal))),
+      ...deletes.map((id) => queueGoalWrite(id, () => deleteGoal(id)))
+    ];
+    Promise.all(writes).catch(() => {
+      void loadGoals().then(() => setGoalsError("A change couldn't be saved, so your goals were reloaded from your account."));
     });
-    resetGoals();
-    const timer = window.setInterval(resetGoals, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  }
 
   const annualIncome = state.incomeMode === "post_tax"
     ? numberValue(state.incomeAmount) * ({ annual: 1, monthly: 12, biweekly: 26 }[state.incomeFrequency])
@@ -315,44 +366,6 @@ export function BudgetingPanel({
       ...current,
       categories: current.categories.filter((category) => category.id !== id)
     }));
-  }
-
-  function addGoal() {
-    setState((current) => ({
-      ...current,
-      goals: [...current.goals, {
-        id: `goal-${Date.now()}`,
-        name: "New goal",
-        amount: 0,
-        startDate: todayDateKey(),
-        monthlyContribution: 0,
-        contributedThisMonth: 0,
-        contributedMonth: todayDateKey().slice(0, 7)
-      }]
-    }));
-  }
-
-  function updateGoal(id: string, update: Partial<BudgetGoal>) {
-    setState((current) => ({
-      ...current,
-      goals: current.goals.map((goal) => goal.id === id ? { ...goal, ...update } : goal)
-    }));
-  }
-
-  function removeGoal(id: string) {
-    setState((current) => ({ ...current, goals: current.goals.filter((goal) => goal.id !== id) }));
-  }
-
-  function goalCompletionDate(goal: BudgetGoal) {
-    const remaining = Math.max(0, goal.amount - goal.contributedThisMonth);
-    if (remaining <= 0) return todayDateKey();
-    if (goal.monthlyContribution <= 0) return null;
-    const months = Math.ceil(remaining / goal.monthlyContribution);
-    const start = new Date(`${goal.startDate}T12:00:00`);
-    const today = new Date(`${todayDateKey()}T12:00:00`);
-    const firstContribution = start > today ? start : today;
-    firstContribution.setMonth(firstContribution.getMonth() + Math.max(0, months - 1));
-    return `${firstContribution.getFullYear()}-${String(firstContribution.getMonth() + 1).padStart(2, "0")}-${String(firstContribution.getDate()).padStart(2, "0")}`;
   }
 
   return (
@@ -525,57 +538,13 @@ export function BudgetingPanel({
           </div>
         </section>
 
-        <section className="surface p-5" aria-labelledby="budget-goals-title">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 id="budget-goals-title" className="text-base font-semibold text-ink-900">Goals</h2>
-            <p className="mt-1 text-sm text-ink-500">Track savings goals and the monthly contribution rate needed to reach them.</p>
-          </div>
-          <button
-            type="button"
-            onClick={addGoal}
-            className="command-button h-9 w-9 justify-center p-0"
-            title="Add goal"
-            aria-label="Add goal"
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
-        </div>
-        {state.goals.length > 0 ? (
-          <div className="mt-4 grid gap-3 lg:grid-cols-2">
-            {state.goals.map((goal) => {
-              const completionDate = goalCompletionDate(goal);
-              const remaining = Math.max(0, goal.amount - goal.contributedThisMonth);
-              return (
-                <article key={goal.id} className="border border-ink-200 bg-ink-50/40 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <input aria-label="Goal name" value={goal.name} onChange={(event) => updateGoal(goal.id, { name: event.target.value })} className="min-w-0 flex-1 border border-ink-200 bg-panel px-3 py-2 text-sm font-semibold text-ink-900 focus:border-primary-400 focus:outline-none" />
-                    <button type="button" onClick={() => removeGoal(goal.id)} aria-label={`Remove ${goal.name}`} className="flex h-9 w-8 items-center justify-center text-ink-500 hover:text-loss"><Trash2 size={14} /></button>
-                  </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-500">Amount
-                      <input aria-label={`${goal.name} amount`} type="number" min="0" step="0.01" value={goal.amount} onChange={(event) => updateGoal(goal.id, { amount: Math.max(0, Number(event.target.value) || 0) })} className="mt-1 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900" />
-                    </label>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-500">Start date
-                      <input aria-label={`${goal.name} start date`} type="date" value={goal.startDate} onChange={(event) => updateGoal(goal.id, { startDate: event.target.value })} className="mt-1 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900" />
-                    </label>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-500">Monthly contribution goal
-                      <input aria-label={`${goal.name} monthly contribution goal`} type="number" min="0" step="0.01" value={goal.monthlyContribution} onChange={(event) => updateGoal(goal.id, { monthlyContribution: Math.max(0, Number(event.target.value) || 0) })} className="mt-1 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900" />
-                    </label>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-ink-500">Contributed this month
-                      <input aria-label={`${goal.name} contributed this month`} type="number" min="0" step="0.01" value={goal.contributedThisMonth} onChange={(event) => updateGoal(goal.id, { contributedThisMonth: Math.max(0, Number(event.target.value) || 0), contributedMonth: todayDateKey().slice(0, 7) })} className="mt-1 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900" />
-                    </label>
-                  </div>
-                  <div className="mt-4 grid gap-2 text-sm text-ink-600 sm:grid-cols-2">
-                    <div>Remaining: <span className="font-semibold tabular-nums text-ink-900">{formatMoney({ amount: remaining, currency: "USD" })}</span></div>
-                    <div>Estimated completion: <span className="font-semibold text-ink-900">{completionDate ? formatDate(completionDate) : "Set a monthly contribution"}</span></div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : <div className="mt-4 border border-dashed border-ink-200 px-4 py-6 text-center text-sm text-ink-500">No goals yet. Click Add goal to create one.</div>}
-        </section>
+        <GoalsPanel
+          goals={goals}
+          onChange={handleGoalsChange}
+          loading={goalsLoading}
+          error={goalsError}
+          onRetry={() => void loadGoals()}
+        />
       </div>
 
       {comparisonVisible && comparisonPeriod && false && <section className="surface p-5" aria-labelledby="budget-comparison-title">

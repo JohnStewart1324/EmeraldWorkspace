@@ -20,6 +20,7 @@ from app.interfaces.api.routes import (
     admin,
     billing,
     data_export,
+    goals,
     health,
     import_routes,
     integrations,
@@ -157,6 +158,7 @@ app.include_router(integrations.webhook_router, prefix="/api")
 for api_router in (
     accounts.router,
     data_export.router,
+    goals.router,
     portfolio.router,
     integrations.router,
     import_routes.router,

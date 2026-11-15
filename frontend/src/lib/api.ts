@@ -1,6 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
 import type { LinkTokenResponse, PortfolioDashboard, SyncSummary, Transaction, CheckingStatement, Account, PortfolioAIAnalysis, RecurringPaymentPreference, RecurringPaymentsResponse } from "../types/portfolio";
 import type { ActivityMonthOption } from "../lib/activityPeriods";
+import type { SavingsGoal } from "./goals";
 import type {
   CsvDirectorySettings,
   CsvImportSummary,
@@ -454,4 +455,65 @@ export function getErrorMessage(error: unknown) {
   }
   if (error instanceof Error) return error.message;
   return "Something went wrong.";
+}
+
+type GoalPayload = {
+  id: string;
+  name: string;
+  target: string;
+  target_month: string | null;
+  monthly_plan: string | null;
+  contributions: Array<{ id: string; date: string; amount: string; note?: string; kind?: "starting" }>;
+  created_at: string;
+};
+
+export function goalFromPayload(payload: GoalPayload): SavingsGoal {
+  return {
+    id: payload.id,
+    name: payload.name,
+    target: Number(payload.target),
+    targetMonth: payload.target_month,
+    monthlyPlan: payload.monthly_plan === null ? null : Number(payload.monthly_plan),
+    contributions: payload.contributions.map((entry) => ({
+      id: entry.id,
+      date: entry.date,
+      amount: Number(entry.amount),
+      ...(entry.note ? { note: entry.note } : {}),
+      ...(entry.kind ? { kind: entry.kind } : {})
+    })),
+    createdAt: payload.created_at
+  };
+}
+
+export function goalToPayload(goal: SavingsGoal): GoalPayload {
+  return {
+    id: goal.id,
+    name: goal.name,
+    target: goal.target.toFixed(2),
+    target_month: goal.targetMonth,
+    monthly_plan: goal.monthlyPlan === null ? null : goal.monthlyPlan.toFixed(2),
+    contributions: goal.contributions.map((entry) => ({
+      id: entry.id,
+      date: entry.date,
+      amount: entry.amount.toFixed(2),
+      ...(entry.note ? { note: entry.note } : {}),
+      ...(entry.kind ? { kind: entry.kind } : {})
+    })),
+    created_at: goal.createdAt
+  };
+}
+
+/** Savings goals belong to the signed-in user and sync across their devices. */
+export async function fetchGoals() {
+  const response = await api.get<GoalPayload[]>("/api/goals");
+  return response.data.map(goalFromPayload);
+}
+
+export async function saveGoal(goal: SavingsGoal) {
+  const response = await api.put<GoalPayload>(`/api/goals/${encodeURIComponent(goal.id)}`, goalToPayload(goal));
+  return goalFromPayload(response.data);
+}
+
+export async function deleteGoal(goalId: string) {
+  await api.delete(`/api/goals/${encodeURIComponent(goalId)}`);
 }

@@ -611,7 +611,12 @@ class PlaidFidelityAccessProvider:
             provider_transaction_id=transaction["investment_transaction_id"],
             provider_account_id=transaction["account_id"],
             provider_security_id=transaction.get("security_id"),
-            transaction_type=transaction.get("type") or transaction.get("subtype") or "unknown",
+            # The subtype ("qualified dividend", "interest", "dividend
+            # reinvestment") is the specific activity; the type is only its
+            # broad class ("cash", "buy"). Keep the more precise value.
+            transaction_type=normalize_account_type(
+                str(transaction.get("subtype") or transaction.get("type") or "unknown")
+            ),
             category=None,
             trade_date=_parse_date(transaction.get("date")) or eastern_date(),
             settle_date=_parse_date(transaction.get("settle_date")),

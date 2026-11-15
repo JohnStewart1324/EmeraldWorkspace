@@ -1191,6 +1191,24 @@ html[data-theme="dark"] .loading-status { color: #b9ddca; }
   text-transform: uppercase;
 }
 .account-daily-summary-table td { border-top: 1px solid #4f806744; color: #c9e5d6; font-size: .86rem; font-weight: 600; }
+.dividend-income-stats { display: flex; gap: 2rem; margin: 0; text-align: right; }
+.dividend-income-stats dt { color: #8fbbaa; font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.dividend-income-stats dd { margin: .2rem 0 0; color: #e7f7ef; font-size: .98rem; font-weight: 700; }
+.dividend-income-chart { height: 13rem; padding: .5rem .6rem .85rem; }
+.dividend-income-label { fill: #a8d8c0; font-size: .7rem; font-weight: 600; }
+.dividend-income-empty { margin: 0; padding: 1.4rem 1.1rem; color: #9eb8aa; font-size: .86rem; }
+.midas-workspace.theme-light .dividend-income-stats dt { color: #4f6f60; }
+.midas-workspace.theme-light .dividend-income-stats dd { color: #0b4f33; }
+.midas-workspace.theme-light .dividend-income-label { fill: #2f6b50; }
+.midas-workspace.theme-light .dividend-income-empty { color: #4f6f60; }
+@media (max-width: 640px) {
+  .dividend-income.surface .account-daily-summary-header { flex-direction: column; align-items: flex-start; gap: .75rem; }
+  .dividend-income-stats { gap: 1.5rem; text-align: left; }
+  /* Twelve amounts do not fit side by side on a phone; tap a bar for its value. */
+  .dividend-income-label { display: none; }
+  .dividend-income-chart { height: 10rem; }
+  .dividend-income-chart .recharts-cartesian-axis-tick-value { font-size: 10px; }
+}
 .account-daily-summary-table th:nth-child(n + 2),
 .account-daily-summary-table td:nth-child(n + 2) { text-align: right; }
 @media (max-width: 1100px) {
@@ -2441,3 +2459,62 @@ body[data-theme="light"] .admin-alert {
 .midas-workspace.theme-light .recharts-tooltip-label {
   color: #075d3a !important;
 }
+
+/* Savings goals */
+.goal-empty { border: 1px dashed #4f806777; }
+.goal-editor { border: 1px solid #4f806777; background: #0d1713; }
+.goal-label { display: block; color: #8fbbaa; font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.goal-optional { margin-left: .25rem; color: #6f9483; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.goal-input,
+.goal-money-input { display: flex; width: 100%; margin-top: .3rem; border: 1px solid #4f806777; background: #111916; color: #e7f7ef; font-size: .9rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
+.goal-input { height: 2.4rem; padding: 0 .75rem; }
+.goal-money-input { align-items: center; height: 2.4rem; padding-left: .7rem; }
+.goal-money-input > span { color: #8fbbaa; font-weight: 600; }
+.goal-money-input input { min-width: 0; flex: 1; height: 100%; padding: 0 .6rem 0 .3rem; border: 0; background: transparent; color: inherit; font-variant-numeric: tabular-nums; }
+.goal-input:focus,
+.goal-money-input:focus-within { border-color: #62d6a0; outline: 2px solid #62d6a033; outline-offset: 0; }
+.goal-money-input input:focus { outline: none; }
+.goal-segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid #4f806777; }
+.goal-segmented button { padding: .45rem .85rem; color: #a8d8c0; font-size: .8rem; font-weight: 600; }
+.goal-segmented button + button { border-left: 1px solid #4f806777; }
+.goal-segmented button.is-active { background: #62d6a024; color: #e7f7ef; box-shadow: inset 0 -2px 0 #62d6a0; }
+.goal-preview { border-left: 3px solid #62d6a0; background: #62d6a012; padding: .6rem .8rem; color: #c9e5d6; font-size: .86rem; }
+.goal-card { border: 1px solid #4f806766; background: #0d1713; }
+.goal-card.is-complete { border-color: #62d6a088; }
+.goal-status { display: inline-flex; align-items: center; gap: .25rem; margin-top: .3rem; padding: .1rem .45rem; border: 1px solid #4f806777; color: #9eb8aa; font-size: .68rem; font-weight: 700; }
+.goal-status-on_track,
+.goal-status-complete { border-color: #62d6a066; background: #62d6a01f; color: #8fe8bf; }
+.goal-status-overdue { border-color: #ff8b8066; background: #ff8b801a; color: #ffb1a9; }
+.goal-icon-button { display: inline-flex; height: 2rem; width: 2rem; align-items: center; justify-content: center; color: #8fbbaa; }
+.goal-icon-button:hover { color: #e7f7ef; }
+.goal-progress { position: relative; height: .55rem; overflow: hidden; background: #4f806744; }
+.goal-progress > span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #2bb57c, #62d6a0); transition: width .3s ease; }
+.goal-progress-small { height: .3rem; }
+.goal-confirm { border: 1px solid #ff8b8055; background: #ff8b8014; color: #ffd2cd; }
+.goal-danger-button { display: inline-flex; align-items: center; border: 1px solid #d9534f; background: #d9534f; color: #fff; font-weight: 600; }
+.goal-danger-button:hover { filter: brightness(1.08); }
+.midas-workspace.theme-light .goal-empty { border-color: #b5d8c6; }
+.midas-workspace.theme-light .goal-editor,
+.midas-workspace.theme-light .goal-card { border-color: #cfe9dc; background: #f8fcfa; }
+.midas-workspace.theme-light .goal-card.is-complete { border-color: #6fcf9f; }
+.midas-workspace.theme-light .goal-label { color: #4f6f60; }
+.midas-workspace.theme-light .goal-optional { color: #7a9688; }
+.midas-workspace.theme-light .goal-input,
+.midas-workspace.theme-light .goal-money-input { border-color: #b5d8c6; background: #ffffff; color: #111111; }
+.midas-workspace.theme-light .goal-money-input > span { color: #4f6f60; }
+.midas-workspace.theme-light .goal-input:focus,
+.midas-workspace.theme-light .goal-money-input:focus-within { border-color: #1fab75; outline-color: #1fab7533; }
+.midas-workspace.theme-light .goal-segmented { border-color: #b5d8c6; }
+.midas-workspace.theme-light .goal-segmented button { color: #2f6b50; }
+.midas-workspace.theme-light .goal-segmented button + button { border-left-color: #b5d8c6; }
+.midas-workspace.theme-light .goal-segmented button.is-active { background: #1fab751a; color: #0b4f33; box-shadow: inset 0 -2px 0 #1fab75; }
+.midas-workspace.theme-light .goal-preview { border-left-color: #1fab75; background: #1fab7512; color: #1f3d30; }
+.midas-workspace.theme-light .goal-status { border-color: #cfe9dc; color: #4f6f60; }
+.midas-workspace.theme-light .goal-status-on_track,
+.midas-workspace.theme-light .goal-status-complete { border-color: #8fd9b4; background: #1fab7514; color: #0b6b44; }
+.midas-workspace.theme-light .goal-status-overdue { border-color: #f0a39b; background: #d9534f12; color: #a8322b; }
+.midas-workspace.theme-light .goal-icon-button { color: #4f6f60; }
+.midas-workspace.theme-light .goal-icon-button:hover { color: #0b4f33; }
+.midas-workspace.theme-light .goal-progress { background: #e3f2ea; }
+.midas-workspace.theme-light .goal-progress > span { background: linear-gradient(90deg, #1fab75, #4ccb94); }
+.midas-workspace.theme-light .goal-confirm { border-color: #f0a39b; background: #fdf1f0; color: #7a2520; }

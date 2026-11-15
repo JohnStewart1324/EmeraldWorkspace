@@ -109,6 +109,8 @@ class PortfolioSnapshot:
     allocation: list[AllocationSlice]
     performance: list[PerformancePoint]
     last_updated_at: datetime | None
+    # Dividend/interest income per month, oldest first (investment accounts).
+    monthly_income: tuple = ()
 
 
 @dataclass(frozen=True)

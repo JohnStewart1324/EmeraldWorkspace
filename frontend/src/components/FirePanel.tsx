@@ -1,0 +1,50 @@
+import { useMemo, useState } from "react";
+
+type Inputs = { age: number; assets: number; savings: number; spending: number; income: number; returnRate: number; inflation: number; withdrawal: number; horizon: number };
+const defaults: Inputs = { age: 35, assets: 0, savings: 1000, spending: 50000, income: 0, returnRate: 7, inflation: 3, withdrawal: 4, horizon: 60 };
+const fields: { key: keyof Inputs; label: string; hint: string; min: number; max: number; step: number }[] = [
+  { key: "age", label: "Current age", hint: "Your age today", min: 0, max: 100, step: 1 },
+  { key: "assets", label: "Invested assets ($)", hint: "Assets available to fund retirement", min: 0, max: 1000000000, step: 1000 },
+  { key: "savings", label: "Monthly investments ($)", hint: "Amount added each month until FIRE", min: 0, max: 10000000, step: 100 },
+  { key: "spending", label: "Annual retirement spending ($)", hint: "Include taxes, healthcare and housing", min: 0, max: 100000000, step: 1000 },
+  { key: "income", label: "Other annual retirement income ($)", hint: "Reliable income available from the start of retirement", min: 0, max: 100000000, step: 1000 },
+  { key: "returnRate", label: "Annual investment return (%)", hint: "Before inflation; returns are not guaranteed", min: -10, max: 30, step: 0.1 },
+  { key: "inflation", label: "Annual inflation (%)", hint: "Used to express results in today's dollars", min: 0, max: 20, step: 0.1 },
+  { key: "withdrawal", label: "Withdrawal rate (%)", hint: "Annual portfolio withdrawal as a share of assets", min: 0.1, max: 10, step: 0.1 },
+  { key: "horizon", label: "Years to look ahead", hint: "Projection limit", min: 1, max: 100, step: 1 }
+];
+const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+
+export function calculateFire(i: Inputs) {
+  const target = Math.max(0, i.spending - i.income) / (i.withdrawal / 100);
+  const realMonthly = Math.pow((1 + i.returnRate / 100) / (1 + i.inflation / 100), 1 / 12) - 1;
+  let balance = i.assets;
+  let months: number | null = balance >= target ? 0 : null;
+  for (let m = 1; m <= Math.floor(i.horizon * 12); m++) {
+    balance = balance * (1 + realMonthly) + i.savings;
+    if (months === null && balance >= target) months = m;
+  }
+  return { target, months, balance, progress: target > 0 ? Math.min(100, i.assets / target * 100) : 100 };
+}
+
+export function FirePanel() {
+  const [inputs, setInputs] = useState<Inputs>(defaults);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const result = useMemo(() => calculateFire(inputs), [inputs]);
+  return <div className="flex flex-col gap-5">
+    <section className="surface p-6">
+      <h2 className="text-xl font-semibold text-ink-900">Your path to financial independence</h2>
+      <p className="mt-2 text-sm text-ink-500">Explore when your investments could support your retirement spending. Adjust the assumptions to see how your plan changes.</p>
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        <div><p className="text-sm text-ink-500">Your FIRE target</p><p className="text-2xl font-semibold text-ink-900">{money(result.target)}</p></div>
+        <div><p className="text-sm text-ink-500">Estimated time to FIRE</p><p className="text-2xl font-semibold text-ink-900">{result.months === null ? `Beyond ${inputs.horizon} years` : result.months === 0 ? "Already at target" : `${Math.floor(result.months / 12)} years, ${result.months % 12} months`}</p><p className="text-sm text-ink-500">{result.months !== null && result.months > 0 ? `About age ${(inputs.age + result.months / 12).toFixed(1)}` : ""}</p></div>
+        <div><p className="text-sm text-ink-500">Current progress</p><p className="text-2xl font-semibold text-ink-900">{result.progress.toFixed(1)}%</p><p className="text-sm text-ink-500">Projected after {inputs.horizon} years: {money(result.balance)}</p></div>
+      </div>
+    </section>
+    <section className="surface p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-ink-900">Your assumptions</h3><p className="text-sm text-ink-500">Amounts are in today's dollars.</p></div><button type="button" className="secondary-button" onClick={() => { setInputs(defaults); setDrafts({}); }}>Reset assumptions</button></div>
+      <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">{fields.map(f => <label key={f.key} className="flex flex-col gap-1 text-sm text-ink-900"><span className="font-semibold">{f.label}</span><input className="w-full rounded border border-emerald-200 bg-transparent px-3 py-2 text-ink-900" type="number" min={f.min} max={f.max} step={f.step} value={drafts[f.key] ?? inputs[f.key]} onChange={e => { const value = e.target.value; setDrafts(d => ({ ...d, [f.key]: value })); const n = Number(value); if (value !== "" && Number.isFinite(n) && n >= f.min && n <= f.max) setInputs(old => ({ ...old, [f.key]: n })); }} onBlur={() => setDrafts(d => { const next = { ...d }; delete next[f.key]; return next; })} /><span className="text-xs text-ink-500">{f.hint}</span></label>)}</div>
+      <p className="mt-5 text-sm text-ink-500">The target is annual spending minus other income, divided by the withdrawal rate. The projection assumes steady returns, monthly contributions that keep pace with inflation, and income available throughout retirement. It does not model market swings, changing expenses, or taxes separately. This is an estimate, not a guarantee.</p>
+    </section>
+  </div>;
+}

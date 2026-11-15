@@ -25,6 +25,7 @@ from app.infrastructure.models import (
     IntegrationConnectionModel,
     InvestmentTransactionModel,
     PortfolioAIUsageModel,
+    SavingsGoalModel,
     SecurityModel,
 )
 from app.infrastructure.storage import build_object_storage
@@ -43,6 +44,7 @@ _EXPORT_MODELS = (
     IntegrationConnectionModel,
     InvestmentTransactionModel,
     PortfolioAIUsageModel,
+    SavingsGoalModel,
     SecurityModel,
 )
 _SENSITIVE_COLUMNS = {"encrypted_access_token"}

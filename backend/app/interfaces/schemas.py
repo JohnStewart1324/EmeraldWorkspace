@@ -203,6 +203,11 @@ def _reconcile_latest_performance(
     return points
 
 
+class MonthlyIncomeResponse(BaseModel):
+    month: str  # YYYY-MM
+    amount: MoneyResponse
+
+
 class AccountDailyGainResponse(BaseModel):
     account_id: UUID
     account_name: str
@@ -224,6 +229,7 @@ class PortfolioDashboardResponse(BaseModel):
     account_daily_gains: list[AccountDailyGainResponse]
     last_updated_at: datetime | None
     data_source: str = Field(description="import or database")
+    dividend_income: list[MonthlyIncomeResponse] = Field(default_factory=list)
     accounts: list[AccountResponse] = Field(default_factory=list)
 
     @classmethod
@@ -329,6 +335,13 @@ class PortfolioDashboardResponse(BaseModel):
             last_updated_at=snapshot.last_updated_at,
             data_source=data_source,
             accounts=accounts or [],
+            dividend_income=[
+                MonthlyIncomeResponse(
+                    month=entry.month.strftime("%Y-%m"),
+                    amount=MoneyResponse.from_domain(entry.amount),
+                )
+                for entry in snapshot.monthly_income
+            ],
         )
 
 

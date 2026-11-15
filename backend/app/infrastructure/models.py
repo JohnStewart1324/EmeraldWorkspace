@@ -77,6 +77,27 @@ class PrivacyRequestModel(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class SavingsGoalModel(UserOwned, Base):
+    """A user's savings goal. Keyed by owner and the client-generated goal id,
+    so ids can never collide with or address another user's goals."""
+
+    __tablename__ = "savings_goals"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    goal_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    target: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    target_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    monthly_plan: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # Dated deposits/withdrawals: [{id, date, amount, note?, kind?}].
+    contributions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_on: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class RecurringPaymentPreferenceModel(UserOwned, Base):
     """A user's explicit Bills/Subscriptions choice for one recurring stream."""
 

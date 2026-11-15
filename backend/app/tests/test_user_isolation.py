@@ -439,3 +439,96 @@ def test_unverified_email_cannot_claim_admin_access(authenticated_api, monkeypat
     )
 
     assert response.status_code == 403
+
+
+def _goal(goal_id="goal-trip", name="Trip", **changes):
+    body = {
+        "id": goal_id, "name": name, "target": "3000.00", "target_month": "2027-06", "monthly_plan": None,
+        "created_at": "2026-11-14",
+        "contributions": [
+            {"id": "entry-start", "date": "2026-11-14", "amount": "500.00", "note": "Starting balance", "kind": "starting"},
+            {"id": "entry-1", "date": "2026-11-15", "amount": "125.50"},
+        ],
+    }
+    body.update(changes)
+    return body
+
+
+def test_savings_goals_are_private_to_each_signed_in_user(authenticated_api):
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    bob = {"Authorization": f"Bearer {token('bob')}"}
+
+    created = client.put("/api/goals/goal-trip", json=_goal(), headers=alice)
+    assert created.status_code == 200
+    assert created.json()["contributions"][1]["amount"] == "125.50"
+
+    assert client.get("/api/goals", headers=bob).json() == []
+    # Reusing Alice's id gives Bob his own goal; it never overwrites hers.
+    assert client.put("/api/goals/goal-trip", json=_goal(name="Bob's trip", target="10.00"), headers=bob).status_code == 200
+    # Bob deleting that id removes only his goal.
+    assert client.delete("/api/goals/goal-trip", headers=bob).status_code == 204
+
+    alice_goals = client.get("/api/goals", headers=alice).json()
+    assert [goal["name"] for goal in alice_goals] == ["Trip"]
+    assert alice_goals[0]["target"] == "3000.00"
+    assert client.get("/api/goals", headers=bob).json() == []
+
+
+def test_savings_goal_updates_replace_the_stored_goal(authenticated_api):
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    client.put("/api/goals/goal-trip", json=_goal(), headers=alice)
+
+    updated = _goal(name="Japan trip", target_month=None, monthly_plan="350.00", contributions=[])
+    assert client.put("/api/goals/goal-trip", json=updated, headers=alice).status_code == 200
+
+    [goal] = client.get("/api/goals", headers=alice).json()
+    assert goal["name"] == "Japan trip"
+    assert goal["target_month"] is None and goal["monthly_plan"] == "350.00"
+    assert goal["contributions"] == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "   "},
+        {"target": "0"},
+        {"target_month": "2027-13"},
+        {"monthly_plan": "100.00"},  # both plans at once
+        {"contributions": [{"id": "x", "date": "2026-11-14", "amount": "0"}]},
+        {"contributions": [{"id": "../x", "date": "2026-11-14", "amount": "5"}]},
+    ],
+)
+def test_invalid_savings_goals_are_rejected(authenticated_api, changes):
+    client, token, _ = authenticated_api
+    response = client.put(
+        "/api/goals/goal-trip", json=_goal(**changes), headers={"Authorization": f"Bearer {token('alice')}"}
+    )
+    assert response.status_code == 422
+
+
+def test_goal_id_in_body_must_match_the_url(authenticated_api):
+    client, token, _ = authenticated_api
+    response = client.put("/api/goals/other", json=_goal(), headers={"Authorization": f"Bearer {token('alice')}"})
+    assert response.status_code == 400
+
+
+def test_savings_goals_require_sign_in(authenticated_api):
+    client, _, _ = authenticated_api
+    assert client.get("/api/goals").status_code == 401
+
+
+def test_deleting_owner_data_removes_their_goals_only(authenticated_api, engine):
+    client, token, settings = authenticated_api
+    client.put("/api/goals/goal-trip", json=_goal(), headers={"Authorization": f"Bearer {token('alice')}"})
+    client.put("/api/goals/goal-trip", json=_goal(), headers={"Authorization": f"Bearer {token('bob')}"})
+    alice = authentication.verify_identity_token(token(), settings)
+
+    from app.infrastructure.repositories import SQLAlchemyAccountRepository
+
+    with UserSession(engine, owner_id=alice.owner_id, autoflush=False) as session:
+        SQLAlchemyAccountRepository(session).delete_owner_data()
+
+    assert client.get("/api/goals", headers={"Authorization": f"Bearer {token('alice')}"}).json() == []
+    assert len(client.get("/api/goals", headers={"Authorization": f"Bearer {token('bob')}"}).json()) == 1
