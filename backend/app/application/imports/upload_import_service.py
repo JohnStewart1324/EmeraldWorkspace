@@ -139,6 +139,11 @@ class UploadImportService:
                     files.append((path.name, path.read_bytes()))
                 except OSError:
                     continue
+        if not files:
+            # An empty watch folder means "nothing new", not a user error.
+            return CsvBatchImportSummary(
+                files_processed=0, accounts=0, securities=0, holdings=0, transactions=0, files=[]
+            )
         return self.upload_and_import(files)
 
     def _ingest_one(

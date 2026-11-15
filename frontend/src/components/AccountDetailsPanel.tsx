@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Mail, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Mail, ShieldCheck, Trash2, X } from "lucide-react";
 import { createPrivacyRequest, fetchPrivacyRequests, type PrivacyRequestRecord } from "../lib/api";
 import {
   changeCognitoPassword,
@@ -144,6 +144,7 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
         <div className={`account-action-notice ${notice.tone === "error" ? "error" : "success"}`} role="status">
           {notice.tone === "error" ? <AlertTriangle size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}
           <span>{notice.text}</span>
+          <button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><X size={16} aria-hidden="true" /></button>
         </div>
       ) : null}
 

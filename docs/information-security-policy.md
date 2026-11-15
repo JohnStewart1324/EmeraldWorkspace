@@ -30,11 +30,16 @@ Vendors and integration providers must be approved before processing production 
 
 - Production access requires an individual account; shared accounts are prohibited.
 - Access is granted according to job responsibility and least privilege.
-- Administrative and production access must use strong authentication and, where supported, multi-factor authentication.
+- **Centralized identity.** Consumer accounts are managed in Amazon Cognito. Team access to AWS is granted only as an invited project team member through AWS Settings (no IAM users or long-lived access keys). Third-party consoles holding consumer data (Plaid, Stripe, GitHub) use individual accounts.
+- **Multi-factor authentication, consumers.** The consumer application where Plaid Link is deployed requires authenticator-app (TOTP) MFA at sign-in through Cognito.
+- **Multi-factor authentication, internal systems.** MFA is required on every account that can access systems storing or processing consumer data: the AWS project sign-in, Plaid Dashboard, Stripe Dashboard, GitHub, and the email account used for account recovery. MFA status is confirmed in each quarterly access review.
 - Financial API routes require a valid authenticated token and fail closed when authentication is missing or invalid.
 - User data access is scoped to the authenticated owner. Administrative access is restricted to authorized administrators and is reviewed at least quarterly.
-- Access is removed promptly when a team member changes role or leaves the project.
+- **Access changes and de-provisioning.** When a team member leaves or changes role, access is removed or reduced the same day by following the offboarding procedure in `docs/security-operations.md`. Removing a team member from the AWS project revokes their AWS access centrally; vendor console seats are removed in the same procedure and the change is recorded in the access-review evidence.
+- **Periodic access reviews.** All production, console, and administrator access, including MFA status, is reviewed at least quarterly and recorded in `docs/security-evidence/access-review-YYYY-MM-DD.md`.
 - Credentials, signing keys, API keys, database passwords, and deployment secrets must be stored in an approved secret manager or protected environment configuration, never in Git.
+- **Tokens and certificates.** Authentication uses short-lived, signed Cognito JWTs validated against Cognito's published keys on every request. Provider access tokens are encrypted at rest. Public endpoints use certificates issued by AWS Certificate Manager.
+- **Zero trust.** No request is trusted because of its network location: every financial API request is authenticated and authorized individually, the origin rejects requests that do not arrive through the API gateway (shared origin-verification secret), data access is scoped per user in the database session, and services run with least-privilege roles.
 
 ## 4. Data protection and privacy
 
@@ -45,11 +50,23 @@ Vendors and integration providers must be approved before processing production 
 - Uploaded source statements and exported financial data must remain private and must not be published as website assets.
 - Data is collected and retained only for documented product functions, legal obligations, security, support, and user-requested exports.
 - Users may request export or deletion of their data through the supported account controls. Deletion must include associated financial records and stored source files, subject to documented backup-retention limits.
+- **Consent.** Consent is obtained before data is collected and is tracked in an append-only consent log (`consent_records`): document or purpose, version, granted or withdrawn, source, and time. Users accept the current Terms of Service and Privacy Policy in the application, and a new version requires fresh acceptance. Plaid data-sharing consent is recorded by the server when a user completes Plaid Link and when a connection is removed. Users can view their consent history under Data & Privacy, and it is included in data exports.
 
 ## 5. Vulnerability and change management
 
 - Dependencies, base images, runtimes, and deployment platforms are reviewed regularly and updated according to risk.
-- Critical and high-severity vulnerabilities affecting production are triaged promptly, with remediation or a documented compensating control.
+- **Vulnerability scanning.** Python and npm dependencies are scanned (pip-audit, npm audit) and the repository is scanned for secrets (Gitleaks) on every pull request, every push to `main`, and weekly on a schedule. Dependabot opens update and security pull requests weekly.
+- **Patching SLA.** Identified vulnerabilities affecting production are remediated, or covered by a documented compensating control and exception, within these deadlines from identification:
+
+  | Severity (CVSS) | Remediation deadline |
+  | --- | --- |
+  | Critical (9.0–10.0) | 7 days |
+  | High (7.0–8.9) | 30 days |
+  | Medium (4.0–6.9) | 90 days |
+  | Low (0.1–3.9) | 180 days, or next scheduled update |
+
+  Each finding is tracked with its identification date, severity, owner, and resolution date in the dependency-review evidence.
+- **End-of-life (EOL) software.** Software in production and the build chain (language runtimes, database engine, hosting platform, desktop runtime) is listed in `infra/runtime-inventory.json`. An automated check (`scripts/check-eol.py`, run weekly in CI) compares it with published end-of-life dates, fails on EOL software, and warns 120 days in advance. EOL software must be upgraded before its end-of-life date; if that is impossible, an exception with compensating controls and an upgrade date is required. The inventory is reviewed quarterly.
 - Changes to authentication, authorization, financial-data handling, integrations, infrastructure, or deployment scripts require code review and automated tests before release.
 - Production changes must be deployed through the approved deployment workflow and verified using health checks and a live smoke test.
 - Security-sensitive changes must include a rollback plan and must not bypass database backup or migration safeguards.

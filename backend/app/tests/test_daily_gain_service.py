@@ -249,3 +249,30 @@ def test_unavailable_quote_with_no_history_is_zero() -> None:
     summary = DailyGainService(FakeProvider()).summarize([holding], now=SATURDAY_NOON)
 
     assert summary.holding_gains[holding.id].amount.amount == Decimal("0")
+
+
+def test_an_unknown_symbol_does_not_break_the_whole_summary() -> None:
+    import httpx
+
+    class YahooRejectingOneSymbol(FakeProvider):
+        def fetch_intraday_security(self, symbol: str) -> SecurityMarketSnapshot:
+            if symbol == "BLUH":
+                request = httpx.Request("GET", "https://query1.finance.yahoo.com/v8/finance/chart/BLUH")
+                raise httpx.HTTPStatusError("404", request=request, response=httpx.Response(404, request=request))
+            return super().fetch_intraday_security(symbol)
+
+        def fetch_security(self, symbol: str, range_: str = "5d") -> SecurityMarketSnapshot:
+            if symbol == "BLUH":
+                request = httpx.Request("GET", "https://query1.finance.yahoo.com/v8/finance/chart/BLUH")
+                raise httpx.HTTPStatusError("404", request=request, response=httpx.Response(404, request=request))
+            return super().fetch_security(symbol, range_)
+
+    good = _holding("XLI", "10", as_of=SATURDAY_NOON)
+    unknown = _holding("BLUH", "5", as_of=SATURDAY_NOON)
+    summary = DailyGainService(YahooRejectingOneSymbol(intraday={"XLI": XLI_FRIDAY})).summarize(
+        [good, unknown], now=SATURDAY_NOON
+    )
+
+    assert summary.holding_gains[good.id].amount.amount == Decimal("-6.60")
+    assert summary.holding_gains[unknown.id].amount.amount == Decimal("0")
+    assert "BLUH" not in summary.current_prices

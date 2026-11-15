@@ -1,0 +1,19 @@
+# Weekly dependency update pull requests; security updates are opened as soon
+# as GitHub publishes an advisory (enable "Dependabot security updates" in the
+# repository's Settings > Code security).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

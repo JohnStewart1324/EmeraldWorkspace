@@ -11,6 +11,7 @@ import {
   syncFidelity
 } from "../lib/api";
 import type { SyncSummary } from "../types/portfolio";
+import { plaidExitMessage } from "../lib/plaidExit";
 
 type FidelityAccessPanelProps = {
   onSynced: () => Promise<void>;
@@ -173,11 +174,11 @@ export function FidelityAccessPanel({
       }
     };
 
-  const handlePlaidExit: PlaidLinkOnExit = (error) => {
+  const handlePlaidExit: PlaidLinkOnExit = (error, metadata) => {
       setBusy(false);
       setAutoOpen(false);
       updatingConnectionRef.current = null;
-      setMessage(error?.display_message || "Plaid connection was canceled.");
+      setMessage(plaidExitMessage(error, metadata?.institution?.name));
     };
 
   useEffect(() => () => {

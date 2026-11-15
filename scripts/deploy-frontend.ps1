@@ -138,9 +138,20 @@ do {
 } while ($true)
 
 $website = "https://$Branch.$($app.app.defaultDomain)/"
-$live = Invoke-WebRequest -Uri $website -Headers @{ "Cache-Control" = "no-cache" } -UseBasicParsing
+# Amplify reports SUCCEED a little before its CDN serves the new index.html,
+# so poll (with a cache-busting query) before treating old assets as a failure.
+$liveDeadline = [DateTime]::UtcNow.AddMinutes(3)
+do {
+    $live = Invoke-WebRequest -Uri ($website + "?v=" + [Guid]::NewGuid().ToString("N")) -Headers @{ "Cache-Control" = "no-cache" } -UseBasicParsing
+    $missingAssets = @($expectedAssets | Where-Object { -not $live.Content.Contains($_) })
+    if ($missingAssets.Count -eq 0) { break }
+    if ([DateTime]::UtcNow -ge $liveDeadline) {
+        throw "Deployment $jobId succeeded, but after 3 minutes the live page still does not reference the new build: $($missingAssets -join ', ')"
+    }
+    Write-Host "Waiting for the CDN to serve the new build..."
+    Start-Sleep -Seconds 10
+} while ($true)
 foreach ($asset in $expectedAssets) {
-    if (-not $live.Content.Contains($asset)) { throw "Deployment succeeded, but the live page still references older assets: $asset" }
     $assetResponse = Invoke-WebRequest -Uri ($website + $asset) -UseBasicParsing
     $assetPath = Join-Path $distDirectory $asset
     # Verify the deployed bytes too, not just a successful HTML response.

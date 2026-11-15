@@ -277,7 +277,7 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="min-w-full table-fixed text-left text-sm">
+          <table className="holdings-table min-w-full table-fixed text-left text-sm">
             <thead className="bg-ink-50 text-xs uppercase tracking-wide text-ink-500">
               <tr>
                 <th className="w-40 px-5 py-3 font-semibold">
@@ -431,7 +431,7 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
                     }`}
                     onClick={clickable ? () => onSelectHolding?.(holding) : undefined}
                   >
-                    <td className="px-5 py-4">
+                    <td className="hc-symbol px-5 py-4">
                       {clickable ? (
                         <button
                           type="button"
@@ -449,7 +449,7 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
                         <div className="font-semibold text-ink-900">{holding.symbol}</div>
                       )}
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="hc-name px-5 py-4">
                       <div className="truncate text-ink-900" title={holding.security_name}>
                         {holding.security_name}
                       </div>
@@ -457,13 +457,13 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
                         {holding.security_type.replace("_", " ")}
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-right tabular-nums text-ink-900">
+                    <td className="hc-qty px-5 py-4 text-right tabular-nums text-ink-900" data-label="Qty">
                       {formatQuantity(holding.quantity)}
                     </td>
-                    <td className="px-5 py-4 text-right tabular-nums text-ink-900">
+                    <td className="hc-price px-5 py-4 text-right tabular-nums text-ink-900" data-label="Price">
                       {formatMoney(holding.price)}
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="hc-today px-5 py-4 text-right" data-label="Today">
                       <div className={gainTone(holding.daily_gain_loss.amount)}>
                         {formatMoney(holding.daily_gain_loss)}
                       </div>
@@ -473,7 +473,7 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
                         {formatPercent(holding.daily_gain_loss_percent)}
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="hc-change px-5 py-4 text-right" data-label="Change">
                       <div className={gainTone(holding.price_change?.amount ?? 0)}>
                         {formatMoney(
                           holding.price_change ?? {
@@ -490,13 +490,13 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
                         {formatPercent(holding.price_change_percent ?? 0)}
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-right tabular-nums font-semibold text-ink-900">
+                    <td className="hc-value px-5 py-4 text-right tabular-nums font-semibold text-ink-900">
                       {formatMoney(holding.market_value)}
                     </td>
-                    <td className="px-5 py-4 text-right tabular-nums text-ink-900">
+                    <td className="hc-pct px-5 py-4 text-right tabular-nums text-ink-900" data-label="Of account">
                       {formatPercent(holding.percent_of_account ?? 0)}
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="hc-total px-5 py-4 text-right" data-label="Total gain">
                       <div className={gainTone(holding.unrealized_gain_loss.amount)}>
                         {formatMoney(holding.unrealized_gain_loss)}
                       </div>
@@ -513,14 +513,14 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
             {/* Summary Footer */}
             <tfoot className="border-t border-ink-200 bg-ink-50/70 text-xs font-semibold text-ink-900">
               <tr>
-                <td colSpan={4} className="px-5 py-3">
+                <td colSpan={4} className="hf-label px-5 py-3">
                   <span className="text-ink-500">
                     Total ({sortedHoldings.length}{" "}
                     {sortedHoldings.length === 1 ? "position" : "positions"}
                     {hasActiveFilters ? ` of ${holdings.length}` : ""}):
                   </span>
                 </td>
-                <td className="px-5 py-3 text-right">
+                <td className="hf-today px-5 py-3 text-right" data-label="Today">
                   <span className={gainTone(filteredTotals.totalDailyGain)}>
                     {formatMoney({ amount: filteredTotals.totalDailyGain, currency: filteredTotals.currency })}
                   </span>
@@ -528,14 +528,14 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
                     ({formatPercent(filteredTotals.dailyGainPercent)})
                   </span>
                 </td>
-                <td className="px-5 py-3 text-right">—</td>
-                <td className="px-5 py-3 text-right tabular-nums font-bold text-ink-900">
+                <td className="hf-change px-5 py-3 text-right">—</td>
+                <td className="hf-value px-5 py-3 text-right tabular-nums font-bold text-ink-900">
                   {formatMoney({ amount: filteredTotals.totalValue, currency: filteredTotals.currency })}
                 </td>
-                <td className="px-5 py-3 text-right tabular-nums font-bold text-ink-900">
+                <td className="hf-pct px-5 py-3 text-right tabular-nums font-bold text-ink-900">
                   {formatPercent(filteredTotals.totalPercentOfAccount)}
                 </td>
-                <td className="px-5 py-3 text-right">
+                <td className="hf-total px-5 py-3 text-right" data-label="Total gain">
                   <span className={gainTone(filteredTotals.totalUnrealizedGain)}>
                     {formatMoney({
                       amount: filteredTotals.totalUnrealizedGain,

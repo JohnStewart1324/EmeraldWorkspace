@@ -98,3 +98,4 @@ def test_monthly_income_sums_investment_accounts_and_zero_fills() -> None:
     assert by_month[this_month] == Decimal("12.50")
     assert by_month[two_ago] == Decimal("1.25")
     assert sum(by_month.values()) == Decimal("13.75")
+

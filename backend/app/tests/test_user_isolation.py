@@ -346,6 +346,28 @@ def test_recurring_payment_category_preference_is_private_and_persistent(
     assert response.status_code == 404
 
 
+def test_recurring_payment_can_be_hidden_but_not_given_an_arbitrary_category(authenticated_api, engine):
+    client, token, settings = authenticated_api
+    alice = authentication.verify_identity_token(token(), settings)
+    account_id = str(import_for(engine, alice.owner_id))
+    headers = {"Authorization": f"Bearer {token()}"}
+
+    hidden = client.put(
+        "/api/portfolio/recurring-payment-preferences",
+        headers=headers,
+        json={"account_id": account_id, "stream_key": "local florist", "category": "hidden"},
+    )
+    assert hidden.status_code == 200
+    assert hidden.json() == {"stream_key": "local florist", "category": "hidden"}
+
+    invalid = client.put(
+        "/api/portfolio/recurring-payment-preferences",
+        headers=headers,
+        json={"account_id": account_id, "stream_key": "local florist", "category": "delete"},
+    )
+    assert invalid.status_code == 422
+
+
 def test_uploads_and_duplicate_detection_are_private_per_user(
     authenticated_api, engine, monkeypatch, tmp_path
 ):
@@ -532,3 +554,57 @@ def test_deleting_owner_data_removes_their_goals_only(authenticated_api, engine)
 
     assert client.get("/api/goals", headers={"Authorization": f"Bearer {token('alice')}"}).json() == []
     assert len(client.get("/api/goals", headers={"Authorization": f"Bearer {token('bob')}"}).json()) == 1
+
+
+def test_consents_are_recorded_per_user_and_require_the_current_version(authenticated_api):
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    bob = {"Authorization": f"Bearer {token('bob')}"}
+
+    initial = client.get("/api/consents", headers=alice).json()
+    assert set(initial["outstanding"]) == {"terms_of_service", "privacy_policy"}
+    versions = initial["current_versions"]
+
+    # Accepting an outdated version is rejected, so users only agree to what they saw.
+    stale = client.post(
+        "/api/consents/accept",
+        json={"consent_types": ["terms_of_service"], "versions": {"terms_of_service": "0.9"}},
+        headers=alice,
+    )
+    assert stale.status_code == 409
+
+    accepted = client.post(
+        "/api/consents/accept",
+        json={"consent_types": ["terms_of_service", "privacy_policy"], "versions": versions},
+        headers={**alice, "User-Agent": "pytest-browser"},
+    )
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert body["outstanding"] == []
+    assert {row["consent_type"] for row in body["history"]} == {"terms_of_service", "privacy_policy"}
+    assert all(row["action"] == "granted" and row["source"] == "web_acceptance" for row in body["history"])
+
+    # Bob's consent state is independent of Alice's.
+    assert set(client.get("/api/consents", headers=bob).json()["outstanding"]) == {"terms_of_service", "privacy_policy"}
+
+
+def test_consent_history_keeps_plaid_grants_and_revocations(engine):
+    from app.application.consent_service import (
+        GRANTED,
+        PLAID_CONSENT_VERSION,
+        PLAID_DATA_SHARING,
+        REVOKED,
+        consent_history,
+        record_consent,
+    )
+
+    with UserSession(engine, owner_id="alice", autoflush=False) as session:
+        record_consent(session, owner_id="alice", consent_type=PLAID_DATA_SHARING, version=PLAID_CONSENT_VERSION,
+                       action=GRANTED, source="plaid_link", institution_name="Chase", connection_ref="c-1")
+        record_consent(session, owner_id="alice", consent_type=PLAID_DATA_SHARING, version=PLAID_CONSENT_VERSION,
+                       action=REVOKED, source="plaid_disconnect")
+    with UserSession(engine, owner_id="bob", autoflush=False) as session:
+        assert consent_history(session) == []
+    with UserSession(engine, owner_id="alice", autoflush=False) as session:
+        actions = sorted(row.action for row in consent_history(session))
+        assert actions == [GRANTED, REVOKED]

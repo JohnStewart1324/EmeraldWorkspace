@@ -17,6 +17,11 @@ approvals.
 | Monitoring and alerts | `docs/security-evidence/monitoring.md` | Engineering | Quarterly |
 | Vendor review | `docs/security-evidence/vendors.md` | Policy owner | Quarterly and before scope changes |
 | Policy approval | `docs/security-evidence/policy-review-YYYY-MM-DD.md` | Policy owner | Annually |
+| Vulnerability scanning | CI `dependency-audit`, `secret-scan`; Dependabot pull requests | Engineering | Every PR/push and weekly |
+| Patching within SLA | Finding log in `docs/security-evidence/dependency-review-YYYY-MM-DD.md` | Engineering | Per policy SLA (7/30/90/180 days) |
+| End-of-life software | `infra/runtime-inventory.json` and CI `end-of-life-check` | Engineering | Weekly check; quarterly review |
+| Offboarding / access changes | Access-review evidence entry | Policy owner | Same day as the change |
+| Consent tracking | `consent_records` table; user-visible consent history | Engineering | Continuous; reviewed quarterly |
 
 ## Release security gate
 
@@ -44,6 +49,36 @@ is no longer required, rotate credentials when access is removed, and attach the
 reviewer's approval to the dated evidence file. The application admin route is
 restricted to the configured administrator email and is not a substitute for an
 AWS/IAM access review.
+
+For every person, confirm MFA is enabled on: the AWS project sign-in, Plaid
+Dashboard, Stripe Dashboard, GitHub, and the recovery email account. Record
+"MFA confirmed" or the remediation in the evidence file.
+
+## Offboarding and access changes
+
+Run this the same day a team member leaves, changes role, or no longer needs
+access. Record each step, with date, in the access-review evidence.
+
+1. **AWS:** remove the person from the AWS project in AWS Settings (or reduce
+   their role). This revokes console and CLI access centrally; there are no IAM
+   users or long-lived access keys to clean up.
+2. **Vendor consoles:** remove or downgrade their seats in Plaid Dashboard,
+   Stripe Dashboard, GitHub (repository and organization), and any email or
+   DNS provider.
+3. **Application admin:** remove their email from the administrator setting if
+   present, and disable their Cognito user if it was an internal account.
+4. **Secrets:** rotate any secret they could have read (Secrets Manager values,
+   Plaid/Stripe keys, origin-verification secret) if they had production access.
+5. **Verify:** confirm they can no longer sign in to each system, then record the
+   change.
+
+## End-of-life software review
+
+CI runs `scripts/check-eol.py` weekly against `infra/runtime-inventory.json` and
+fails on end-of-life software. Each quarter, and whenever a runtime, database
+engine, or Elastic Beanstalk platform changes, update the inventory from the live
+environment (Elastic Beanstalk platform version, RDS engine version) and plan
+upgrades for anything within 120 days of end of life.
 
 ## Secret inventory review
 

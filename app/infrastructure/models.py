@@ -98,6 +98,27 @@ class SavingsGoalModel(UserOwned, Base):
     )
 
 
+class ConsentRecordModel(UserOwned, Base):
+    """Append-only log of a user's consent decisions (terms, privacy, Plaid data sharing).
+
+    Rows are never updated: a withdrawal is a new ``revoked`` row, so the full
+    history of what was agreed, which version, and when stays reviewable.
+    """
+
+    __tablename__ = "consent_records"
+
+    id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    consent_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    institution_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    connection_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class RecurringPaymentPreferenceModel(UserOwned, Base):
     """A user's explicit Bills/Subscriptions choice for one recurring stream."""
 

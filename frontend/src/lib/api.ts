@@ -517,3 +517,28 @@ export async function saveGoal(goal: SavingsGoal) {
 export async function deleteGoal(goalId: string) {
   await api.delete(`/api/goals/${encodeURIComponent(goalId)}`);
 }
+
+export type ConsentType = "terms_of_service" | "privacy_policy" | "plaid_data_sharing";
+
+export type ConsentStatus = {
+  current_versions: Record<string, string>;
+  outstanding: ConsentType[];
+  history: Array<{
+    consent_type: ConsentType;
+    version: string;
+    action: "granted" | "revoked";
+    source: string;
+    institution_name: string | null;
+    recorded_at: string;
+  }>;
+};
+
+export async function fetchConsents() {
+  const response = await api.get<ConsentStatus>("/api/consents", { timeout: 15000 });
+  return response.data;
+}
+
+export async function acceptConsents(consentTypes: ConsentType[], versions: Record<string, string>) {
+  const response = await api.post<ConsentStatus>("/api/consents/accept", { consent_types: consentTypes, versions });
+  return response.data;
+}

@@ -1,0 +1,11 @@
+{
+  "_comment": "Software in production and the build chain. scripts/check-eol.py checks each entry against endoflife.date. Update versions when a runtime or platform changes; 'source' says where the version was read.",
+  "reviewed_on": "2026-11-15",
+  "components": [
+    { "name": "Python (Elastic Beanstalk runtime)", "product": "python", "cycle": "3.12", "source": "Elastic Beanstalk platform: 64bit Amazon Linux 2023 v4.13.10 running Python 3.12 (environment midas-api)" },
+    { "name": "PostgreSQL (RDS midas-postgres)", "product": "postgresql", "cycle": "18", "source": "RDS midas-postgres engine version 18.6" },
+    { "name": "Python (CI and local builds)", "product": "python", "cycle": "3.12", "source": ".github/workflows/security.yml" },
+    { "name": "Node.js (frontend build)", "product": "nodejs", "cycle": "22", "source": ".github/workflows/security.yml" },
+    { "name": "Electron (desktop app)", "product": "electron", "cycle": "45", "source": "frontend/package.json" }
+  ]
+}

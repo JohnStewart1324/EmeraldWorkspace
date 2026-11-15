@@ -113,6 +113,21 @@ The gateway-to-origin hop now uses HTTPS with the `api.emeraldworkspace.com`
 certificate. The Classic Load Balancer terminates TLS and forwards to the
 application instance over its private HTTP listener.
 
+Since 2026-11-15 the load balancer accepts **HTTPS only**. Both listeners are
+defined in the Elastic Beanstalk environment's option settings, so environment
+updates preserve them:
+
+- `aws:elb:listener:443`: HTTPS, ACM certificate
+  `arn:aws:acm:us-east-2:213851291197:certificate/998f8376-2d11-4f41-a494-7c34ea8c2122`,
+  forwarding to instance HTTP:80.
+- `aws:elb:listener:80`: `ListenerEnabled=false`. The public port-80 listener and
+  its security-group rule are removed.
+- `aws:elb:policies:tls12`: `SSLReferencePolicy=ELBSecurityPolicy-TLS-1-2-2017-01`
+  on port 443, so the origin refuses TLS 1.0 and 1.1 (verified 2026-11-15).
+
+Do not re-add the HTTPS listener directly on the load balancer: Beanstalk
+rewrites listeners from these settings on configuration updates.
+
 ## First sign-in
 
 1. Open the website.

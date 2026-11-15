@@ -37,23 +37,26 @@ export function PublicLanding({ onSignIn, onSignUp }: PublicLandingProps) {
               </button>
               <a className="public-secondary-link" href="#how-it-works">See How It Works</a>
             </div>
-            <p className="public-hero-note"><LockKeyhole size={14} aria-hidden="true" /> Data Remains Separated By Account</p>
           </div>
 
           <div className="public-product-preview" aria-label="Emerald Product Preview">
             <div className="preview-window-bar"><strong>Emerald Workspace</strong><small>Illustrative Preview</small></div>
-            <div className="preview-window-body">
-              <div className="preview-sidebar">
-                <div className="preview-logo"><EmeraldMark compact /></div>
-                <span className="preview-sidebar-active">Overview</span>
-                <span>Accounts</span>
-              </div>
-              <div className="preview-dashboard">
-                <div className="preview-dashboard-heading"><div><small>Portfolio Overview</small><h2>Complete Financial Picture</h2></div><span>Oct 2026</span></div>
-                <div className="preview-metrics"><div><small>Total Balance</small><strong>128430 Dollars</strong><em>84 Percent</em></div><div><small>Investments</small><strong>104210 Dollars</strong><em>61 Percent</em></div><div><small>Cash Accounts</small><strong>24220 Dollars</strong><em>28 Percent</em></div></div>
-                <div className="preview-chart"><div className="preview-chart-line" /><span className="preview-chart-label label-one">128k Dollars</span><span className="preview-chart-label label-two">112k Dollars</span><span className="preview-chart-label label-three">96k Dollars</span></div>
-                <div className="preview-lower-grid"><div><small>Allocation</small><div className="preview-bars"><i /><i /><i /><i /></div></div><div><small>Recent Activity</small><p>Monthly Statement Imported <b>Today</b></p><p>Portfolio Refreshed <b>2 Days Ago</b></p></div></div>
-              </div>
+            <div className="preview-layout">
+              <aside className="preview-accounts" aria-label="Example accounts">
+                <div className="preview-account-overview">▦ &nbsp; Overview</div>
+                <div className="preview-account-heading"><span>Accounts</span><span>＋</span></div>
+                <div className="preview-account-item"><strong>Investments</strong></div>
+                <div className="preview-account-item"><strong>Checking</strong></div>
+                <div className="preview-account-item"><strong>Savings</strong></div>
+              </aside>
+            <div className="preview-dashboard preview-modern">
+              <div className="preview-dashboard-heading"><div><small>YOUR WORKSPACE</small><h2>Portfolio Overview</h2></div><span>Example data</span></div>
+              <div className="preview-tabs" aria-hidden="true"><span className="active">Overview</span><span>Budgeting</span><span>Holdings</span><span>Activity</span><span>FIRE</span></div>
+              <div className="preview-metrics"><div><small>Total Balance</small><strong>$128,430</strong><em>Investments and cash</em></div><div><small>Investments</small><strong>$104,210</strong><em>Across accounts</em></div><div><small>Cash Accounts</small><strong>$24,220</strong><em>Available balances</em></div></div>
+              <div className="preview-chart-title"><strong>Portfolio performance</strong><span>1M &nbsp; 3M &nbsp; 1Y</span></div>
+              <div className="preview-chart"><div className="preview-chart-line" /><span className="preview-chart-label label-one">$128k</span><span className="preview-chart-label label-two">$112k</span><span className="preview-chart-label label-three">$96k</span></div>
+              <div className="preview-lower-grid"><div><small>ALLOCATION</small><div className="preview-bars"><i /><i /><i /><i /></div></div><div><small>RECENT ACTIVITY</small><p>Dividend received <b>+$42.50</b></p><p>Monthly contribution <b>+$500.00</b></p></div></div>
+            </div>
             </div>
           </div>
         </section>
@@ -66,6 +69,8 @@ export function PublicLanding({ onSignIn, onSignUp }: PublicLandingProps) {
             <article><BarChart3 size={23} /><h3>Portfolio Overview</h3><p>See Holdings Balances Allocation Performance And Gains Without Jumping Between Accounts</p></article>
             <article><Upload size={23} /><h3>Statement Imports</h3><p>Supported CSV PDF OFX And QFX Files Can Be Organized In One Workspace</p></article>
             <article><WalletCards size={23} /><h3>Account Activity</h3><p>Spending Transfers Income And Transactions Are Presented Across Imported Accounts</p></article>
+            <article><BarChart3 size={23} /><h3>Dividend Tracking</h3><p>Review Dividend Income Over Time And See How Your Investments Contribute To Your Income</p></article>
+            <article><Sparkles size={23} /><h3>FIRE Planning</h3><p>Explore Your Path To Financial Independence With Adjustable Savings Spending And Investment Assumptions</p></article>
             <article><Sparkles size={23} /><h3>Educational AI</h3><p>Imported Portfolios Receive General Explanations With Clear Limitations</p></article>
             <article><FileText size={23} /><h3>Useful Reports</h3><p>Exportable Reports Provide A Portable Record Of Imported Financial Information</p></article>
             <article><LockKeyhole size={23} /><h3>Privacy By Account</h3><p>Portfolio Records Are Scoped To Each Account With Secure Sign In For Hosted Users</p></article>

@@ -448,7 +448,7 @@ class RecurringPaymentPreferenceResponse(BaseModel):
 class RecurringPaymentPreferenceUpdateRequest(BaseModel):
     account_id: UUID
     stream_key: str = Field(min_length=1, max_length=255)
-    category: str = Field(pattern="^(bill|subscription)$")
+    category: str = Field(pattern="^(bill|subscription|hidden)$")
 
 
 class TransactionCategoryUpdateRequest(BaseModel):

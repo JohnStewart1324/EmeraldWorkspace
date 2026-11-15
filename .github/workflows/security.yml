@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly scan so new vulnerabilities are caught even without code changes.
+  schedule:
+    - cron: "17 13 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,3 +42,13 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  end-of-life-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check runtimes and platforms against endoflife.date
+        run: python scripts/check-eol.py
