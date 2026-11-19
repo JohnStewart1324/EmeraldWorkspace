@@ -63,6 +63,28 @@ def main() -> None:
             definition = {key: alarms[name][key] for key in PUT_FIELDS if key in alarms[name]}
             cloudwatch.put_metric_alarm(**definition, AlarmActions=[topic_arn], OKActions=[topic_arn])
 
+    # Email reputation: AWS reviews accounts above 5% bounces or 0.1% complaints.
+    for alarm, metric, threshold in (
+        ("midas-ses-bounce-rate", "Reputation.BounceRate", 0.04),
+        ("midas-ses-complaint-rate", "Reputation.ComplaintRate", 0.0008),
+    ):
+        print(f"- alarm {alarm}: SES {metric} at or above {threshold:.2%}")
+        if apply:
+            cloudwatch.put_metric_alarm(
+                AlarmName=alarm,
+                AlarmDescription=f"SES {metric} is close to the level where AWS reviews the account",
+                Namespace="AWS/SES",
+                MetricName=metric,
+                Statistic="Average",
+                Period=3600,
+                EvaluationPeriods=1,
+                Threshold=threshold,
+                ComparisonOperator="GreaterThanOrEqualToThreshold",
+                TreatMissingData="notBreaching",
+                AlarmActions=[topic_arn],
+                OKActions=[topic_arn],
+            )
+
     for alarm, function in LAMBDA_ALARMS.items():
         print(f"- alarm {alarm}: any error in Lambda {function} within 5 minutes")
         if apply:

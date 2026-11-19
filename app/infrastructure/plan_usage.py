@@ -5,9 +5,9 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.plan_limits import PlanLimitReached, effective_plan, limits_for, plan_name
+from app.core.plan_limits import FREE_CHAT_PROMPTS, PlanLimitReached, effective_plan, limits_for, plan_name
 from app.core.time import eastern_date
-from app.infrastructure.models import AccountModel, PlanUsageModel, SubscriptionModel
+from app.infrastructure.models import AccountModel, PlanUsageModel, PortfolioAIUsageModel, SubscriptionModel
 
 STATEMENT_IMPORTS = "statement_imports"
 AI_ANALYSES = "ai_analyses"
@@ -50,6 +50,17 @@ def add_usage(session: Session, owner_id: str, usage_key: str, amount: int = 1) 
         session.add(row)
     row.count += amount
     return row.count
+
+
+def chat_prompt_usage(session: Session, owner_id: str, plan_id: str) -> dict[str, int | str]:
+    """Emerald AI prompts used against the plan: per day on Plus/Pro, in total on Basic."""
+    row = session.get(PortfolioAIUsageModel, (owner_id, "chat"))
+    daily_limit = limits_for(plan_id).chat_prompts_per_day
+    if daily_limit is not None:
+        used = row.chat_prompts_used_today if row and row.chat_prompt_date == eastern_date() else 0
+        return {"used": used, "limit": daily_limit, "period": "day"}
+    used = row.free_chat_prompts_used if row else 0
+    return {"used": used, "limit": FREE_CHAT_PROMPTS, "period": "total"}
 
 
 def apply_account_limit(session: Session, plan_id: str) -> None:

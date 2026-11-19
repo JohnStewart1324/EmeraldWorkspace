@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-2"
     # Optional SES From override. When empty, reports are sent from the signed-in email.
     report_email_from: str = ""
+    # Contact details Emerald AI shares when asked how to reach Emerald (match the policies).
+    support_email: str = "emeraldworkspacehelp@gmail.com"
+    support_phone: str = ""
+    support_mailing_address: str = "851 Corporate Center Drive, Mailbox #183, Pomona, CA 91768"
 
     openai_api_key: str = ""
     openai_model: str = "gpt-5.6-luna"

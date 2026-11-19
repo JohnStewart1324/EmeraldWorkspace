@@ -1,6 +1,6 @@
 import { type FormEvent, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { LockKeyhole, MessageCircle, Send, Sparkles, X } from "lucide-react";
-import { chatWithEmeraldAI, getErrorMessage } from "../lib/api";
+import { chatWithEmeraldAI, fetchBillingSubscription, getErrorMessage } from "../lib/api";
 import type { BudgetAIContext } from "./BudgetingPanel";
 
 type Props = { accountId: string | null; disabled?: boolean; plan?: "basic" | "plus" | "pro"; budgetProvider?: () => BudgetAIContext };
@@ -60,6 +60,22 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
     setError(null);
   }, [plan]);
 
+  // Show the real count from the server whenever the chat opens.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void fetchBillingSubscription()
+      .then((subscription) => {
+        const usage = subscription.usage?.chat_prompts;
+        if (cancelled || !usage || usage.limit === null) return;
+        const left = Math.max(0, usage.limit - usage.used);
+        setRemaining(left);
+        setLocked(left === 0);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [open, plan]);
+
   function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
@@ -93,6 +109,8 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
     setError(null);
     setMessages((current) => [...current, { role: "user", content: text }]);
     setLoading(true);
+    // Sending uses one prompt; the reply does not use another.
+    setRemaining((current) => Math.max(0, current - 1));
     try {
       const response = await chatWithEmeraldAI(accountId, text, budgetProvider?.());
       setMessages((current) => [...current, { role: "assistant", content: response.reply, visuals: response.visuals, disclaimer: response.disclaimer }]);
@@ -108,6 +126,8 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
         setLocked(true);
         setError("Your 3 free prompts are used. Upgrade your plan to continue chatting.");
       } else {
+        // The prompt failed, so it was not counted: give it back.
+        setRemaining((current) => current + 1);
         setError(getErrorMessage(requestError));
       }
     } finally {

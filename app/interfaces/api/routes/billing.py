@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from secrets import choice
 from string import ascii_lowercase
@@ -25,6 +26,7 @@ from app.infrastructure.plan_usage import (
     AI_ANALYSES,
     STATEMENT_IMPORTS,
     account_count,
+    chat_prompt_usage,
     usage_count,
 )
 from app.interfaces.api.dependencies import get_db_session
@@ -213,7 +215,7 @@ def get_subscription(
     }
 
 
-def _plan_usage(session: Session, user: CurrentUser, plan_id: str) -> dict[str, dict[str, int | None]]:
+def _plan_usage(session: Session, user: CurrentUser, plan_id: str) -> dict[str, dict[str, int | str | None]]:
     """How much of each plan allowance is used (limit None means unlimited)."""
     limits = limits_for(plan_id)
     return {
@@ -226,6 +228,7 @@ def _plan_usage(session: Session, user: CurrentUser, plan_id: str) -> dict[str, 
             "used": usage_count(session, user.owner_id, AI_ANALYSES),
             "limit": limits.ai_analyses_per_month,
         },
+        "chat_prompts": chat_prompt_usage(session, user.owner_id, plan_id),
     }
 
 
@@ -294,14 +297,16 @@ def _sync_subscription(session: Session, subscription: Any, owner_id: str | None
         record = session.get(SubscriptionModel, owner_id)
     if record is None:
         return
-    items = subscription.get("items", {}).get("data", [])
-    recurring = items[0].get("price", {}).get("recurring", {}) if items else {}
+    items = (subscription.get("items") or {}).get("data") or []
+    first_item = items[0] if items else {}
+    recurring = (first_item.get("price") or {}).get("recurring") or {}
     record.stripe_customer_id = customer_id or record.stripe_customer_id
     record.stripe_subscription_id = subscription.get("id")
-    record.plan_id = subscription.get("metadata", {}).get("plan_id", record.plan_id)
+    record.plan_id = (subscription.get("metadata") or {}).get("plan_id", record.plan_id)
     record.status = subscription.get("status", "inactive")
     record.interval = recurring.get("interval")
-    period_end = subscription.get("current_period_end")
+    # Newer Stripe API versions keep the period end on the subscription item.
+    period_end = subscription.get("current_period_end") or first_item.get("current_period_end")
     record.current_period_end = datetime.fromtimestamp(period_end, UTC) if period_end else None
     record.cancel_at_period_end = bool(subscription.get("cancel_at_period_end", False))
     if record.status != "past_due":
@@ -316,9 +321,12 @@ async def stripe_webhook(request: Request, settings: Settings = Depends(get_sett
     payload = await request.body()
     signature = request.headers.get("stripe-signature", "")
     try:
-        event = stripe.Webhook.construct_event(payload, signature, webhook_secret)
+        stripe.Webhook.construct_event(payload, signature, webhook_secret)
     except (ValueError, stripe.error.SignatureVerificationError) as exc:
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook.") from exc
+    # The signature is verified; work with the event as plain JSON. (Stripe's
+    # library objects are not dicts since v12 and have no .get().)
+    event = json.loads(payload)
 
     from sqlalchemy.orm import Session as UnscopedSession
 
@@ -337,10 +345,10 @@ async def stripe_webhook(request: Request, settings: Settings = Depends(get_sett
             if record is not None:
                 record.stripe_customer_id = customer_id
                 record.stripe_subscription_id = subscription_id
-                record.plan_id = obj.get("metadata", {}).get("plan_id", record.plan_id)
+                record.plan_id = (obj.get("metadata") or {}).get("plan_id", record.plan_id)
                 if subscription_id and settings.resolved_stripe_secret_key:
                     subscription = stripe.StripeClient(settings.resolved_stripe_secret_key).v1.subscriptions.retrieve(subscription_id)
-                    _sync_subscription(session, subscription, owner_id)
+                    _sync_subscription(session, subscription.to_dict(), owner_id)
         elif event_type.startswith("customer.subscription."):
             _sync_subscription(session, obj)
         elif event_type == "invoice.payment_failed":

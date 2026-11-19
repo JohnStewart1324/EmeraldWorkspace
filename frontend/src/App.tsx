@@ -34,6 +34,7 @@ import { CheckingReconciliationPanel } from "./components/CheckingReconciliation
 import { SubscriptionsPanel, clearSubscriptionsCache } from "./components/SubscriptionsPanel";
 import { DataExportButton } from "./components/DataExportButton";
 import { PlanUsageSummary } from "./components/PlanUsageSummary";
+import { SiteFooter } from "./components/SiteFooter";
 import { useEdgeSwipes } from "./lib/useEdgeSwipes";
 import { ConsentGate, ConsentHistory } from "./components/ConsentGate";
 import { SavingsPanel } from "./components/SavingsPanel";
@@ -2106,6 +2107,7 @@ export default function App() {
             </button>
           </div>
         ) : null}
+        <SiteFooter className="workspace-footer" />
       </main>
 
       <ImportPanel

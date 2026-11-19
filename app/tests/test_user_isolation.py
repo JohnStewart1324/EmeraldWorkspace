@@ -916,6 +916,7 @@ def test_subscription_reports_plan_usage(authenticated_api, monkeypatch):
         "accounts": {"used": 0, "limit": 2},
         "statement_imports": {"used": 0, "limit": 5},
         "ai_analyses": {"used": 0, "limit": None},
+        "chat_prompts": {"used": 0, "limit": 3, "period": "total"},
     }
 
 
@@ -953,3 +954,23 @@ def test_deleting_owner_data_removes_their_plan_usage_only(engine):
         assert session.query(PlanUsageModel).count() == 0
     with UserSession(engine, owner_id="oidc:bob", autoflush=False) as session:
         assert session.query(PlanUsageModel).count() == 1
+
+
+def test_chat_usage_counts_one_per_prompt_and_is_reported(authenticated_api, monkeypatch):
+    from app.interfaces.api.routes import billing, portfolio
+
+    record = SimpleNamespace(
+        plan_id="pro", status="active", payment_failed_at=None, interval=None,
+        current_period_end=None, cancel_at_period_end=False,
+    )
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    monkeypatch.setattr(portfolio, "ensure_promotional_subscription", lambda *_args: record)
+    monkeypatch.setattr(portfolio, "is_database_reachable", lambda: True)
+    monkeypatch.setattr(portfolio, "generate_portfolio_chat", lambda *_args, **_kw: {"reply": "ok", "visuals": []})
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    for _ in range(2):
+        reply = client.post("/api/portfolio/chat", json={"message": "hi"}, headers=alice).json()
+    assert reply["chat_prompts_remaining_today"] == 98
+    usage = client.get("/api/billing/subscription", headers=alice).json()["usage"]["chat_prompts"]
+    assert usage == {"used": 2, "limit": 100, "period": "day"}

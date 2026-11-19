@@ -1,13 +1,16 @@
+import { MAILING_ADDRESS, OPERATOR_NAME, SUPPORT_EMAIL } from "../lib/contact";
+import { SiteFooter } from "./SiteFooter";
+
 type LegalPageKind = "terms" | "privacy" | "cookies";
 
 type RetentionRow = { dataType: string; retention: string };
 type LegalSection = { heading: string; body?: string; bullets?: string[]; retention?: RetentionRow[] };
 type LegalPage = { title: string; sections: LegalSection[] };
 
-const BUSINESS_NAME = "John Stewart";
+const BUSINESS_NAME = OPERATOR_NAME;
 const OPERATING_NAME = "Emerald Workspace";
-const BUSINESS_ADDRESS = "851 Corporate Center Drive, Mailbox #183";
-const CONTACT_EMAIL = "emeraldworkspacehelp@gmail.com";
+const BUSINESS_ADDRESS = MAILING_ADDRESS;
+const CONTACT_EMAIL = SUPPORT_EMAIL;
 const EFFECTIVE_DATE = "November 18, 2026";
 const POLICY_VERSION = "1.1";
 
@@ -105,10 +108,9 @@ export function LegalPage({ kind }: { kind: LegalPageKind }) {
         <a href="/">Back to Emerald</a>
       </header>
       <main className="legal-content">
-        <p className="public-eyebrow">Emerald Workspace · {kind === "privacy" ? "Privacy policy" : kind === "terms" ? "Terms of Service" : "Legal draft"} · Version {POLICY_VERSION}</p>
+        <p className="public-eyebrow">Emerald Workspace · {kind === "privacy" ? "Privacy policy" : kind === "terms" ? "Terms of Service" : "Cookie Notice"} · Version {POLICY_VERSION}</p>
         <h1>{page.title}</h1>
         <p className="legal-meta">Effective date: {EFFECTIVE_DATE} · Version: {POLICY_VERSION} · Provider: {BUSINESS_NAME} · Contact: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
-        {kind === "cookies" ? <p className="legal-draft-notice">Working draft for product and attorney review. This page must not be treated as final legal advice or published as final until the remaining jurisdiction, entity, vendor, and enforcement details are confirmed.</p> : null}
         {page.sections.map((section) => (
           <section key={section.heading}>
             <h2>{section.heading}</h2>
@@ -125,7 +127,7 @@ export function LegalPage({ kind }: { kind: LegalPageKind }) {
           </section>
         ))}
       </main>
-      <footer className="public-footer legal-footer"><small>© 2026 {BUSINESS_NAME} · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/cookies">Cookies</a></small></footer>
+      <SiteFooter className="legal-footer" />
     </div>
   );
 }

@@ -27,3 +27,12 @@ change or isolated restore test is authorized by this decision. The risk remains
 tracked and will be reconsidered during the next policy review.
 
 **Decision date:** 2026-11-06
+
+## Update 2026-11-18
+
+Multi-AZ was disabled to roughly halve database cost before launch (owner decision).
+A snapshot (`midas-postgres-pre-single-az-202611181839`) was taken first; encryption,
+private networking, deletion protection, and automated backups are unchanged. Accepted
+risk: no automatic failover, so a hardware failure or maintenance event may cause
+downtime until RDS recovers the instance. Re-enable Multi-AZ when that risk is no longer
+acceptable.

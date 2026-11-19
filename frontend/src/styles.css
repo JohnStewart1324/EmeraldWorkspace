@@ -3198,3 +3198,35 @@ html:has(.midas-workspace), body:has(.midas-workspace) { overscroll-behavior-y: 
    right so no grey haze falls on the header. Dark: the header's left-hand colour. */
 .midas-workspace.theme-light .app-account-sidebar { box-shadow: 10px 0 24px -12px #164b3224 !important; }
 .midas-workspace:not(.theme-light) .app-account-sidebar { background: #071b13f5; }
+
+/* Shared footer with contact details (components/SiteFooter.tsx). */
+.site-footer { align-items: flex-start; flex-wrap: wrap; row-gap: 1rem; }
+.site-footer .site-footer-brand { min-width: 10rem; }
+.site-footer-contact { display: flex; flex-direction: column; gap: .35rem; font-style: normal; font-size: .72rem; color: #8bad98; }
+.site-footer-contact a, .site-footer-contact span { display: inline-flex; align-items: center; gap: .4rem; color: inherit; text-decoration: none; }
+.site-footer-contact a:hover { color: #d9f7e4; }
+.site-footer-contact small { font-size: .68rem; opacity: .85; }
+html[data-theme="light"] .site-footer-contact, .midas-workspace.theme-light .site-footer-contact { color: #4e7a63; }
+html[data-theme="light"] .site-footer-contact a:hover, .midas-workspace.theme-light .site-footer-contact a:hover { color: #123326; }
+/* In the signed-in workspace the footer sits under the page content. */
+.workspace-footer { max-width: none; margin-top: 2.5rem; padding-inline: .25rem; padding-bottom: 5rem; }  /* room for the chat button */
+.midas-workspace.theme-light .workspace-footer { border-top-color: #b5d8c6; }
+.midas-workspace.theme-light .workspace-footer nav a, .midas-workspace.theme-light .workspace-footer p { color: #4e7a63; }
+.auth-site-footer { width: 100%; margin-top: 2rem; }
+@media (max-width: 650px) { .site-footer { flex-direction: column; } }
+
+/* The workspace styles every <nav> as a white card; the footer's links are plain text. */
+.midas-workspace .workspace-footer nav { background: transparent !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+.midas-workspace .workspace-footer nav a { color: #8bad98 !important; background: transparent !important; }
+.midas-workspace.theme-light .workspace-footer nav a { color: #4e7a63 !important; }
+.midas-workspace .workspace-footer nav a:hover { color: #d9f7e4 !important; }
+.midas-workspace.theme-light .workspace-footer nav a:hover { color: #123326 !important; }
+.midas-workspace .workspace-footer .site-footer-contact, .midas-workspace .workspace-footer .site-footer-contact a { color: #8bad98 !important; }
+.midas-workspace.theme-light .workspace-footer .site-footer-contact, .midas-workspace.theme-light .workspace-footer .site-footer-contact a { color: #4e7a63 !important; }
+.midas-workspace .workspace-footer .site-footer-brand p, .midas-workspace .workspace-footer .site-footer-contact span, .midas-workspace .workspace-footer .site-footer-contact small { color: #8bad98 !important; }
+.midas-workspace.theme-light .workspace-footer .site-footer-brand p, .midas-workspace.theme-light .workspace-footer .site-footer-contact span, .midas-workspace.theme-light .workspace-footer .site-footer-contact small { color: #4e7a63 !important; }
+
+/* Loading screen: just the logo, no circle behind it. */
+.loading-brand-mark,
+html[data-theme="light"] .loading-brand-mark,
+html[data-theme="dark"] .loading-brand-mark { border: 0; background: transparent; box-shadow: none; }

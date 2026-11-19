@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Copy, Eye, EyeOff, Loader2, ScanFace } from "lucide-r
 import { biometricLabel, deviceAuthenticatorAvailable, forgetPasskeyEmail, rememberedPasskeyEmail } from "../lib/passkeys";
 import { EmeraldMark } from "./EmeraldMark";
 import { GoogleLogo } from "./GoogleLogo";
+import { SiteFooter } from "./SiteFooter";
 import { googleSignInEnabled, loginWithGoogle } from "../lib/auth";
 import {
   friendlyAuthError,
@@ -439,6 +440,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
       <p className="auth-legal">
         By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.
       </p>
+      <SiteFooter className="auth-site-footer" />
     </div>
   );
 }

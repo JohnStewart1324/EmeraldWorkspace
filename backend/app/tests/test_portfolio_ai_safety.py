@@ -216,3 +216,50 @@ def test_openai_requests_opt_out_of_response_storage(monkeypatch) -> None:
     service.generate_portfolio_chat(_empty_snapshot(), "What is my balance?", settings)
 
     assert sent and sent[0]["store"] is False
+
+
+def test_emerald_ai_knows_how_to_contact_emerald(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import httpx
+
+    from app.application import portfolio_ai_service as service
+
+    sent: list[dict] = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            sent.append(json)
+            return httpx.Response(200, json={"output_text": '{"reply": "ok", "visuals": []}'}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(service.httpx, "Client", FakeClient)
+    settings = SimpleNamespace(
+        resolved_openai_api_key="test-key", openai_model="test-model",
+        support_email="help@example.com", support_phone="(555) 010-0000",
+        support_mailing_address="1 Example Way",
+    )
+    service.generate_portfolio_chat(_empty_snapshot(), "How do I contact this website's owner?", settings)
+    instructions = sent[0]["input"][0]["content"][0]["text"]
+    for detail in ("help@example.com", "(555) 010-0000", "1 Example Way", "/privacy"):
+        assert detail in instructions
+    # Without a phone configured, no phone line is given (never invented).
+    assert "Support phone" not in service.support_contact_text(SimpleNamespace(support_email="a@b.c"))
+
+
+
+def test_emerald_ai_knows_plans_prices_and_the_users_plan() -> None:
+    from app.core.product_facts import product_facts_text
+
+    facts = product_facts_text("plus")
+    for detail in ("$9.99/month", "$99/year", "$19.99/month", "free forever", "up to 10 accounts",
+                   "20 Emerald AI prompts per day", "currently on the Plus plan", "Plaid"):
+        assert detail in facts

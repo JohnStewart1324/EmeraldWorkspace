@@ -3,6 +3,7 @@ import { ArrowRight, BarChart3, Check, FileText, Flame, Landmark, Link2, LockKey
 import { EmeraldMark } from "./EmeraldMark";
 import { GoogleLogo } from "./GoogleLogo";
 import { InstallAppButton } from "./InstallAppButton";
+import { SiteFooter } from "./SiteFooter";
 import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "../lib/plans";
 
 type PublicLandingProps = {
@@ -146,7 +147,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
         <section className="public-disclaimer"><p><strong>Emerald Is A Tracking And Educational Tool</strong> It Is Not A Registered Investment Adviser Broker Dealer Financial Planner Tax Adviser Or Fiduciary Emerald AI Does Not Provide Personalized Recommendations To Buy Sell Or Hold Securities</p></section>
       </main>
 
-      <footer className="public-footer"><div><a className="public-brand" href="/"><EmeraldMark compact /><span>Emerald</span></a><p>See The Whole Picture</p></div><nav aria-label="Legal"><a href="/security">Information Security</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/cookies">Cookies</a><a href="/legal/emerald-workspace-data-retention-and-disposal-policy.pdf">Data Retention</a><a href="mailto:emeraldworkspacehelp@gmail.com">Support</a></nav><small>2026 Emerald Workspace Legal Pages Are Identified As Drafts Where Applicable</small></footer>
+      <SiteFooter />
     </div>
   );
 }

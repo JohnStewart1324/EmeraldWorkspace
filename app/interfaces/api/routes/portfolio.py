@@ -225,7 +225,9 @@ def chat_with_emerald_ai(
         ai_account_id = repository.resolve_overview_account_id(request.account_id)
         snapshot = PortfolioQueryService(repository).get_dashboard(account_id=ai_account_id)
         transactions = repository.list_transactions(account_id=ai_account_id, limit=10000)
-        response = generate_portfolio_chat(snapshot, request.message, settings, transactions, request.budget)
+        response = generate_portfolio_chat(
+            snapshot, request.message, settings, transactions, request.budget, plan_id=plan
+        )
         if usage is None:
             usage = PortfolioAIUsageModel(
                 owner_id=user.owner_id,

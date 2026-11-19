@@ -104,7 +104,9 @@ the request/deployment evidence, and open an incident record.
 
 ### Current production limitation
 
-The production RDS instance is encrypted, private, Multi-AZ, deletion-protected,
+The production RDS instance is encrypted, private, single-AZ (Multi-AZ was turned off on
+2026-11-18 to halve cost before launch; re-enable it when downtime of up to about an hour
+during a hardware failure is no longer acceptable), deletion-protected,
 and has automated backups enabled. Its retention is currently 1 day because the
 AWS project is subject to a Free Tier restriction that rejected a 7-day setting.
 Increasing retention requires the project owner to upgrade the AWS plan or accept

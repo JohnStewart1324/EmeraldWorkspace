@@ -402,6 +402,8 @@ export type PlanUsage = {
   accounts: UsageAllowance;
   statement_imports: UsageAllowance;
   ai_analyses: UsageAllowance;
+  /** Emerald AI prompts: per day on Plus/Pro, in total on Basic. */
+  chat_prompts?: UsageAllowance & { period: "day" | "total" };
 };
 
 export type BillingSubscription = {
