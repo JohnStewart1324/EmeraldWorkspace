@@ -23,6 +23,7 @@ from app.application.portfolio_service import PortfolioQueryService
 from app.core.authentication import CurrentUser, get_current_user
 from app.core.time import eastern_date
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import report_email_limiter
 from app.core.security import TokenCipher
 from app.infrastructure.database import is_database_reachable
 from app.infrastructure.email import send_portfolio_report_email
@@ -42,7 +43,14 @@ from app.infrastructure.repositories import (
     SQLAlchemyPortfolioReadRepository,
 )
 from app.interfaces.api.dependencies import get_db_session
-from app.interfaces.api.routes.billing import ensure_promotional_subscription, has_paid_access
+from app.core.plan_limits import FREE_CHAT_PROMPTS, limits_for, plan_name
+from app.infrastructure.plan_usage import AI_ANALYSES, add_usage, usage_count
+from app.interfaces.api.routes.billing import (
+    current_plan,
+    effective_plan,
+    ensure_promotional_subscription,
+    require_plan,
+)
 from app.interfaces.schemas import (
     AccountResponse,
     ActivityMonthResponse,
@@ -67,8 +75,12 @@ from app.interfaces.schemas import (
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 logger = logging.getLogger(__name__)
-FREE_CHAT_PROMPTS = 3
-PRO_CHAT_PROMPTS_PER_DAY = 100
+# Paid plans get a daily Emerald AI allowance; Basic gets FREE_CHAT_PROMPTS in total.
+CHAT_PROMPTS_PER_DAY = {
+    plan: limits_for(plan).chat_prompts_per_day
+    for plan in ("plus", "pro")
+}
+PRO_CHAT_PROMPTS_PER_DAY = CHAT_PROMPTS_PER_DAY["pro"]
 CREDIT_CARD_PAYMENT_PATTERN = re.compile(
     r"\b(credit[ _-]?card[ _-]?payment|card[ _-]?payment|cc[ _-]?payment|"
     r"visa[ _-]?payment|mastercard[ _-]?payment|amex[ _-]?payment|"
@@ -87,21 +99,42 @@ def analyze_portfolio(
     settings: Settings = Depends(get_settings),
 ) -> PortfolioAIAnalysisResponse:
     scope_key = str(request.account_id) if request.account_id is not None else "all"
-    usage = session.scalar(
-        select(PortfolioAIUsageModel).where(
-            PortfolioAIUsageModel.owner_id == user.owner_id,
-            PortfolioAIUsageModel.scope_key == scope_key,
+    plan = current_plan(session, user, settings)
+    monthly_limit = limits_for(plan).ai_analyses_per_month
+    usage = None
+    if monthly_limit is not None:
+        # Plus and Pro: a monthly allowance shared by every account.
+        if usage_count(session, user.owner_id, AI_ANALYSES) >= monthly_limit:
+            raise HTTPException(
+                status_code=(
+                    status.HTTP_429_TOO_MANY_REQUESTS if plan == "pro"
+                    else status.HTTP_402_PAYMENT_REQUIRED
+                ),
+                detail=(
+                    f"Your {plan_name(plan)} plan includes {monthly_limit} AI portfolio analyses "
+                    "per month. "
+                    + ("Your allowance resets next month." if plan == "pro"
+                       else "Upgrade to Pro for 30 a month, or wait until next month.")
+                ),
+                headers={} if plan == "pro" else {"X-Emerald-Premium": "required"},
+            )
+    else:
+        # Basic: one free breakdown for each account.
+        usage = session.scalar(
+            select(PortfolioAIUsageModel).where(
+                PortfolioAIUsageModel.owner_id == user.owner_id,
+                PortfolioAIUsageModel.scope_key == scope_key,
+            )
         )
-    )
-    if usage and usage.free_breakdown_used:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail=(
-                "Your free portfolio breakdown has been used. "
-                "Upgrade to Emerald Premium for more analyses."
-            ),
-            headers={"X-Emerald-Premium": "required"},
-        )
+        if usage and usage.free_breakdown_used:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=(
+                    "Your free portfolio breakdown for this account has been used. "
+                    "Upgrade to Plus or Pro for monthly AI portfolio analyses."
+                ),
+                headers={"X-Emerald-Premium": "required"},
+            )
 
     if not is_database_reachable():
         raise HTTPException(status_code=503, detail="The portfolio database is unavailable.")
@@ -119,7 +152,9 @@ def analyze_portfolio(
             request.budget,
             transactions,
         )
-        if usage is None:
+        if monthly_limit is not None:
+            add_usage(session, user.owner_id, AI_ANALYSES)
+        elif usage is None:
             usage = PortfolioAIUsageModel(
                 owner_id=user.owner_id,
                 scope_key=scope_key,
@@ -153,11 +188,9 @@ def chat_with_emerald_ai(
 
     try:
         subscription = ensure_promotional_subscription(session, user, settings)
-        is_pro = bool(
-            subscription
-            and subscription.plan_id == "pro"
-            and has_paid_access(subscription)
-        )
+        plan = effective_plan(subscription)
+        daily_limit = CHAT_PROMPTS_PER_DAY.get(plan)
+        is_paid = daily_limit is not None
         today = eastern_date()
         usage = session.scalar(
             select(PortfolioAIUsageModel)
@@ -173,15 +206,15 @@ def chat_with_emerald_ai(
             if usage and usage.chat_prompt_date == today
             else 0
         )
-        if is_pro and used_today >= PRO_CHAT_PROMPTS_PER_DAY:
+        if is_paid and used_today >= daily_limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=(
-                    "The Pro plan allows up to 100 Emerald AI prompts per UTC day. "
+                    f"The {plan.title()} plan includes {daily_limit} Emerald AI prompts per day. "
                     "Try again tomorrow."
                 ),
             )
-        if not is_pro and used >= FREE_CHAT_PROMPTS:
+        if not is_paid and used >= FREE_CHAT_PROMPTS:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail="Your 3 free Emerald AI prompts are used. Upgrade to continue chatting.",
@@ -197,14 +230,14 @@ def chat_with_emerald_ai(
             usage = PortfolioAIUsageModel(
                 owner_id=user.owner_id,
                 scope_key="chat",
-                free_chat_prompts_used=0 if is_pro else 1,
-                chat_prompt_date=today if is_pro else None,
-                chat_prompts_used_today=1 if is_pro else 0,
+                free_chat_prompts_used=0 if is_paid else 1,
+                chat_prompt_date=today if is_paid else None,
+                chat_prompts_used_today=1 if is_paid else 0,
             )
             session.add(usage)
-            used = 0 if is_pro else 1
+            used = 0 if is_paid else 1
         else:
-            if is_pro:
+            if is_paid:
                 usage.chat_prompt_date = today
                 usage.chat_prompts_used_today = used_today + 1
             else:
@@ -227,11 +260,11 @@ def chat_with_emerald_ai(
         disclaimer=EMERALD_AI_DISCLOSURE,
         free_chat_prompts_used=used,
         free_chat_prompts_remaining=max(0, FREE_CHAT_PROMPTS - used),
-        chat_prompts_used_today=used_today + 1 if is_pro else 0,
+        chat_prompts_used_today=used_today + 1 if is_paid else 0,
         chat_prompts_remaining_today=(
-            max(0, PRO_CHAT_PROMPTS_PER_DAY - (used_today + 1)) if is_pro else None
+            max(0, daily_limit - (used_today + 1)) if is_paid else None
         ),
-        chat_daily_limit=PRO_CHAT_PROMPTS_PER_DAY if is_pro else None,
+        chat_daily_limit=daily_limit,
     )
 
 
@@ -744,6 +777,7 @@ def list_checking_statements(
 def email_portfolio_report(
     payload: PortfolioReportEmailRequest,
     user: CurrentUser = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> PortfolioReportEmailResponse:
     if user.local or not user.email:
@@ -751,9 +785,15 @@ def email_portfolio_report(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Sign in with an account email to send the portfolio report.",
         )
-    subject = payload.subject.strip()
+    require_plan(
+        session, user, settings, {"plus", "pro"},
+        "Emailed portfolio reports are included with Plus and Pro. Upgrade to send reports.",
+    )
+    # Control characters (line breaks, tabs) have no place in a subject line.
+    subject = " ".join("".join(ch if ch.isprintable() else " " for ch in payload.subject).split())
     if not subject:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A subject is required.")
+    report_email_limiter.enforce(user.owner_id, "report email")
     try:
         message_id = send_portfolio_report_email(
             region=settings.aws_region,

@@ -105,6 +105,12 @@ def require_local_user(user: CurrentUser = Depends(get_current_user)) -> Current
     return user
 
 
+def is_configured_admin(user: CurrentUser, settings: Settings) -> bool:
+    """True when the signed-in email is in ANALYTICS_ADMIN_EMAILS (hosted users only)."""
+    allowed_emails = {email.strip().casefold() for email in settings.analytics_admin_emails if email.strip()}
+    return bool(user.email) and user.email.casefold() in allowed_emails
+
+
 def require_admin_user(
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
@@ -112,7 +118,6 @@ def require_admin_user(
     """Require the configured admin email for hosted admin-only endpoints."""
     if user.local:
         return user
-    allowed_emails = {email.strip().casefold() for email in settings.analytics_admin_emails if email.strip()}
-    if not user.email or user.email.casefold() not in allowed_emails:
+    if not is_configured_admin(user, settings):
         raise HTTPException(403, "Administrator access is required.")
     return user

@@ -185,9 +185,15 @@ export function transactionMatchesDateRange(
   startDate: string,
   endDate: string
 ) {
-  return transactionDateKeys(transaction).some(
-    (date) => date >= startDate && date <= endDate
-  );
+  // A single-day view also shows payments that settle that day. Any longer
+  // period (week, month, quarter, year) counts a transaction only on its
+  // posting date, so it lands in exactly one month: an Oct 31 purchase that
+  // settles Nov 2 is October spending, not October and November.
+  if (startDate === endDate) {
+    return transactionDateKeys(transaction).some((date) => date === startDate);
+  }
+  const posted = transaction.trade_date.slice(0, 10);
+  return posted >= startDate && posted <= endDate;
 }
 
 export function selectCheckingActivity(

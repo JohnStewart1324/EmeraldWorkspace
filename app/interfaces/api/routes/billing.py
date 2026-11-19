@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from secrets import choice
 from string import ascii_lowercase
 from typing import Any
@@ -13,17 +13,27 @@ from sqlalchemy.orm import Session
 
 from app.core.authentication import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
+from app.core.plan_limits import (
+    PAID_PLAN_IDS,
+    effective_plan,
+    has_paid_access,
+    limits_for,
+)
 from app.infrastructure.database import engine
 from app.infrastructure.models import SubscriptionModel
+from app.infrastructure.plan_usage import (
+    AI_ANALYSES,
+    STATEMENT_IMPORTS,
+    account_count,
+    usage_count,
+)
 from app.interfaces.api.dependencies import get_db_session
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 webhook_router = APIRouter(prefix="/billing", tags=["billing-webhook"])
 
-PLAN_IDS = {"plus", "pro"}
-PAID_SUBSCRIPTION_STATUSES = {"active", "trialing"}
-PAYMENT_GRACE_PERIOD = timedelta(days=7)
-PLAID_ACCOUNT_LIMITS = {"plus": 2, "pro": 6}
+PLAN_IDS = set(PAID_PLAN_IDS)
+PLAID_ACCOUNT_LIMITS = {plan: limits_for(plan).plaid_accounts for plan in PAID_PLAN_IDS}
 
 
 class CheckoutRequest(BaseModel):
@@ -68,17 +78,38 @@ def _get_or_create_subscription(session: Session, owner_id: str) -> Subscription
 def ensure_promotional_subscription(
     session: Session, user: CurrentUser, settings: Settings
 ) -> SubscriptionModel | None:
-    """Grant configured complimentary Pro access without creating a Stripe charge."""
+    """Grant configured complimentary Pro or Plus access without creating a Stripe charge.
+
+    Only verified emails reach ``user.email``. Pro wins if an email is on both lists.
+    """
     email = (user.email or "").strip().casefold()
-    promotional_emails = {item.strip().casefold() for item in settings.promotional_pro_emails if item.strip()}
-    if not email or email not in promotional_emails:
+
+    def listed(emails: list[str]) -> bool:
+        return email in {item.strip().casefold() for item in emails if item.strip()}
+
+    if not email:
+        return session.get(SubscriptionModel, user.owner_id)
+    if listed(settings.promotional_pro_emails):
+        plan_id = "pro"
+    elif listed(settings.promotional_plus_emails):
+        plan_id = "plus"
+    else:
         return session.get(SubscriptionModel, user.owner_id)
 
     record = session.get(SubscriptionModel, user.owner_id)
     if record is None:
         record = SubscriptionModel(owner_id=user.owner_id)
         session.add(record)
-    record.plan_id = "pro"
+    elif (
+        record.plan_id == plan_id
+        and record.status == "active"
+        and record.interval is None
+        and record.current_period_end is None
+        and not record.cancel_at_period_end
+        and record.payment_failed_at is None
+    ):
+        return record
+    record.plan_id = plan_id
     record.status = "active"
     record.interval = None
     record.current_period_end = None
@@ -88,16 +119,23 @@ def ensure_promotional_subscription(
     return record
 
 
-def has_paid_access(record: SubscriptionModel | None) -> bool:
-    if not record or record.plan_id not in PLAN_IDS:
-        return False
-    if record.status in PAID_SUBSCRIPTION_STATUSES:
-        return True
-    return bool(
-        record.status == "past_due"
-        and record.payment_failed_at
-        and datetime.now(UTC) - record.payment_failed_at <= PAYMENT_GRACE_PERIOD
-    )
+def current_plan(session: Session, user: CurrentUser, settings: Settings) -> str:
+    """The user's plan for feature checks (complimentary Pro applied first)."""
+    return effective_plan(ensure_promotional_subscription(session, user, settings))
+
+
+def require_plan(
+    session: Session, user: CurrentUser, settings: Settings, allowed: set[str], message: str
+) -> str:
+    """Reject the request with 402 unless the user's current plan includes the feature."""
+    plan = effective_plan(ensure_promotional_subscription(session, user, settings))
+    if plan not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=message,
+            headers={"X-Emerald-Premium": "required"},
+        )
+    return plan
 
 
 def plaid_account_limit(record: SubscriptionModel | None) -> int | None:
@@ -154,14 +192,40 @@ def get_subscription(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     record = ensure_promotional_subscription(session, user, settings)
+    usage = _plan_usage(session, user, effective_plan(record))
     if record is None:
-        return {"plan_id": "basic", "status": "inactive", "interval": None, "cancel_at_period_end": False}
+        return {
+            "plan_id": "basic",
+            "effective_plan_id": "basic",
+            "status": "inactive",
+            "interval": None,
+            "cancel_at_period_end": False,
+            "usage": usage,
+        }
     return {
         "plan_id": record.plan_id,
+        "effective_plan_id": effective_plan(record),
         "status": record.status,
         "interval": record.interval,
         "current_period_end": record.current_period_end.isoformat() if record.current_period_end else None,
         "cancel_at_period_end": record.cancel_at_period_end,
+        "usage": usage,
+    }
+
+
+def _plan_usage(session: Session, user: CurrentUser, plan_id: str) -> dict[str, dict[str, int | None]]:
+    """How much of each plan allowance is used (limit None means unlimited)."""
+    limits = limits_for(plan_id)
+    return {
+        "accounts": {"used": account_count(session), "limit": limits.total_accounts},
+        "statement_imports": {
+            "used": usage_count(session, user.owner_id, STATEMENT_IMPORTS),
+            "limit": limits.statement_imports_per_month,
+        },
+        "ai_analyses": {
+            "used": usage_count(session, user.owner_id, AI_ANALYSES),
+            "limit": limits.ai_analyses_per_month,
+        },
     }
 
 

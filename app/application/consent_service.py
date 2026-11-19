@@ -17,8 +17,8 @@ PRIVACY_POLICY = "privacy_policy"
 PLAID_DATA_SHARING = "plaid_data_sharing"
 
 CURRENT_VERSIONS: dict[str, str] = {
-    TERMS_OF_SERVICE: "1.0",
-    PRIVACY_POLICY: "1.0",
+    TERMS_OF_SERVICE: "1.1",
+    PRIVACY_POLICY: "1.1",
 }
 # Plaid's own Link consent screen is the document; record the flow that showed it.
 PLAID_CONSENT_VERSION = "plaid-link"

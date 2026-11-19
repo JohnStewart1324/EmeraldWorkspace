@@ -20,6 +20,10 @@ type GoalsPanelProps = {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  /** How many goals the plan allows (Basic: 1); null means unlimited. */
+  goalLimit?: number | null;
+  /** Opens the plans screen when the goal limit is reached. */
+  onUpgrade?: () => void;
 };
 
 type PlanBy = "date" | "monthly";
@@ -105,8 +109,9 @@ function describePlan(plan: GoalPlan, target: number) {
   return "";
 }
 
-export function GoalsPanel({ goals, onChange, todayKey = todayDateKey(), loading = false, error = null, onRetry }: GoalsPanelProps) {
+export function GoalsPanel({ goals, onChange, todayKey = todayDateKey(), loading = false, error = null, onRetry, goalLimit = null, onUpgrade }: GoalsPanelProps) {
   const [editor, setEditor] = useState<{ goalId: string | null; draft: Draft } | null>(null);
+  const atGoalLimit = goalLimit !== null && goals.length >= goalLimit;
   const plans = useMemo(
     () => new Map(goals.map((goal) => [goal.id, planGoal(goal, todayKey)])),
     [goals, todayKey]
@@ -162,12 +167,23 @@ export function GoalsPanel({ goals, onChange, todayKey = todayDateKey(), loading
             <p className="mt-1 text-sm text-ink-500">Set a target, choose a deadline or monthly amount, and track every deposit.</p>
           )}
         </div>
-        {!editor && !loading ? (
+        {!editor && !loading && !atGoalLimit ? (
           <button type="button" className="command-button h-9 px-3" onClick={() => setEditor({ goalId: null, draft: emptyDraft(todayKey) })}>
             <Plus size={15} aria-hidden="true" /> New goal
           </button>
         ) : null}
       </div>
+
+      {!editor && !loading && atGoalLimit ? (
+        <div className="goal-upgrade mt-4 flex flex-wrap items-center justify-between gap-2 border border-ink-200 bg-ink-50 px-3 py-2 text-sm">
+          <span className="text-ink-700">
+            Basic includes {goalLimit === 1 ? "one goal" : `${goalLimit} goals`}. Plus and Pro include unlimited goals.
+          </span>
+          {onUpgrade ? (
+            <button type="button" className="secondary-button h-8 px-3 text-xs" onClick={onUpgrade}>View plans</button>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="goal-confirm mt-4 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm" role="alert">

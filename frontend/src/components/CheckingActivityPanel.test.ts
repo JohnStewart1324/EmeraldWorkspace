@@ -51,3 +51,21 @@ describe("buildMonthlyActivity", () => {
     expect(activity.find((entry) => entry.id === "2026-10")?.amount).toBe(4200);
   });
 });
+
+describe("buildMonthlyActivity month boundaries", () => {
+  it("uses a month's own transactions, not a statement that spans two months", () => {
+    const statement: CheckingStatement = {
+      id: "oct-nov", account_id: "checking", source_file_name: "statement.pdf",
+      period_start: "2026-10-16", period_end: "2026-11-15", beginning_balance: 1000,
+      ending_balance: 500, transaction_count: 2, transaction_net: -500, balance_change: -500,
+      net_spending: 500, reconciled: true
+    };
+    const activity = buildMonthlyActivity([
+      transaction("late-october", "2026-10-20", -400),
+      transaction("november", "2026-11-05", -100)
+    ], [statement], null, false);
+
+    expect(activity.find((entry) => entry.id === "2026-10")?.amount).toBe(-400);
+    expect(activity.find((entry) => entry.id === "2026-11")?.amount).toBe(-100);
+  });
+});

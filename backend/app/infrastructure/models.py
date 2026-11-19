@@ -47,6 +47,21 @@ class PortfolioAIUsageModel(UserOwned, Base):
     )
 
 
+class PlanUsageModel(UserOwned, Base):
+    """How much of a monthly plan allowance a user has used (statement imports, AI analyses)."""
+
+    __tablename__ = "plan_usage"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    usage_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Calendar month in US Eastern time, e.g. "2026-11".
+    period: Mapped[str] = mapped_column(String(7), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class AnalyticsEventModel(Base):
     """Privacy-safe first-party product analytics; no financial data or IPs."""
 
@@ -60,13 +75,16 @@ class AnalyticsEventModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 
-class PrivacyRequestModel(Base):
-    """Authenticated privacy requests and appeals for compliance follow-up."""
+class PrivacyRequestModel(UserOwned, Base):
+    """Authenticated privacy requests and appeals for compliance follow-up.
+
+    Owner-scoped like other user data, so requests are saved and listed through
+    the signed-in user's session.
+    """
 
     __tablename__ = "privacy_requests"
 
     id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    owner_id: Mapped[str] = mapped_column(String(128), index=True)
     requester_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     request_type: Mapped[str] = mapped_column(String(32), index=True)
     details: Mapped[str] = mapped_column(Text)
@@ -93,6 +111,19 @@ class SavingsGoalModel(UserOwned, Base):
     contributions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_on: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class FireAssumptionsModel(UserOwned, Base):
+    """A user's FIRE planner assumptions: one row per user, shared by all accounts."""
+
+    __tablename__ = "fire_assumptions"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    # {age, assets, savings, spending, income, returnRate, inflation, withdrawal, horizon}
+    assumptions: Mapped[dict] = mapped_column(JSON, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )

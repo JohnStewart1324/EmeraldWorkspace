@@ -1,6 +1,6 @@
 .logo-customizable{max-width:85%;max-height:100%;filter:drop-shadow(0 5px 18px rgba(24,150,91,.18))}
 .banner-customizable{padding:24px 18px 20px;background:linear-gradient(145deg,#eafff3,#f7fffb);border-bottom:1px solid #b5d8c6}
-.background-customizable{color-scheme:light;background:linear-gradient(145deg,#ffffff,#f4fbf7);color:#173326;border:1px solid #b5d8c6;border-radius:14px;box-shadow:0 20px 65px rgba(22,75,50,.14),0 0 0 100vmax #edf7f1}
+.background-customizable{color-scheme:light;background:#ffffff;color:#173326;border:1px solid #b5d8c6;border-radius:14px}
 .label-customizable{font-weight:500;color:#173326;opacity:.82}
 .textDescription-customizable{padding:12px 0 20px;display:block;font:20px Georgia,serif;color:#087344}
 .idpDescription-customizable{padding:10px 0 12px;display:block;font-size:14px;color:#4c7563}

@@ -231,7 +231,9 @@ def parse_fidelity_activity_csv(content: str, as_of: datetime | None = None) -> 
             security_key = _slug(description)
             securities[security_key] = SyncedSecurity(
                 provider_security_id=security_key,
-                symbol=security_key,
+                # securities.symbol is VARCHAR(32); Postgres rejects longer values
+                # such as ELECTRONIC_FUNDS_TRANSFER_RECEIVED (SQLite silently allows them).
+                symbol=security_key[:32],
                 name=description,
                 security_type="unknown",
                 currency="USD",
@@ -427,6 +429,10 @@ def _infer_security_type(symbol: str, description: str, type_value: str) -> str:
         return "etf"
     if "mutual fund" in combined or symbol_upper.startswith("F"):
         return "mutual_fund"
-    if type_value:
-        return type_value.strip().lower().replace(" ", "_")
+    normalized_type = type_value.strip().lower().replace(" ", "_")
+    # Fidelity's positions "Type" column is the account type the lot is held in
+    # (Cash, Margin, Short), not the kind of security. Treating "Cash" as the
+    # security type made individual stocks count as cash.
+    if normalized_type and normalized_type not in {"cash", "margin", "short"}:
+        return normalized_type
     return "equity"

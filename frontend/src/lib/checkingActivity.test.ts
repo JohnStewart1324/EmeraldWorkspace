@@ -211,3 +211,20 @@ describe("resolvedCheckingCategory", () => {
     expect(resolvedCheckingCategory(food4less)).toBe("groceries");
   });
 });
+
+describe("calendar months do not overlap", () => {
+  it("counts a purchase that settles next month only in the month it posted", () => {
+    const item = transaction("2026-10-31");
+    item.settle_date = "2026-11-02";
+
+    expect(selectCheckingActivity([item], null, "monthly", "2026-10")).toHaveLength(1);
+    expect(selectCheckingActivity([item], null, "monthly", "2026-11")).toHaveLength(0);
+  });
+
+  it("keeps each month's transactions inside that month", () => {
+    const items = ["2026-10-01", "2026-10-31", "2026-11-01", "2026-11-30", "2026-12-01"].map((day) => transaction(day));
+    const november = selectCheckingActivity(items, null, "monthly", "2026-11").map((item) => item.trade_date);
+
+    expect(november.sort()).toEqual(["2026-11-01", "2026-11-30"]);
+  });
+});

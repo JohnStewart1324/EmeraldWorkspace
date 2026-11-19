@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     stripe_price_pro_annual: str = ""
     stripe_billing_return_url: str = "http://127.0.0.1:5173/"
     promotional_pro_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    promotional_plus_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # First-party admin analytics.
     analytics_admin_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -217,6 +218,7 @@ class Settings(BaseSettings):
         "plaid_products",
         "plaid_country_codes",
         "promotional_pro_emails",
+        "promotional_plus_emails",
         "analytics_admin_emails",
         "plaid_additional_consented_products",
         mode="before",

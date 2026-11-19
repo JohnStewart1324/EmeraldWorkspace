@@ -28,7 +28,9 @@ it("constrains the dialog and keeps its actions outside the scrolling body", () 
   expect(html).toContain('aria-modal="true"');
   expect(html).toContain("import-dialog surface flex");
   expect(html).toContain("import-dialog-body min-h-0 flex-1");
-  expect(html).toContain("import-dialog-footer flex shrink-0 flex-wrap");
+  // Footer: a two-column grid on phones (Import full width first), a wrapping row from sm up.
+  expect(html).toContain("import-dialog-footer grid shrink-0 grid-cols-2");
+  expect(html).toContain("sm:flex sm:flex-wrap");
   expect(html).toContain("Import Selected Files");
   expect(html).toContain('title="Close import"');
 });

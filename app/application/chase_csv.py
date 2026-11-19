@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 
@@ -57,7 +58,7 @@ def parse_chase_csv(
         provider_account_id=account_identifier,
         name=account_name,
         mask=account_identifier[-4:] if len(account_identifier) >= 4 else account_identifier,
-        account_type="checking",
+        account_type=_deposit_account_type(account_name),
         institution_name="Chase",
         currency="USD",
     )
@@ -112,12 +113,19 @@ def parse_chase_csv(
     if not parsed_rows:
         raise ValueError("No Chase transactions could be parsed from the CSV file.")
 
-    parsed_rows.sort(key=lambda item: (item[0], item[1].provider_transaction_id))
-    latest_date = parsed_rows[-1][0]
-    latest_balance = next(
-        (balance for _, _, balance in reversed(parsed_rows) if balance is not None),
-        None,
+    # The current balance is the running balance after the most recent
+    # transaction. Within one day only the file order says which came last:
+    # Chase lists newest first, but files may also be oldest first.
+    file_order = [(trade_date, balance) for trade_date, _, balance in parsed_rows]
+    newest_first = file_order[0][0] >= file_order[-1][0]
+    latest_date = max(trade_date for trade_date, _ in file_order)
+    latest_day_balances = [balance for trade_date, balance in file_order if trade_date == latest_date and balance is not None]
+    latest_balance = (
+        (latest_day_balances[0] if newest_first else latest_day_balances[-1])
+        if latest_day_balances
+        else next((balance for _, balance in sorted(file_order, key=lambda item: item[0], reverse=True) if balance is not None), None)
     )
+    parsed_rows.sort(key=lambda item: (item[0], item[1].provider_transaction_id))
     if latest_balance is None:
         latest_balance = sum(
             (transaction.amount for _, transaction, _ in parsed_rows),
@@ -133,6 +141,9 @@ def parse_chase_csv(
         price=Decimal("1"),
         as_of=datetime.combine(latest_date, time.min, tzinfo=UTC),
     )
+    # The account's current balance is the statement's latest running balance;
+    # without it the account shows $0 and checking totals ignore it.
+    account = replace(account, balance_current=latest_balance)
 
     synced_at = as_of or holding.as_of
     return InvestmentSyncResult(
@@ -226,6 +237,16 @@ def _infer_account_identifier(rows: list[dict[str, str]], file_name: str) -> str
         f"{file_name} does not include a Chase account number. "
         "Export the CSV with an account number column, or import a Chase statement PDF."
     )
+
+
+def _deposit_account_type(account_name: str) -> str:
+    """Chase exports checking and savings in one format; the account name tells them apart."""
+    normalized = account_name.lower()
+    if "money market" in normalized:
+        return "money_market"
+    if "saving" in normalized:
+        return "savings"
+    return "checking"
 
 
 def _infer_account_name(rows: list[dict[str, str]], account_identifier: str) -> str:

@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   Banknote,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleHelp,
   LayoutDashboard,
   Menu,
@@ -31,7 +33,10 @@ import { CheckingActivityPanel } from "./components/CheckingActivityPanel";
 import { CheckingReconciliationPanel } from "./components/CheckingReconciliationPanel";
 import { SubscriptionsPanel, clearSubscriptionsCache } from "./components/SubscriptionsPanel";
 import { DataExportButton } from "./components/DataExportButton";
+import { PlanUsageSummary } from "./components/PlanUsageSummary";
+import { useEdgeSwipes } from "./lib/useEdgeSwipes";
 import { ConsentGate, ConsentHistory } from "./components/ConsentGate";
+import { SavingsPanel } from "./components/SavingsPanel";
 import { EmptyPortfolioState } from "./components/EmptyPortfolioState";
 import { FidelityAccessPanel } from "./components/FidelityAccessPanel";
 import { ImportPanel } from "./components/ImportPanel";
@@ -66,10 +71,17 @@ import {
   getSignedInUserId,
   getStoredIdToken,
   logoutWithCognito,
+  customSignInEnabled,
+  googleSignInEnabled,
   loginWithCognito,
+  loginWithGoogle,
   signupWithCognito
 } from "./lib/auth";
 import { PublicLanding } from "./components/PublicLanding";
+import { AuthScreen, type AuthMode } from "./components/AuthScreen";
+import { ActivityDateSelector } from "./components/ActivityDateSelector";
+import { runningAsInstalledApp, watchForNewVersion } from "./lib/installApp";
+import { rememberPasskeyEmail } from "./lib/passkeys";
 import { LegalPage } from "./components/LegalPage";
 import { SecurityPolicyPage } from "./components/SecurityPolicyPage";
 import { EmeraldMark } from "./components/EmeraldMark";
@@ -90,10 +102,12 @@ import {
   analyzePortfolio,
   requestDataExport,
   createBillingCheckout,
+  fetchAdminStatus,
   fetchBillingSubscription,
   syncFidelity,
   getFidelitySyncStatus,
-  getErrorMessage
+  getErrorMessage,
+  type PlanUsage
 } from "./lib/api";
 import { emptyDashboard } from "./lib/emptyState";
 import { supportsFolderImports } from "./lib/workspaceMode";
@@ -108,7 +122,7 @@ import {
 } from "./lib/portfolioCache";
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
-import { subscriptionPlans } from "./lib/plans";
+import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "./lib/plans";
 import { trackPageView } from "./lib/analytics";
 import { activityWindowStartDate } from "./lib/activityPeriods";
 
@@ -116,9 +130,10 @@ type View = "overview" | "budgeting" | "holdings" | "activity" | "fire" | "subsc
 type AccountSection = "details" | "privacy" | "subscription" | "interface";
 const SELECTED_ACCOUNT_STORAGE_KEY = "midas.selectedAccountId";
 const THEME_MODE_STORAGE_KEY = "midas.themeMode";
-const ADMIN_EMAIL = "johnstewart2500@gmail.com";
 const LIVE_QUOTE_REFRESH_MS = 60_000;
 const PLAID_REFRESH_REQUEST_KEY = "midas.plaid-investments-refresh-requested";
+// Set for one page load right after a fresh sign-in, so Plaid data is refreshed then.
+const JUST_SIGNED_IN_KEY = "emerald.just-signed-in";
 
 async function waitForFidelitySync(jobId: string): Promise<SyncSummary> {
   for (let attempt = 0; attempt < 36; attempt += 1) {
@@ -137,6 +152,24 @@ async function waitForFidelitySync(jobId: string): Promise<SyncSummary> {
     job_id: jobId,
     status: "running"
   };
+}
+
+/** Remember, for the next page load only, that the person has just signed in. */
+function markJustSignedIn() {
+  try {
+    window.sessionStorage.setItem(JUST_SIGNED_IN_KEY, "1");
+  } catch {
+    // Storage blocked: the daily refresh still keeps Plaid data current.
+  }
+}
+
+/** Which of Emerald's own sign-in screens the current URL asks for, if they're enabled. */
+function authModeFromPath(): AuthMode | null {
+  if (!customSignInEnabled()) return null;
+  const path = window.location.pathname.replace(/\/+$/, "");
+  if (path === "/sign-in") return "signIn";
+  if (path === "/sign-up") return "signUp";
+  return null;
 }
 
 function loadsRecurringHistory(accountType: string | null | undefined) {
@@ -214,23 +247,73 @@ export default function App() {
   const [signedIn, setSignedIn] = useState(() => !requiresAuth || Boolean(getStoredIdToken()));
   const [authChecking, setAuthChecking] = useState(() => requiresAuth);
   const [authError, setAuthError] = useState<string | null>(null);
+  // A newer build went live while this tab was open: reload straight away when
+  // signed out; when signed in, offer a reload instead of interrupting.
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const signedInRef = useRef(signedIn);
+  signedInRef.current = signedIn;
+  // Remember the last email that signed in (password, Face ID or Google) so
+  // "Sign in with Face ID" works next time without typing it.
+  useEffect(() => {
+    if (!signedIn) return;
+    const email = getSignedInEmail();
+    if (email) rememberPasskeyEmail(email);
+  }, [signedIn]);
+  useEffect(
+    () =>
+      watchForNewVersion(() => {
+        if (signedInRef.current) setUpdateAvailable(true);
+        else window.location.reload();
+      }),
+    []
+  );
+  // Emerald's own sign-in screens live at /sign-in and /sign-up.
+  const [authMode, setAuthMode] = useState<AuthMode | null>(() => authModeFromPath());
+  useEffect(() => {
+    const sync = () => setAuthMode(authModeFromPath());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const openAuth = (mode: AuthMode) => {
+    window.history.pushState({}, "", mode === "signIn" ? "/sign-in" : "/sign-up");
+    setAuthMode(mode);
+  };
   const [accountWindowOpen, setAccountWindowOpen] = useState(false);
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(true);
   // Phones show the account sidebar as a slide-out menu instead of a fixed column.
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [accountSection, setAccountSection] = useState<AccountSection>("details");
+  // Phones: show the section list first, then drill into a section (iOS Settings style).
+  const [accountShowMenu, setAccountShowMenu] = useState(true);
   const [themeMode, setThemeMode] = useState<"dark" | "light">(() => {
     if (typeof window === "undefined") return "light";
     return window.localStorage.getItem(THEME_MODE_STORAGE_KEY) === "dark" ? "dark" : "light";
   });
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  // Admin tools follow the server's ANALYTICS_ADMIN_EMAILS setting.
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (!signedIn) {
+      setIsAdmin(false);
+      return;
+    }
+    let cancelled = false;
+    fetchAdminStatus()
+      .then((admin) => { if (!cancelled) setIsAdmin(admin); })
+      .catch(() => { if (!cancelled) setIsAdmin(false); });
+    return () => { cancelled = true; };
+  }, [signedIn]);
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
   const [subscriptionPlan, setSubscriptionPlan] = useState<"basic" | "plus" | "pro">("basic");
+  const [planUsage, setPlanUsage] = useState<PlanUsage | null>(null);
   const [dataExportBusy, setDataExportBusy] = useState(false);
   const [aiAnalyses, setAiAnalyses] = useState<Record<string, PortfolioAIAnalysis>>({});
   const [plaidConsentConnections, setPlaidConsentConnections] = useState<SyncSummary["consent_required_connections"]>([]);
   const bootstrapStarted = useRef(false);
   const skipInitialActivityRefresh = useRef(true);
+  // Each transaction load takes a number; only the newest may update the screen,
+  // so a slow response for an earlier period never replaces the one clicked last.
+  const transactionRequestId = useRef(0);
   const latestWatchedImportId = useRef<string | null>(null);
   const liveQuoteRefreshStartedAt = useRef(0);
   const isPublicSurface = requiresAuth && (authChecking || !signedIn);
@@ -327,6 +410,8 @@ export default function App() {
               }
             : { limit: 10000 };
 
+      // Supersedes any period reload still in flight.
+      transactionRequestId.current += 1;
       const batch = await fetchDashboardBatch();
       const transactionResults = await Promise.all([
         fetchTransactions(null, transactionFilters),
@@ -334,6 +419,8 @@ export default function App() {
           account.id, loadsRecurringHistory(account.account_type) ? { limit: 10000 } : transactionFilters
         ))
       ]);
+      // If a period is clicked meanwhile, the new cache re-runs the period reload
+      // effect, which then loads the latest choice.
 
       const transactionsByKey: Record<string, Transaction[]> = {
         [ALL_INVESTMENTS_KEY]: filterInvestmentTransactions(transactionResults[0], batch.accounts)
@@ -383,9 +470,12 @@ export default function App() {
             }
           : { limit: 10000 };
 
+    const requestId = ++transactionRequestId.current;
+    const isLatest = () => requestId === transactionRequestId.current;
     const key = dashboardCacheKey(selectedAccountId);
     if (key === ALL_INVESTMENTS_KEY) {
       const allTransactions = await fetchTransactions(null, transactionFilters);
+      if (!isLatest()) return;
       const filtered = filterInvestmentTransactions(allTransactions, portfolioCache.accounts);
       portfolioCache.transactions.set(key, filtered);
       setTransactions(filtered);
@@ -400,6 +490,7 @@ export default function App() {
     const accountTransactions = await fetchTransactions(
       selectedAccountId, loadsRecurringHistory(account?.account_type) ? { limit: 10000 } : transactionFilters
     );
+    if (!isLatest()) return;
     portfolioCache.transactions.set(selectedAccountId, accountTransactions);
     setTransactions(accountTransactions);
   }, [activityDateRange, activityPeriod, portfolioCache, selectedAccountId]);
@@ -411,17 +502,13 @@ export default function App() {
     return activityDateRange ? formatActivityPeriodRange(activityDateRange) : "";
   }, [activityDateRange, activityPeriod, selectedActivityMonth]);
 
-  const detailTransactions = useMemo(() => {
-    const accountTransactions = selectedAccountId
+  // The investment Activity table has no month picker, so it always shows the
+  // account's full history; the selected month only drives checking views.
+  const detailTransactions = useMemo(() => (
+    selectedAccountId
       ? transactions.filter((transaction) => transaction.account_id === selectedAccountId)
-      : transactions;
-    if (activityPeriod === "monthly" && selectedActivityMonth) {
-      return accountTransactions.filter((transaction) =>
-        transaction.trade_date.startsWith(selectedActivityMonth)
-      );
-    }
-    return accountTransactions;
-  }, [activityPeriod, selectedAccountId, selectedActivityMonth, transactions]);
+      : transactions
+  ), [selectedAccountId, transactions]);
 
   const selectedAccountTransactions = useMemo(
     () => selectedAccountId
@@ -449,7 +536,7 @@ export default function App() {
     [loadAllPortfolioData, portfolioCache, selectedAccountId]
   );
 
-  const refreshFromPlaid = useCallback(async () => {
+  const refreshFromPlaid = useCallback(async (options: { quiet?: boolean } = {}) => {
     setLaunchNotice("Requesting the latest investment values from Plaid…");
     try {
       // A manual refresh satisfies the same daily/post-close refresh window
@@ -477,7 +564,9 @@ export default function App() {
     } catch (refreshError) {
       window.localStorage.removeItem(PLAID_REFRESH_REQUEST_KEY);
       setLaunchNotice(null);
-      setError(getErrorMessage(refreshError));
+      // The automatic refresh after sign-in fails quietly (for example on a plan
+      // without Plaid); the refresh button still reports problems.
+      if (!options.quiet) setError(getErrorMessage(refreshError));
     }
   }, [refresh, selectedAccountId]);
 
@@ -506,7 +595,7 @@ export default function App() {
       // Runs alongside the portfolio load instead of delaying it. Fail closed:
       // Plaid access remains unavailable until billing status is known.
       void fetchBillingSubscription()
-        .then((subscription) => setSubscriptionPlan(subscription.plan_id))
+        .then((subscription) => setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id))
         .catch(() => setSubscriptionPlan("basic"));
 
       try {
@@ -542,11 +631,14 @@ export default function App() {
       setOverviewSelected(false);
       const nextAccountType = portfolioCache?.accounts.find((account) => account.id === accountId)?.account_type?.toLowerCase().replace(/[ -]+/g, "_");
       if (["checking", "savings", "money_market", "credit", "credit_card", "mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(nextAccountType ?? "")) {
-        setActiveView("overview");
+        // FIRE is shared across accounts, so stay on it; other tabs fall back to Overview.
+        setActiveView((current) => (current === "fire" ? "fire" : "overview"));
       }
       setSelectedCheckingStatementId(null);
       setSelectedActivityMonth(null);
       setSelectedAccountId(accountId);
+      // A newly chosen account opens at the top of its page.
+      window.scrollTo({ top: 0, behavior: "auto" });
       if (typeof window !== "undefined") {
         if (accountId) {
           window.sessionStorage.setItem(SELECTED_ACCOUNT_STORAGE_KEY, accountId);
@@ -561,6 +653,19 @@ export default function App() {
     [applyAccountView, portfolioCache]
   );
 
+  // Phones: drag the accounts panel open from the left edge (and closed again),
+  // and drag a settings category off from the left edge to go back. Both follow
+  // the finger.
+  useEdgeSwipes({
+    enabled: signedIn,
+    navOpen: mobileNavOpen,
+    setNavOpen: setMobileNavOpen,
+    settingsCanGoBack: accountWindowOpen && !accountShowMenu,
+    onSettingsBack: () => setAccountShowMenu(true),
+    settingsCanClose: accountWindowOpen && accountShowMenu,
+    onSettingsClose: () => setAccountWindowOpen(false)
+  });
+
   useEffect(() => {
     if (!mobileNavOpen) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileNavOpen(false); };
@@ -574,6 +679,7 @@ export default function App() {
     setSelectedCheckingStatementId(null);
     setSelectedActivityMonth(null);
     setSelectedAccountId(null);
+    window.scrollTo({ top: 0, behavior: "auto" });
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(SELECTED_ACCOUNT_STORAGE_KEY);
     }
@@ -596,6 +702,15 @@ export default function App() {
       setSelectedActivityQuarter(period === "quarterly" ? currentQuarterKey() : null);
       setSelectedActivityYear(period === "yearly" ? currentYearKey() : null);
     setActivityPeriod(period);
+    // Like day, quarter and year, Monthly starts on the current month (or the
+    // latest month with activity) rather than "All".
+    if (period === "monthly") {
+      const currentMonth = todayDateKey().slice(0, 7);
+      const month = availableActivityMonths.some((option) => option.id === currentMonth)
+        ? currentMonth
+        : availableActivityMonths[0]?.id ?? null;
+      if (month) handleActivityMonthChange(month);
+    }
   };
 
   const customRange = useMemo<ActivityDateRange | null>(() => (
@@ -616,37 +731,39 @@ export default function App() {
     }
   };
 
+  // The month list stays loaded whatever period is chosen, so switching back to
+  // Monthly opens on a month at once instead of briefly showing every month.
   useEffect(() => {
-    if (activityPeriod !== "monthly") {
-      setAvailableActivityMonths([]);
-      setSelectedActivityMonth(null);
-      return;
-    }
-
     let cancelled = false;
     void fetchActivityMonths(selectedAccountId)
       .then((months) => {
-        if (cancelled) {
-          return;
-        }
-        setAvailableActivityMonths(months);
-        setSelectedActivityMonth((current) =>
-          current && months.some((month) => month.id === current)
-            ? current
-            : null
-        );
+        if (!cancelled) setAvailableActivityMonths(months);
       })
       .catch(() => {
-        if (!cancelled) {
-          setAvailableActivityMonths([]);
-          setSelectedActivityMonth(null);
-        }
+        if (!cancelled) setAvailableActivityMonths([]);
       });
-
     return () => {
       cancelled = true;
     };
-  }, [activityPeriod, dashboard.accounts, portfolioCache, selectedAccountId]);
+  }, [dashboard.accounts, portfolioCache, selectedAccountId]);
+
+  // "Monthly" always means one calendar month: keep a valid choice, otherwise
+  // open on the current month (or the latest with activity) rather than
+  // silently totalling every month together. Other periods have no month.
+  useEffect(() => {
+    if (activityPeriod !== "monthly") {
+      setSelectedActivityMonth(null);
+      return;
+    }
+    if (availableActivityMonths.length === 0) return;
+    setSelectedActivityMonth((current) => {
+      if (current && availableActivityMonths.some((month) => month.id === current)) return current;
+      const currentMonth = todayDateKey().slice(0, 7);
+      return availableActivityMonths.some((month) => month.id === currentMonth)
+        ? currentMonth
+        : availableActivityMonths[0]?.id ?? null;
+    });
+  }, [activityPeriod, availableActivityMonths]);
 
   useEffect(() => {
     const account = selectedAccountId
@@ -733,7 +850,9 @@ export default function App() {
       try {
         if (requiresAuth) {
           setAuthChecking(true);
+          const returningFromSignIn = new URLSearchParams(window.location.search).has("code");
           const ok = await completeCognitoRedirect();
+          if (ok && returningFromSignIn) markJustSignedIn();
           setSignedIn(ok);
           setAuthChecking(false);
           if (!ok) {
@@ -757,7 +876,7 @@ export default function App() {
       // Runs alongside the portfolio load instead of delaying it. Fail closed:
       // Plaid access remains unavailable until billing status is known.
       void fetchBillingSubscription()
-        .then((subscription) => setSubscriptionPlan(subscription.plan_id))
+        .then((subscription) => setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id))
         .catch(() => setSubscriptionPlan("basic"));
 
       let importFeedback: { error: string | null; notice: string | null } = {
@@ -876,6 +995,25 @@ export default function App() {
     };
   }, [portfolioCache, selectedAccountId, signedIn]);
 
+  // Right after signing in, pull the latest data Plaid holds for linked
+  // accounts. Runs before the daily check below and marks today's refresh
+  // window, so the two never run together.
+  useEffect(() => {
+    if (!signedIn || !portfolioCache) return;
+    let justSignedIn = false;
+    try {
+      justSignedIn = window.sessionStorage.getItem(JUST_SIGNED_IN_KEY) === "1";
+      window.sessionStorage.removeItem(JUST_SIGNED_IN_KEY);
+    } catch {
+      justSignedIn = false;
+    }
+    if (!justSignedIn) return;
+    const hasPlaidAccounts = [...portfolioCache.dashboards.values()].some((candidate) =>
+      candidate.accounts.some((account) => accountSourceLabel(account.provider) === "Plaid")
+    );
+    if (hasPlaidAccounts) void refreshFromPlaid({ quiet: true });
+  }, [portfolioCache, refreshFromPlaid, signedIn]);
+
   useEffect(() => {
     if (!signedIn || !portfolioCache) return;
 
@@ -956,6 +1094,26 @@ export default function App() {
   );
   const plaidAccountCount = tabAccounts.filter((account) => accountSourceLabel(account.provider) === "Plaid").length;
   const plaidAccountLimit = subscriptionPlan === "plus" ? 2 : subscriptionPlan === "pro" ? 6 : null;
+  // Fresh usage counts ("3 of 5 imports this month") whenever the plans screen opens.
+  useEffect(() => {
+    if (!accountWindowOpen || accountSection !== "subscription" || !signedIn) return;
+    let cancelled = false;
+    void fetchBillingSubscription()
+      .then((subscription) => {
+        if (cancelled) return;
+        setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id);
+        setPlanUsage(subscription.usage ?? null);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [accountWindowOpen, accountSection, signedIn]);
+
+  const openPlans = () => {
+    setAccountNotice(null);
+    setAccountSection("subscription");
+    setAccountShowMenu(false);
+    setAccountWindowOpen(true);
+  };
   const overviewAccountList = overviewAccounts(tabAccounts);
   const investmentAccountIds = useMemo(
     () => new Set(investmentAccounts(overviewAccountList).map((account) => account.id)),
@@ -973,7 +1131,9 @@ export default function App() {
     const candidateAccount = candidate
       ? tabAccounts.find((account) => account.id === candidate) ?? null
       : null;
-    const resolvedAccountId = candidateAccount && (candidateAccount.account_type !== "checking" || investmentAccounts(tabAccounts).length === 0)
+    // Respect any account the user chose (checking included). Only fall back,
+    // preferring an investment account, when nothing valid is selected.
+    const resolvedAccountId = candidateAccount
       ? candidateAccount.id
       : investmentAccounts(tabAccounts)[0]?.id ?? sortAccounts(tabAccounts)[0]?.id ?? null;
     if (resolvedAccountId !== selectedAccountId) {
@@ -1018,6 +1178,8 @@ export default function App() {
   const isLiabilityView = ["mortgage", "student_loan", "auto_loan", "commercial_loan", "consumer_loan", "home_equity_loan", "line_of_credit", "commercial_line_of_credit", "home_equity"].includes(normalizedSelectedAccountType);
   const accountIsChecking = !isCreditCardView && !isLiabilityView && (["checking", "savings", "money_market"].includes(normalizedSelectedAccountType) || cashOnlyManualAccount);
   const isActivityAccountView = accountIsChecking || isCreditCardView || isLiabilityView;
+  // Savings and money-market accounts get their own view: no budgeting, subscriptions or spending categories.
+  const isSavingsView = accountIsChecking && ["savings", "money_market"].includes(normalizedSelectedAccountType);
   // Subscriptions come from spending accounts: one checking/card account, or all of them on the overview.
   const subscriptionAccounts = useMemo(() => {
     const isSpending = (account: Account) => {
@@ -1073,9 +1235,13 @@ export default function App() {
         : investedHoldings.reduce((total, holding) => total + holding.market_value.amount, 0),
     currency: dashboard.total_market_value.currency
   };
-  const checkingCashValue = overviewAccountList
-    .filter((account) => ["checking", "savings", "money_market"].includes(account.account_type))
+  const checkingOnlyValue = overviewAccountList
+    .filter((account) => account.account_type === "checking")
     .reduce((total, account) => total + (account.balance_current?.amount ?? 0), 0);
+  const savingsAccountsOnOverview = overviewAccountList.filter((account) => ["savings", "money_market"].includes(account.account_type));
+  const savingsValue = savingsAccountsOnOverview.reduce((total, account) => total + (account.balance_current?.amount ?? 0), 0);
+  // Total cash for the portfolio total; checking and savings are shown as separate cards.
+  const checkingCashValue = checkingOnlyValue + savingsValue;
   const creditCardBalance = overviewAccountList
     .filter((account) => ["credit", "credit_card"].includes(account.account_type))
     .reduce((total, account) => total + (account.balance_current?.amount ?? 0), 0);
@@ -1084,10 +1250,11 @@ export default function App() {
       + (overviewSelected ? checkingCashValue : 0),
     currency: dashboard.total_market_value.currency
   };
-  const visibleViews = isActivityAccountView
-    ? views.filter((view) => view.id === "overview" || view.id === "budgeting" || (view.id === "subscriptions" && canViewSubscriptions))
+  const visibleViews = isSavingsView
+    ? views.filter((view) => view.id === "overview" || view.id === "fire")
+    : isActivityAccountView
+    ? views.filter((view) => view.id === "overview" || view.id === "budgeting" || view.id === "fire" || (view.id === "subscriptions" && canViewSubscriptions))
     : views.filter((view) => view.id !== "subscriptions" || (overviewSelected && canViewSubscriptions));
-  const isAdmin = getSignedInEmail()?.trim().toLowerCase() === ADMIN_EMAIL;
   const hasRealAccounts = !loading && (portfolioCache?.accounts.length ?? dashboard.accounts.length) > 0;
   const loadState = portfolioLoadState(loading, portfolioCache?.accounts.length ?? dashboard.accounts.length, error);
   const showBackendError = loadState === "error";
@@ -1124,14 +1291,39 @@ export default function App() {
         </div>
       );
     }
+    // The installed (home-screen) app has no landing page: it opens on sign-in.
+    const installedApp = customSignInEnabled() && runningAsInstalledApp();
+    // A failed sign-in (for example a Google error) opens sign-in with the reason shown.
+    if (authMode || installedApp || (authError && customSignInEnabled())) {
+      const mode = authMode ?? "signIn";
+      return (
+        <AuthScreen
+          key={mode}
+          initialMode={mode}
+          initialError={authError}
+          // Reload so the normal start-up path loads the new session and data.
+          onSignedIn={() => {
+            markJustSignedIn();
+            window.location.replace("/");
+          }}
+          onExit={installedApp ? undefined : () => {
+            window.history.pushState({}, "", "/");
+            setAuthMode(null);
+          }}
+        />
+      );
+    }
     return (
       <PublicLanding
         onSignIn={() => {
-          void loginWithCognito();
+          if (customSignInEnabled()) openAuth("signIn");
+          else void loginWithCognito();
         }}
         onSignUp={() => {
-          void signupWithCognito();
+          if (customSignInEnabled()) openAuth("signUp");
+          else void signupWithCognito();
         }}
+        onGoogle={googleSignInEnabled() ? () => { void loginWithGoogle(); } : undefined}
       />
     );
   }
@@ -1145,6 +1337,24 @@ export default function App() {
       customEndDate={customEndDate}
       onCustomStartDateChange={setCustomStartDate}
       onCustomEndDateChange={setCustomEndDate}
+      dateSelector={
+        <ActivityDateSelector
+          period={activityPeriod}
+          selection={{
+            availableMonths: availableActivityMonths,
+            selectedMonth: selectedActivityMonth,
+            onSelectMonth: handleActivityMonthChange,
+            selectedDate: selectedActivityDate,
+            onSelectDate: setSelectedActivityDate,
+            selectedQuarter: selectedActivityQuarter,
+            onSelectQuarter: setSelectedActivityQuarter,
+            selectedYear: selectedActivityYear,
+            onSelectYear: setSelectedActivityYear
+          }}
+        />
+      }
+      // On wide screens the statement panel beside the activity holds the picker.
+      dateSelectorCompactOnly={(isCheckingView || isCreditCardView) && (!isSavingsView || checkingStatements.length > 0)}
     />
   );
 
@@ -1293,11 +1503,7 @@ export default function App() {
             <button
               type="button"
               className="secondary-button header-plans-button"
-              onClick={() => {
-                setAccountNotice(null);
-                setAccountSection("subscription");
-                setAccountWindowOpen(true);
-              }}
+              onClick={openPlans}
               title="View plans"
             >
               <WalletCards size={17} aria-hidden="true" />
@@ -1310,6 +1516,8 @@ export default function App() {
               portfolioCache={portfolioCache}
               analysis={aiAnalyses[aiScopeKey] ?? null}
               onGenerateAnalysis={generateAIAnalysis}
+              plan={subscriptionPlan}
+              onUpgrade={openPlans}
               disabled={loading || !hasRealAccounts || overviewSelected || !selectedAccountId}
               onNotice={(message) => {
                 setError(null);
@@ -1335,6 +1543,7 @@ export default function App() {
                   onClick={() => {
                     setAccountSection("details");
                     setAccountNotice(null);
+                    setAccountShowMenu(true);
                     setAccountWindowOpen(true);
                   }}
                   title="Account settings"
@@ -1346,16 +1555,11 @@ export default function App() {
           </div>
         </div>
         {!loading && hasRealAccounts ? (
-          <div className="portfolio-header-context flex items-end justify-between gap-5 border-t border-ink-200/50 px-4 pb-4 pt-3">
+          <div className="portfolio-header-context flex items-center justify-between gap-5 border-t border-ink-200/50 px-4 py-2.5">
             <div className="min-w-0">
-              <h2 className="font-serif text-2xl font-bold text-ink-900 sm:text-3xl">
+              <h2 className="truncate whitespace-nowrap font-serif text-2xl font-bold text-ink-900 sm:text-3xl">
                 {overviewSelected ? "Portfolio Overview" : selectedAccountLabel ?? "Account"}
               </h2>
-              <p className="mt-0.5 text-xs text-ink-500 sm:text-sm">
-                {overviewSelected
-                  ? `Consolidated holdings, performance, and cash across ${overviewAccountList.length} linked accounts`
-                  : "Snapshot of holdings, cash reserves, and value history for this account"}
-              </p>
             </div>
             <nav className="header-primary-nav flex shrink-0 gap-1 border border-ink-200 bg-panel p-1" aria-label="Primary portfolio navigation">
               {visibleViews.map((view) => {
@@ -1450,17 +1654,30 @@ export default function App() {
         <div className="mobile-nav-backdrop" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       ) : null}
       {signedIn ? <ConsentGate onSignOut={() => logoutWithCognito()} /> : null}
+      {updateAvailable ? (
+        <div className="update-banner" role="status">
+          <span>A new version of Emerald is available.</span>
+          <button type="button" onClick={() => window.location.reload()}>Reload</button>
+          <button type="button" className="update-banner-dismiss" onClick={() => setUpdateAvailable(false)} aria-label="Dismiss">
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
 
       {accountWindowOpen ? (
         <div className="account-modal-backdrop" role="presentation" onClick={() => setAccountWindowOpen(false)}>
           <section
-            className="account-settings-window"
+            className={`account-settings-window ${accountShowMenu ? "show-menu" : "show-section"}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="account-window-title"
             onClick={(event) => event.stopPropagation()}
           >
             <aside className="account-settings-sidebar">
+              <div className="account-mobile-header">
+                <h2>Account</h2>
+                <button type="button" onClick={() => setAccountWindowOpen(false)}>Done</button>
+              </div>
               <div className="account-sidebar-profile">
                 <div className="min-w-0">
                   <p>Account</p>
@@ -1468,17 +1685,17 @@ export default function App() {
                 </div>
               </div>
               <nav className="account-sidebar-nav" aria-label="Account settings sections">
-                <button type="button" className={accountSection === "details" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("details"); }}>
-                  <UserRound size={17} aria-hidden="true" /> Account Details
+                <button type="button" className={accountSection === "details" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountShowMenu(false); setAccountSection("details"); }}>
+                  <UserRound size={17} aria-hidden="true" /> Account Details <ChevronRight className="account-nav-chevron" size={17} aria-hidden="true" />
                 </button>
-                <button type="button" className={accountSection === "privacy" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("privacy"); }}>
-                  <CircleHelp size={17} aria-hidden="true" /> Data &amp; Privacy
+                <button type="button" className={accountSection === "privacy" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountShowMenu(false); setAccountSection("privacy"); }}>
+                  <CircleHelp size={17} aria-hidden="true" /> Data &amp; Privacy <ChevronRight className="account-nav-chevron" size={17} aria-hidden="true" />
                 </button>
-                <button type="button" className={accountSection === "subscription" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("subscription"); }}>
-                  <WalletCards size={17} aria-hidden="true" /> Manage Subscription
+                <button type="button" className={accountSection === "subscription" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountShowMenu(false); setAccountSection("subscription"); }}>
+                  <WalletCards size={17} aria-hidden="true" /> Manage Subscription <ChevronRight className="account-nav-chevron" size={17} aria-hidden="true" />
                 </button>
-                <button type="button" className={accountSection === "interface" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountSection("interface"); }}>
-                  {themeMode === "light" ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} User Interface
+                <button type="button" className={accountSection === "interface" ? "active" : ""} onClick={() => { setAccountNotice(null); setAccountShowMenu(false); setAccountSection("interface"); }}>
+                  {themeMode === "light" ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} User Interface <ChevronRight className="account-nav-chevron" size={17} aria-hidden="true" />
                 </button>
               </nav>
               <button type="button" className="account-sidebar-signout" onClick={() => logoutWithCognito()}>
@@ -1487,6 +1704,9 @@ export default function App() {
             </aside>
             <div className="account-settings-content">
               <div className="account-settings-titlebar">
+                <button type="button" className="account-mobile-back" onClick={() => setAccountShowMenu(true)}>
+                  <ChevronLeft size={20} aria-hidden="true" /> Account
+                </button>
                 <div>
                   <p className="account-modal-eyebrow">Emerald account</p>
                   <h2 id="account-window-title">
@@ -1535,10 +1755,11 @@ export default function App() {
                 </div>
               ) : accountSection === "subscription" ? (
                 <div className="subscription-content">
-                  <p className="account-section-copy subscription-intro-copy">Start with the essentials, then add more room for accounts, history, and insight as your financial picture grows.</p>
+                  <p className="account-section-copy subscription-intro-copy">Start with the essentials, then add more room for accounts, imports, and insight as your financial picture grows.</p>
+                  {planUsage ? <PlanUsageSummary usage={planUsage} /> : null}
                   <div className="billing-interval-toggle" role="group" aria-label="Billing interval">
                     <button type="button" className={billingInterval === "month" ? "active" : ""} onClick={() => setBillingInterval("month")}>Monthly</button>
-                    <button type="button" className={billingInterval === "year" ? "active" : ""} onClick={() => setBillingInterval("year")}>Annual <span>Save 2 months</span></button>
+                    <button type="button" className={billingInterval === "year" ? "active" : ""} onClick={() => setBillingInterval("year")}>Annual <span>Save {bestAnnualDiscountPercent()}%</span></button>
                   </div>
                   <div className="subscription-grid">
                     {subscriptionPlans.map((plan) => (
@@ -1546,6 +1767,12 @@ export default function App() {
                         <div>
                           <p className="subscription-tier-label">{plan.name}</p>
                           <p className="subscription-price">{billingInterval === "year" ? plan.annualPrice : plan.price} <small>/ {billingInterval === "year" ? "year" : "month"}</small></p>
+                          {billingInterval === "year" && plan.annualAmount > 0 ? (
+                            <p className="subscription-annual-detail">
+                              <span>{annualMonthlyEquivalent(plan)} / month, billed annually</span>
+                              <strong>Save {annualSavings(plan)} a year</strong>
+                            </p>
+                          ) : null}
                           <p className="subscription-description">{plan.description}</p>
                         </div>
                         <ul>
@@ -1565,7 +1792,7 @@ export default function App() {
                       </article>
                     ))}
                   </div>
-                  <p className="subscription-footnote">Annual plans save the equivalent of two months. Plaid account linking is available on Plus and Pro plans.</p>
+                  <p className="subscription-footnote">Annual savings compare one annual payment with 12 monthly payments. Plaid account linking is available on Plus and Pro plans.</p>
                 </div>
               ) : (
                 <div className="account-details-content">
@@ -1598,16 +1825,8 @@ export default function App() {
       ) : null}
 
       <main className={`app-main px-3 py-6 ${isCheckingView ? "checking-page-main" : ""} ${isCreditCardView ? "credit-card-page-main" : ""} ${accountSidebarOpen ? "account-sidebar-open" : "account-sidebar-collapsed"}`}>
-        <div className="mb-6 flex flex-wrap items-center justify-end gap-4">
-          <div className="flex flex-col items-end gap-2 text-sm text-ink-500">
-            {!overviewSelected && selectedAccount ? (
-              <button type="button" className="danger-button" onClick={() => void handleDeleteAccount()}>
-                <Trash2 size={15} aria-hidden="true" />
-                Remove account
-              </button>
-            ) : null}
-            <span>{loading ? "Loading..." : lastUpdated === "Pending" ? "Update pending" : `Updated ${lastUpdated}`}</span>
-          </div>
+        <div className="mb-3 flex justify-end text-sm text-ink-500">
+          <span>{loading ? "Loading..." : lastUpdated === "Pending" ? "Update pending" : `Updated ${lastUpdated}`}</span>
         </div>
 
         {launchNotice && !loading ? (
@@ -1622,7 +1841,7 @@ export default function App() {
           </div>
         ) : null}
 
-        {isActivityAccountView && !loading ? (
+        {isActivityAccountView && !isSavingsView && !loading ? (
           <section
             className={`${isCreditCardView ? "credit-card-balance" : "checking-balance"} midas-current-balance mb-6`}
             aria-label={`Current balance ${formatMoney(isCreditCardView || isLiabilityView ? Math.abs(currentAccountBalance) : currentAccountBalance)}`}
@@ -1671,6 +1890,7 @@ export default function App() {
                   setConnectAccountsOpen(false);
                   setAccountNotice(null);
                   setAccountSection("subscription");
+                  setAccountShowMenu(false);
                   setAccountWindowOpen(true);
                 }}
                 onClose={() => setConnectAccountsOpen(false)}
@@ -1700,11 +1920,14 @@ export default function App() {
             />
           </div>
         ) : (
-          <div className={`account-workspace ${isCheckingView || isCreditCardView ? "checking-page-layout" : ""}`}>
+          <div className={`account-workspace ${(isCheckingView || isCreditCardView) && !isSavingsView ? "checking-page-layout" : ""}`}>
+            {/* Savings has no statement reconciliation, so it uses the full width. */}
             <div className="account-workspace-content">
-              <div className={isCheckingView || isCreditCardView ? "checking-activity-layout" : undefined}>
+              <div className={(isCheckingView || isCreditCardView) && !isSavingsView ? "checking-activity-layout" : undefined}>
                 {activeView === "overview" ? (
-                  isCheckingView ? checkingOverviewPanel : isCreditCardView ? creditCardTransactionsPanel : (
+                  isSavingsView ? (
+                    <SavingsPanel transactions={selectedAccountTransactions} balance={currentAccountBalance} />
+                  ) : isCheckingView ? checkingOverviewPanel : isCreditCardView ? creditCardTransactionsPanel : (
                     <div className="space-y-5">
                       <>
                         <section
@@ -1714,7 +1937,11 @@ export default function App() {
                           <MetricCard
                             label="Total Balance"
                             value={formatMoney(totalBalanceMoney)}
-                            detail={overviewSelected ? "Investments, investment cash, and checking cash" : "Investments and cash in this account"}
+                            detail={overviewSelected
+                              ? savingsAccountsOnOverview.length
+                                ? "Investments, checking, and savings"
+                                : "Investments, investment cash, and checking cash"
+                              : "Investments and cash in this account"}
                             icon={WalletCards}
                             tone="green"
                           />
@@ -1735,7 +1962,7 @@ export default function App() {
                               value={formatMoney(
                                 overviewSelected
                                   ? {
-                                      amount: checkingCashValue,
+                                      amount: checkingOnlyValue,
                                       currency: dashboard.total_market_value.currency
                                     }
                                   : dashboard.cash_value
@@ -1747,6 +1974,15 @@ export default function App() {
                               }
                               icon={ShieldCheck}
                               tone="amber"
+                            />
+                          ) : null}
+                          {overviewSelected && savingsAccountsOnOverview.length ? (
+                            <MetricCard
+                              label="Savings"
+                              value={formatMoney({ amount: savingsValue, currency: dashboard.total_market_value.currency })}
+                              detail={`${savingsAccountsOnOverview.length} savings account${savingsAccountsOnOverview.length === 1 ? "" : "s"}`}
+                              icon={PiggyBank}
+                              tone="green"
                             />
                           ) : null}
                           {overviewSelected ? (
@@ -1813,6 +2049,8 @@ export default function App() {
                     comparisonStatements={comparisonStatements}
                     comparisonMonthsByAccount={comparisonMonthsByAccount}
                     comparisonTransactions={comparisonTransactions}
+                    goalLimit={subscriptionPlan === "basic" ? 1 : null}
+                    onUpgrade={openPlans}
                   />
                 ) : null}
 
@@ -1852,13 +2090,22 @@ export default function App() {
                 ) : null}
               </div>
             </div>
-            {(isCheckingView || isCreditCardView) && activeView !== "subscriptions" && activeView !== "budgeting" && !loading ? (
+            {(isCheckingView || isCreditCardView) && !isSavingsView && activeView !== "subscriptions" && activeView !== "budgeting" && activeView !== "fire" && !loading ? (
               <aside className="account-reconciliation-column" aria-label="Statement reconciliation">
                 {reconciliationPanel}
               </aside>
             ) : null}
           </div>
         )}
+        {/* Remove account sits at the bottom of the page, centred, away from everyday controls. */}
+        {!overviewSelected && selectedAccount ? (
+          <div className="mt-8 flex justify-center pb-4">
+            <button type="button" className="danger-button gap-2" onClick={() => void handleDeleteAccount()}>
+              <Trash2 size={15} aria-hidden="true" />
+              Remove account
+            </button>
+          </div>
+        ) : null}
       </main>
 
       <ImportPanel

@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -10,6 +10,11 @@ import httpx
 
 from app.core.config import Settings
 from app.domain.portfolio.entities import InvestmentTransaction, PortfolioSnapshot
+
+# Data minimization: the model sees only recent activity, capped. Enough for
+# "how much did I spend on X this year" questions, not a full financial history.
+AI_TRANSACTION_WINDOW_DAYS = 365
+AI_MAX_TRANSACTIONS = 2500
 
 
 class PortfolioAIUnavailable(RuntimeError):
@@ -125,11 +130,15 @@ def build_portfolio_context(
     budget: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     holdings = sorted(snapshot.holdings, key=lambda holding: holding.market_value.amount, reverse=True)
-    transaction_facts = sorted(
+    recent = sorted(
         transactions or [],
         key=lambda transaction: transaction.trade_date,
         reverse=True,
-    )[:10000]
+    )
+    if recent:
+        cutoff = recent[0].trade_date - timedelta(days=AI_TRANSACTION_WINDOW_DAYS)
+        recent = [transaction for transaction in recent if transaction.trade_date > cutoff]
+    transaction_facts = recent[:AI_MAX_TRANSACTIONS]
     context = {
         "as_of": snapshot.last_updated_at.isoformat() if snapshot.last_updated_at else None,
         "market_value": _number(snapshot.total_market_value.amount),
@@ -282,6 +291,8 @@ def generate_portfolio_chat(
     }
     payload = {
         "model": settings.openai_model,
+        # Do not keep responses on OpenAI's side (the Responses API stores them by default).
+        "store": False,
         "input": [
             {
                 "role": "developer",
@@ -388,6 +399,8 @@ def generate_portfolio_analysis(
     }
     payload = {
         "model": settings.openai_model,
+        # Do not keep responses on OpenAI's side (the Responses API stores them by default).
+        "store": False,
         "input": [
             {
                 "role": "developer",

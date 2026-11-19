@@ -10,6 +10,11 @@
 - Preserve the user's existing changes, AWS project, authentication configuration,
   and imported financial data. Never upload source `.env` files, database files,
   originals of financial statements, credentials, or signing URLs as site assets.
+- Before a backend deploy, take a manual RDS snapshot named
+  `midas-postgres-pre-<release>-<yyyymmddhhmm>`. Snapshots with that prefix are
+  deleted automatically after 30 days (newest five kept) by the
+  `midas-rds-snapshot-cleanup` Lambda (`scripts/configure_snapshot_cleanup.py`);
+  give a snapshot a different name to keep it indefinitely.
 - For backend changes, inspect the existing Elastic Beanstalk deployment and data
   persistence first. The current deployment documentation warns that its SQLite
   database may be lost on replacement. Back up and establish safe persistence
@@ -29,10 +34,36 @@
   settings (`aws:elb:listener:443`, `aws:elb:listener:80`, `aws:elb:policies:tls12`);
   change them there, never directly on the load balancer. See `infra/README.md`.
 - Cognito's sign-in, registration, and recovery screens are hosted separately from
-  Amplify. For their visual branding, edit `infra/cognito/midas-hosted-ui.css`, run
+  Amplify and use Cognito managed login (managed login version 2) at the custom
+  domain `auth.emeraldworkspace.com` (`VITE_COGNITO_DOMAIN`; Google's sign-in
+  screen names this domain). Its ACM certificate is in us-east-1 because Cognito
+  custom domains require that; keep its DNS validation record in Route 53. The
+  prefix domain `midas-589479` stays attached as a fallback, and the Google OAuth
+  client lists both `/oauth2/idpresponse` addresses. The pages stack "Continue with Google" above the email form. For their
+  visual branding, edit `infra/cognito/managed-login-settings.json`, run
   `scripts/deploy-cognito-theme.ps1`, and verify those live pages. The deployment
-  script regenerates the crown/wordmark PNG with `scripts/build-cognito-logo.ps1`.
+  script regenerates the 4:1 logo PNG with `scripts/build-managed-login-logo.py`
+  (managed login shows it 60 px tall, up to 240 px wide) and uses the site favicons. `infra/cognito/midas-hosted-ui.css` only applies to the old
+  classic hosted UI (managed login version 1) and is kept for rollback.
   Branding changes must not alter OAuth clients, password policy, or the pool tier.
+- Sign-in uses Emerald's own screens at `/sign-in` and `/sign-up`
+  (`frontend/src/components/AuthScreen.tsx`, `lib/passwordAuth.ts`, input checks in
+  `lib/authValidation.ts`), talking to Cognito through Amplify Auth (SRP, TOTP MFA).
+  `VITE_CUSTOM_SIGN_IN=true` in `frontend/.env.production` turns them on; set it to
+  `false` and redeploy to fall back to the Cognito managed login pages.
+- Face ID / passkeys: Cognito WebAuthn with relying party `emeraldworkspace.com`,
+  user verification `required`, and `MULTI_FACTOR_WITH_USER_VERIFICATION` (a passkey
+  counts as MFA, so MFA stays required). Sign-in policy allows `PASSWORD` and
+  `WEB_AUTHN`; the app client allows `ALLOW_USER_AUTH`. Changing the relying party
+  ID invalidates every registered passkey. Code: `frontend/src/lib/passkeys.ts`,
+  `components/PasskeySettings.tsx`.
+- Installable app (PWA): `frontend/public/site.webmanifest`, `public/sw.js` (caches
+  only same-origin app files, never API data or tokens) and `lib/installApp.ts`.
+  Regenerate icons with `scripts/build-favicons.py`. `sw.js` is served `no-cache`.
+- Google sign-in: the Google OAuth client lives in the Secrets Manager secret
+  `google-oauth` (us-east-2). `scripts/configure_google_signin.py` sets up the
+  Cognito Google provider and the pre sign-up Lambda in `infra/cognito/google-link`
+  that links a first Google sign-in to an existing verified account.
 
 <!-- BEGIN AWS Agent Toolkit rules -->
 # AWS Guidance for the new AWS experience

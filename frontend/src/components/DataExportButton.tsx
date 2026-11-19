@@ -9,6 +9,18 @@ import { addAIAnalysisToReport, buildPortfolioReport, downloadTextFile, type Che
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction } from "../types/portfolio";
 
 type ExportFormat = "csv" | "excel" | "json" | "pdf" | "ai-report" | "ai-email";
+type PlanId = "basic" | "plus" | "pro";
+
+/** Formats that need a paid plan, and which plans include them. */
+const FORMAT_PLANS: Partial<Record<ExportFormat, { plans: PlanId[]; label: string }>> = {
+  excel: { plans: ["pro"], label: "Pro" },
+  "ai-email": { plans: ["plus", "pro"], label: "Plus" }
+};
+
+export function formatLockedFor(format: ExportFormat, plan: PlanId) {
+  const rule = FORMAT_PLANS[format];
+  return Boolean(rule && !rule.plans.includes(plan));
+}
 
 type Props = {
   accounts: Account[];
@@ -17,6 +29,9 @@ type Props = {
   portfolioCache: PortfolioCache | null;
   analysis?: PortfolioAIAnalysis | null;
   onGenerateAnalysis: () => Promise<PortfolioAIAnalysis>;
+  /** The user's current plan; some formats need Plus or Pro. */
+  plan?: PlanId;
+  onUpgrade?: () => void;
   disabled?: boolean;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
@@ -29,6 +44,8 @@ export function DataExportButton({
   portfolioCache,
   analysis = null,
   onGenerateAnalysis,
+  plan = "basic",
+  onUpgrade,
   disabled = false,
   onNotice,
   onError
@@ -71,7 +88,7 @@ export function DataExportButton({
   }
 
   async function handleExport() {
-    if (busy) return;
+    if (busy || formatLockedFor(format, plan)) return;
     setBusy(true);
     try {
       const data = snapshot();
@@ -156,14 +173,33 @@ export function DataExportButton({
             Format
             <select className="mt-1 w-full border border-ink-200 bg-white px-2 py-2 text-sm font-normal normal-case tracking-normal text-ink-900" value={format} onChange={(event) => setFormat(event.target.value as ExportFormat)}>
               <option value="pdf">PDF (print / save as PDF)</option>
-              <option value="excel">Excel (.xlsx)</option>
+              <option value="excel">Excel (.xlsx){formatLockedFor("excel", plan) ? " · Pro" : ""}</option>
               <option value="ai-report">Emerald AI report (.html)</option>
-              <option value="ai-email">Email Emerald AI report</option>
+              <option value="ai-email">Email Emerald AI report{formatLockedFor("ai-email", plan) ? " · Plus" : ""}</option>
               <option value="csv">CSV</option>
               <option value="json">JSON</option>
             </select>
           </label>
-      <button type="button" className="ui-active w-full px-3 py-2 text-sm font-semibold" disabled={busy} onClick={() => void handleExport()}>{busy ? "Preparing export…" : "Export"}</button>
+          {formatLockedFor(format, plan) ? (
+            <div className="export-upgrade border border-ink-200 bg-ink-50 p-3 text-sm text-ink-700">
+              <p>
+                {format === "excel"
+                  ? "Detailed Excel workbooks are included with Pro."
+                  : "Emailed reports are included with Plus and Pro."}
+              </p>
+              {onUpgrade ? (
+                <button
+                  type="button"
+                  className="ui-active mt-2 w-full px-3 py-2 text-sm font-semibold"
+                  onClick={() => { setOpen(false); onUpgrade(); }}
+                >
+                  View plans
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <button type="button" className="ui-active w-full px-3 py-2 text-sm font-semibold" disabled={busy} onClick={() => void handleExport()}>{busy ? "Preparing export…" : "Export"}</button>
+          )}
         </div>
       ) : null}
     </div>
@@ -185,9 +221,14 @@ function downloadBlob(fileName: string, blob: Blob) {
   URL.revokeObjectURL(url);
 }
 
-function csvCell(value: unknown) {
-  const text = String(value ?? "");
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+export function csvCell(value: unknown) {
+  let text = String(value ?? "");
+  // Bank descriptions can carry text written by someone else (a payment memo,
+  // a merchant name). A leading = + - @ tab or CR makes spreadsheet apps run it
+  // as a formula, so text cells starting that way are kept as literal text.
+  // Real numbers (such as negative amounts) stay numeric.
+  if (typeof value !== "number" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 function buildCsv(account: Account | null, transactions: Transaction[]) {

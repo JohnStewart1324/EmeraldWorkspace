@@ -497,6 +497,31 @@ def test_savings_goals_are_private_to_each_signed_in_user(authenticated_api):
     assert client.get("/api/goals", headers=bob).json() == []
 
 
+def test_basic_plan_keeps_one_goal_and_paid_plans_add_more(authenticated_api, monkeypatch):
+    from app.interfaces.api.routes import billing
+
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    assert client.put("/api/goals/goal-trip", json=_goal(), headers=alice).status_code == 200
+
+    blocked = client.put("/api/goals/goal-car", json=_goal("goal-car", "Car"), headers=alice)
+    assert blocked.status_code == 402
+    assert "Plus or Pro" in blocked.json()["detail"]
+    # The goal Basic includes can still be edited.
+    assert client.put("/api/goals/goal-trip", json=_goal(name="Japan"), headers=alice).status_code == 200
+
+    plus = SimpleNamespace(plan_id="plus", status="active", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: plus)
+    assert client.put("/api/goals/goal-car", json=_goal("goal-car", "Car"), headers=alice).status_code == 200
+    assert client.put("/api/goals/goal-home", json=_goal("goal-home", "Home"), headers=alice).status_code == 200
+
+    # A lapsed subscription falls back to Basic: no new goals, existing ones are kept.
+    lapsed = SimpleNamespace(plan_id="plus", status="canceled", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: lapsed)
+    assert client.put("/api/goals/goal-boat", json=_goal("goal-boat", "Boat"), headers=alice).status_code == 402
+    assert len(client.get("/api/goals", headers=alice).json()) == 3
+
+
 def test_savings_goal_updates_replace_the_stored_goal(authenticated_api):
     client, token, _ = authenticated_api
     alice = {"Authorization": f"Bearer {token('alice')}"}
@@ -608,3 +633,323 @@ def test_consent_history_keeps_plaid_grants_and_revocations(engine):
     with UserSession(engine, owner_id="alice", autoflush=False) as session:
         actions = sorted(row.action for row in consent_history(session))
         assert actions == [GRANTED, REVOKED]
+
+
+def _fire(**changes):
+    body = {"age": 35, "assets": 41631.76, "savings": 1000, "spending": 50000, "income": 0,
+            "returnRate": 7, "inflation": 3, "withdrawal": 4, "horizon": 60}
+    body.update(changes)
+    return body
+
+
+def test_fire_assumptions_are_saved_per_user(authenticated_api):
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    bob = {"Authorization": f"Bearer {token('bob')}"}
+
+    assert client.get("/api/fire", headers=alice).json()["assumptions"] is None
+
+    saved = client.put("/api/fire", json=_fire(age=41, returnRate=6.5), headers=alice)
+    assert saved.status_code == 200
+    assert saved.json()["assumptions"]["returnRate"] == 6.5
+
+    # A second save replaces the first; Bob never sees Alice's assumptions.
+    client.put("/api/fire", json=_fire(age=42), headers=alice)
+    assert client.get("/api/fire", headers=alice).json()["assumptions"]["age"] == 42
+    assert client.get("/api/fire", headers=bob).json()["assumptions"] is None
+
+
+def test_fire_assumptions_reject_out_of_range_values(authenticated_api):
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+
+    assert client.put("/api/fire", json=_fire(withdrawal=0), headers=alice).status_code == 422
+    assert client.put("/api/fire", json=_fire(age=-1), headers=alice).status_code == 422
+
+
+def test_activity_months_are_listed_newest_first_on_sqlite(engine):
+    # list_activity_months must not use Postgres-only SQL (it previously used to_char).
+    import_for(engine, "alice")
+    with UserSession(engine, owner_id="alice", autoflush=False) as session:
+        months = SQLAlchemyPortfolioReadRepository(session).list_activity_months()
+    assert [month.id for month in months] == ["2026-01"]
+    assert months[0].start_date.isoformat() == "2026-01-01"
+    assert months[0].end_date.isoformat() == "2026-01-31"
+
+
+def test_admin_status_follows_the_configured_admin_emails(authenticated_api, monkeypatch):
+    client, token, settings = authenticated_api
+    monkeypatch.setattr(settings, "analytics_admin_emails", ["owner@example.com", "Second.Admin@example.com"])
+
+    def status(email, verified=True):
+        headers = {"Authorization": f"Bearer {token('user-' + email, email=email, email_verified=verified)}"}
+        return client.get("/api/admin/me", headers=headers).json()["is_admin"]
+
+    assert status("owner@example.com") is True
+    assert status("second.admin@example.com") is True  # case-insensitive
+    assert status("someone@example.com") is False
+    assert status("owner@example.com", verified=False) is False  # unverified emails never count
+
+
+def test_portfolio_history_includes_savings_as_its_own_series(engine):
+    from decimal import Decimal
+
+    savings_csv = (
+        "Posting Date,Description,Type,Amount,Balance,Check or Slip #,Account Number,Account Name\n"
+        "01/04/2026,Online Transfer from CHK,Credit,400.00,5400.00,,000000218821,Chase Savings\n"
+        "01/30/2026,Interest Payment,Credit,18.00,5418.00,,000000218821,Chase Savings\n"
+    )
+    with UserSession(engine, owner_id="alice", autoflush=False) as session:
+        CsvImportService(SQLAlchemyCsvImportRepository(session)).import_files(
+            [("chase.csv", CSV), ("savings.csv", savings_csv)]
+        )
+        snapshot = SQLAlchemyPortfolioReadRepository(session).get_snapshot()
+
+    latest = snapshot.performance[-1]
+    assert latest.checking.amount == Decimal("100.00")
+    assert latest.savings.amount == Decimal("5418.00")
+    assert latest.value.amount == Decimal("5518.00")
+
+
+def test_sync_status_is_private_to_the_job_owner(authenticated_api, engine):
+    from app.infrastructure.models import PlaidSyncJobModel
+
+    client, token, settings = authenticated_api
+    alice = authentication.verify_identity_token(token(), settings)
+    with UserSession(engine, owner_id=alice.owner_id) as session:
+        job = PlaidSyncJobModel(owner_id=alice.owner_id, status="completed")
+        session.add(job)
+        session.commit()
+        job_id = job.id
+    own = client.get(f"/api/integrations/fidelity/sync-status/{job_id}", headers={"Authorization": f"Bearer {token()}"})
+    assert own.status_code == 200
+    foreign = client.get(f"/api/integrations/fidelity/sync-status/{job_id}", headers={"Authorization": f"Bearer {token('bob')}"})
+    assert foreign.status_code == 404
+
+
+def test_data_exports_are_rate_limited_per_user(authenticated_api, monkeypatch):
+    from app.core.rate_limit import data_export_limiter
+    from app.interfaces.api.routes import data_export
+
+    client, token, _ = authenticated_api
+    data_export_limiter.reset()
+    artifact = SimpleNamespace(download_url="https://example.invalid/x", expires_at=datetime.now(UTC), source_files_included=0)
+    monkeypatch.setattr(data_export, "create_export", lambda *args: artifact)
+    try:
+        alice = {"Authorization": f"Bearer {token()}"}
+        statuses = [client.post("/api/data-export", headers=alice).status_code for _ in range(11)]
+        assert statuses[:10] == [200] * 10 and statuses[10] == 429
+        assert client.post("/api/data-export", headers={"Authorization": f"Bearer {token('bob')}"}).status_code == 200
+    finally:
+        data_export_limiter.reset()
+
+
+def test_open_privacy_requests_are_capped(authenticated_api):
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token()}"}
+    body = {"request_type": "access", "details": "Please send me my data."}
+    statuses = [client.post("/api/privacy/requests", json=body, headers=alice).status_code for _ in range(11)]
+    assert statuses[:10] == [201] * 10 and statuses[10] == 429
+    padded = {"request_type": "access", "details": "   short    "}
+    bob = {"Authorization": f"Bearer {token('bob')}"}
+    assert client.post("/api/privacy/requests", json=padded, headers=bob).status_code == 422
+
+
+def test_public_analytics_only_accepts_site_paths(authenticated_api):
+    client, _, _ = authenticated_api
+    good = {"event_name": "page_view", "path": "/legal/privacy", "session_id": "a" * 20}
+    assert client.post("/api/analytics/events", json=good).status_code == 202
+    for path in ["<script>alert(1)</script>", "https://spam.example/", "/buy pills now"]:
+        assert client.post("/api/analytics/events", json={**good, "path": path}).status_code == 422
+
+
+def test_unreadable_upload_shows_a_plain_message_not_library_errors(authenticated_api):
+    client, token, _ = authenticated_api
+    headers = {"Authorization": f"Bearer {token()}"}
+    response = client.post(
+        "/api/import/csv",
+        headers=headers,
+        files=[("files", ("statement.pdf", b"%PDF-1.4 not really a pdf", "application/pdf"))],
+    )
+    assert response.status_code in (200, 400)
+    items = client.get("/api/import/inbox", headers=headers).json()["items"]
+    failed = [item for item in items if item["file_name"] == "statement.pdf"]
+    assert failed and failed[0]["status"] == "error"
+    assert "could not be read" in failed[0]["message"]
+    assert "Root" not in failed[0]["message"]
+
+
+def test_nul_characters_are_rejected_before_reaching_the_database(authenticated_api):
+    client, token, _ = authenticated_api
+    headers = {"Authorization": f"Bearer {token()}", "Content-Type": "application/json"}
+    goal = '{"id":"goal-1","name":"Trip\u0000","target":100,"contributions":[],"created_at":"2026-11-01"}'
+    response = client.put("/api/goals/goal-1", content=goal, headers=headers)
+    assert response.status_code == 400
+    assert "NUL" in response.json()["detail"]
+    clean = goal.replace("\u0000", "")
+    assert client.put("/api/goals/goal-1", content=clean, headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "plan_id,daily_limit",
+    [("plus", 20), ("pro", 100)],
+)
+def test_paid_plans_get_a_daily_emerald_ai_allowance(authenticated_api, monkeypatch, plan_id, daily_limit):
+    from app.interfaces.api.routes import billing, portfolio
+
+    assert portfolio.CHAT_PROMPTS_PER_DAY[plan_id] == daily_limit
+    record = SimpleNamespace(plan_id=plan_id, status="active", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    monkeypatch.setattr(portfolio, "ensure_promotional_subscription", lambda *_args: record)
+    monkeypatch.setattr(portfolio, "is_database_reachable", lambda: True)
+    monkeypatch.setattr(portfolio, "generate_portfolio_chat", lambda *_args, **_kw: {"reply": "ok", "visuals": []})
+    # Shrink the allowance so the test can reach it quickly.
+    monkeypatch.setitem(portfolio.CHAT_PROMPTS_PER_DAY, plan_id, 2)
+
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    first = client.post("/api/portfolio/chat", json={"message": "hi"}, headers=alice)
+    assert first.status_code == 200
+    assert first.json()["chat_daily_limit"] == 2
+    assert first.json()["chat_prompts_remaining_today"] == 1
+    assert client.post("/api/portfolio/chat", json={"message": "hi"}, headers=alice).status_code == 200
+    limited = client.post("/api/portfolio/chat", json={"message": "hi"}, headers=alice)
+    assert limited.status_code == 429
+    assert f"{plan_id.title()} plan includes 2 Emerald AI prompts per day" in limited.json()["detail"]
+
+
+def test_basic_plan_has_three_free_emerald_ai_prompts(authenticated_api, monkeypatch):
+    from app.interfaces.api.routes import portfolio
+
+    monkeypatch.setattr(portfolio, "ensure_promotional_subscription", lambda *_args: None)
+    monkeypatch.setattr(portfolio, "is_database_reachable", lambda: True)
+    monkeypatch.setattr(portfolio, "generate_portfolio_chat", lambda *_args, **_kw: {"reply": "ok", "visuals": []})
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    statuses = [client.post("/api/portfolio/chat", json={"message": "hi"}, headers=alice).status_code for _ in range(4)]
+    assert statuses == [200, 200, 200, 402]
+
+
+def _analysis(*_args, **_kw):
+    return {
+        "headline": "h", "summary": "s", "highlights": [], "watchouts": [], "next_steps": [],
+        "disclaimer": "d", "generated_at": datetime.now(UTC), "data_as_of": None,
+    }
+
+
+@pytest.mark.parametrize("plan_id,monthly,blocked_status", [("plus", 5, 402), ("pro", 30, 429)])
+def test_paid_plans_get_a_monthly_ai_analysis_allowance(
+    authenticated_api, monkeypatch, plan_id, monthly, blocked_status
+):
+    import dataclasses
+
+    from app.core import plan_limits
+    from app.interfaces.api.routes import billing, portfolio
+
+    assert plan_limits.limits_for(plan_id).ai_analyses_per_month == monthly
+    record = SimpleNamespace(plan_id=plan_id, status="active", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    monkeypatch.setattr(portfolio, "is_database_reachable", lambda: True)
+    monkeypatch.setattr(portfolio, "generate_portfolio_analysis", _analysis)
+    # Shrink the allowance so the test reaches it quickly.
+    monkeypatch.setitem(
+        plan_limits.PLAN_LIMITS,
+        plan_id,
+        dataclasses.replace(plan_limits.PLAN_LIMITS[plan_id], ai_analyses_per_month=2),
+    )
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    # The same account can be analysed again; the allowance is per month, not per account.
+    statuses = [client.post("/api/portfolio/analysis", json={}, headers=alice).status_code for _ in range(3)]
+    assert statuses == [200, 200, blocked_status]
+    # Another user has their own allowance.
+    bob = {"Authorization": f"Bearer {token('bob')}"}
+    assert client.post("/api/portfolio/analysis", json={}, headers=bob).status_code == 200
+
+
+def test_basic_plan_gets_one_free_analysis_per_account(authenticated_api, monkeypatch):
+    from app.interfaces.api.routes import billing, portfolio
+
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: None)
+    monkeypatch.setattr(portfolio, "is_database_reachable", lambda: True)
+    monkeypatch.setattr(portfolio, "generate_portfolio_analysis", _analysis)
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    assert client.post("/api/portfolio/analysis", json={}, headers=alice).status_code == 200
+    second = client.post("/api/portfolio/analysis", json={}, headers=alice)
+    assert second.status_code == 402
+    assert "Plus or Pro" in second.json()["detail"]
+
+
+def test_plaid_linking_stops_at_the_plan_total_account_limit(authenticated_api, engine, monkeypatch):
+    from app.interfaces.api.routes import billing, integrations
+
+    record = SimpleNamespace(plan_id="plus", status="active", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    monkeypatch.setattr(integrations, "ensure_promotional_subscription", lambda *_args: record)
+    import hashlib
+
+    client, token, settings = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    owner = "oidc:" + hashlib.sha256(f"{settings.oidc_issuer}\0alice".encode()).hexdigest()
+    with UserSession(engine, owner_id=owner) as session:
+        for index in range(10):
+            session.add(AccountModel(
+                provider="institution_csv", provider_account_id=f"acct-{index}", name=f"A{index}",
+                account_type="checking", institution_name="Bank",
+            ))
+        session.commit()
+    response = client.post("/api/integrations/fidelity/link-token", json={}, headers=alice)
+    assert response.status_code == 402
+    assert "Plus plan includes up to 10 accounts" in response.json()["detail"]
+
+
+def test_subscription_reports_plan_usage(authenticated_api, monkeypatch):
+    from app.interfaces.api.routes import billing
+
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: None)
+    client, token, _ = authenticated_api
+    alice = {"Authorization": f"Bearer {token('alice')}"}
+    body = client.get("/api/billing/subscription", headers=alice).json()
+    assert body["effective_plan_id"] == "basic"
+    assert body["usage"] == {
+        "accounts": {"used": 0, "limit": 2},
+        "statement_imports": {"used": 0, "limit": 5},
+        "ai_analyses": {"used": 0, "limit": None},
+    }
+
+
+def test_complimentary_plus_needs_a_verified_listed_email(authenticated_api):
+    client, token, settings = authenticated_api
+    settings.promotional_plus_emails = ["Helper@Example.com"]
+    settings.promotional_pro_emails = ["both@example.com"]
+
+    def plan(subject, **claims):
+        headers = {"Authorization": f"Bearer {token(subject, **claims)}"}
+        return client.get("/api/billing/subscription", headers=headers).json()
+
+    granted = plan("helper", email="helper@example.com", email_verified=True)
+    assert granted["effective_plan_id"] == "plus"
+    assert granted["usage"]["accounts"]["limit"] == 10
+    # An unverified email could be anyone's, so it grants nothing.
+    assert plan("impostor", email="helper@example.com", email_verified=False)["effective_plan_id"] == "basic"
+    # Pro wins when an email is on both lists.
+    settings.promotional_plus_emails = ["both@example.com"]
+    assert plan("both", email="both@example.com", email_verified=True)["effective_plan_id"] == "pro"
+
+
+def test_deleting_owner_data_removes_their_plan_usage_only(engine):
+    from app.infrastructure.models import PlanUsageModel
+    from app.infrastructure.plan_usage import STATEMENT_IMPORTS, add_usage
+    from app.infrastructure.repositories import SQLAlchemyAccountRepository
+
+    for owner in ("oidc:alice", "oidc:bob"):
+        with UserSession(engine, owner_id=owner, autoflush=False) as session:
+            add_usage(session, owner, STATEMENT_IMPORTS)
+            session.commit()
+    with UserSession(engine, owner_id="oidc:alice", autoflush=False) as session:
+        SQLAlchemyAccountRepository(session).delete_owner_data()
+    with UserSession(engine, owner_id="oidc:alice", autoflush=False) as session:
+        assert session.query(PlanUsageModel).count() == 0
+    with UserSession(engine, owner_id="oidc:bob", autoflush=False) as session:
+        assert session.query(PlanUsageModel).count() == 1

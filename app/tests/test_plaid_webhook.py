@@ -87,11 +87,16 @@ def _fake_sync_environment(monkeypatch, owner_id="owner-123", started=None, rele
 
     calls: list[tuple[str, str, bool]] = []
     sessions: list[str] = []
+    limits: list[tuple[int | None, int | None]] = []
+    plan = {"id": "pro"}
+    _fake_sync_environment.limits = limits
+    _fake_sync_environment.plan = plan
 
     class FakeSession:
         def __init__(self, owner: str) -> None:
             sessions.append(owner)
             self.owner = owner
+            self.info: dict = {}
 
         def close(self) -> None:
             pass
@@ -100,7 +105,10 @@ def _fake_sync_environment(monkeypatch, owner_id="owner-123", started=None, rele
         def __init__(self, session) -> None:
             self.session = session
 
-        def sync_connection_by_item_id(self, item_id: str, full_history: bool = False):
+        def sync_connection_by_item_id(
+            self, item_id: str, full_history: bool = False, max_accounts: int | None = None
+        ):
+            limits.append((max_accounts, self.session.info.get("account_limit")))
             calls.append((self.session.owner, item_id, full_history))
             if started is not None:
                 started.set()
@@ -110,6 +118,7 @@ def _fake_sync_environment(monkeypatch, owner_id="owner-123", started=None, rele
 
     monkeypatch.setattr(integrations, "_owner_for_plaid_item", lambda item_id: owner_id)
     monkeypatch.setattr(integrations, "SessionLocal", FakeSession)
+    monkeypatch.setattr(integrations, "stored_plan", lambda _session, _owner: plan["id"])
     monkeypatch.setattr(integrations, "get_fidelity_integration_service", FakeService)
     return calls, sessions, threading
 
@@ -123,6 +132,20 @@ def test_webhook_sync_runs_in_the_connection_owners_scoped_session(monkeypatch) 
 
     assert sessions == ["owner-123"]
     assert calls == [("owner-123", "item-1", False)]
+    # Pro: up to 6 Plaid accounts and 15 accounts in total.
+    assert _fake_sync_environment.limits == [(6, 15)]
+
+
+def test_webhook_sync_is_skipped_once_the_plan_is_no_longer_paid(monkeypatch) -> None:
+    calls, sessions, _ = _fake_sync_environment(monkeypatch)
+    _fake_sync_environment.plan["id"] = "basic"
+
+    integrations._sync_webhook_item("item-1")
+    integrations._plaid_sync_executor.submit(lambda: None).result(5)
+    _wait_until_idle("item-1")
+
+    assert sessions == ["owner-123"]
+    assert calls == []
 
 
 def test_webhook_burst_is_coalesced_into_one_follow_up_sync(monkeypatch) -> None:

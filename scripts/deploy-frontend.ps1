@@ -39,7 +39,7 @@ customHeaders:
       - key: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
       - key: Content-Security-Policy
-        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://*.auth.us-east-2.amazoncognito.com; script-src 'self' https://cdn.plaid.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com; frame-src https://*.plaid.com; worker-src 'self' blob:; upgrade-insecure-requests"
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://auth.emeraldworkspace.com https://*.auth.us-east-2.amazoncognito.com; script-src 'self' https://cdn.plaid.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://auth.emeraldworkspace.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com; frame-src https://*.plaid.com; worker-src 'self' blob:; upgrade-insecure-requests"
       - key: X-Content-Type-Options
         value: nosniff
       - key: X-Frame-Options
@@ -47,7 +47,11 @@ customHeaders:
       - key: Referrer-Policy
         value: strict-origin-when-cross-origin
       - key: Permissions-Policy
-        value: camera=(), microphone=(), geolocation=()
+        value: camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)
+  - pattern: '**/sw.js'
+    headers:
+      - key: Cache-Control
+        value: no-cache
 "@
 $headersPath = Join-Path ([IO.Path]::GetTempPath()) ("midas-amplify-headers-" + [guid]::NewGuid().ToString("N") + ".yml")
 [IO.File]::WriteAllText($headersPath, $customHeaders)
@@ -67,7 +71,7 @@ $customRules = @'
     "status": "302"
   },
   {
-    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|woff|ttf)$)([^.]+$)/>",
+    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|webmanifest|webp|woff|woff2|ttf)$)([^.]+$)/>",
     "target": "/index.html",
     "status": "200"
   }

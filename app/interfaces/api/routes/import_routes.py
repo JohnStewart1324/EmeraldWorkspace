@@ -15,11 +15,13 @@ from app.application.imports.upload_import_service import (
 from app.core.authentication import CurrentUser, get_current_user, require_local_user
 from app.core.config import Settings, get_settings
 from app.core.local_settings import get_user_import_directory, set_csv_import_directory
+from app.core.plan_limits import PlanLimitReached
 from app.infrastructure.database import is_database_reachable
 from app.infrastructure.import_source_repository import SQLAlchemyImportSourceRepository
 from app.infrastructure.repositories import SQLAlchemyCsvImportRepository
 from app.infrastructure.storage import build_object_storage
 from app.interfaces.api.dependencies import get_db_session
+from app.interfaces.api.routes.billing import current_plan
 from app.interfaces.schemas import (
     CsvBatchImportResponse,
     CsvDirectorySettingsResponse,
@@ -42,6 +44,16 @@ def _upload_service(
         sources=SQLAlchemyImportSourceRepository(session),
         storage=build_object_storage(settings, user.owner_id),
         owner_id=user.owner_id,
+        # The local desktop app has no plan limits.
+        plan_id=None if user.local else current_plan(session, user, settings),
+    )
+
+
+def _plan_limit_error(exc: PlanLimitReached) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+        detail=str(exc),
+        headers={"X-Emerald-Premium": "required"},
     )
 
 
@@ -216,6 +228,8 @@ async def import_csv_files(
             payloads,
             institution_name=institution,
         )
+    except PlanLimitReached as exc:
+        raise _plan_limit_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
@@ -239,6 +253,8 @@ def retry_failed_import(
         summary = _upload_service(session, user, settings).retry(file_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
+    except PlanLimitReached as exc:
+        raise _plan_limit_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     except FileNotFoundError as exc:
@@ -257,6 +273,8 @@ def reprocess_import(
         summary = _upload_service(session, user, settings).reprocess(file_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
+    except PlanLimitReached as exc:
+        raise _plan_limit_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     except FileNotFoundError as exc:

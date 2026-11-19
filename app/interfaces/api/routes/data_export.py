@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authentication import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import data_export_limiter
 from app.infrastructure.data_export import (
     EXPORT_TTL_SECONDS,
     create_export,
@@ -23,6 +24,7 @@ def request_data_export(
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> DataExportResponse:
+    data_export_limiter.enforce(user.owner_id, "data export")
     try:
         artifact = create_export(session, settings, user.owner_id)
     except (OSError, ValueError, SQLAlchemyError) as exc:

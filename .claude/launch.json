@@ -1,0 +1,37 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "demo-backend",
+      "runtimeExecutable": "A:/Github/PortfolioTracker/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
+      "port": 8000,
+      "cwd": "A:/Github/PortfolioTracker/backend",
+      "env": {
+        "APP_ENV": "local",
+        "AUTH_MODE": "local",
+        "API_HOST": "127.0.0.1",
+        "DATABASE_URL": "sqlite+pysqlite:///C:/Users/johns/AppData/Local/Temp/claude/a3ad5f165b7d29a1/25c1485a-4242-4b43-ade1-46ce00b43335/scratchpad/pres-demo/demo.sqlite3",
+        "MIDAS_DATA_DIR": "C:/Users/johns/AppData/Local/Temp/claude/a3ad5f165b7d29a1/25c1485a-4242-4b43-ade1-46ce00b43335/scratchpad/pres-demo/data",
+        "IMPORT_STORAGE_BACKEND": "local",
+        "LOCAL_WEB_ORIGIN": "http://127.0.0.1:5173",
+        "CORS_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173"
+      }
+    },
+    {
+      "name": "demo-frontend",
+      "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
+      "runtimeArgs": ["--port", "5173", "--strictPort"],
+      "port": 5173,
+      "cwd": "A:/Github/PortfolioTracker/frontend"
+    },
+    {
+      "name": "auth-preview",
+      "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
+      "runtimeArgs": ["--mode", "production", "--port", "5174", "--strictPort"],
+      "port": 5174,
+      "cwd": "A:/Github/PortfolioTracker/frontend",
+      "env": { "VITE_CUSTOM_SIGN_IN": "true" }
+    }
+  ]
+}

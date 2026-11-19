@@ -1,39 +1,29 @@
-param(
-    [string]$UserPoolId = 'us-east-2_yJRkTITZB',
-    [string]$ClientId = '6be8ltankqgkdjcajid2enthud',
-    [string]$Region = 'us-east-2'
-)
+# Apply Emerald branding to the Cognito managed login pages (sign-in, sign-up,
+# password reset). Branding only: the app client, user pool, domain, Google
+# provider, MFA and password policy are never changed.
+#
+# Colours and layout: infra/cognito/managed-login-settings.json
+# Logo: scripts/build-managed-login-logo.py (regenerated on each run)
+# Favicons: frontend/public/favicon.ico and emerald-favicon.svg
+#
+# The old classic hosted UI theme (infra/cognito/midas-hosted-ui.css) no longer
+# shows while the domain uses managed login version 2.
 
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path -Parent $PSScriptRoot
-$awsCommand = Get-Command aws -ErrorAction SilentlyContinue
-$awsExecutable = if ($awsCommand) { $awsCommand.Source } else {
-    Join-Path $env:LOCALAPPDATA 'Programs/Amazon/AWSCLIV2/aws.exe'
-}
-if (-not (Test-Path -LiteralPath $awsExecutable)) { throw 'AWS CLI is unavailable.' }
-$cssPath = Join-Path $projectDirectory 'infra/cognito/midas-hosted-ui.css'
-$css = [IO.File]::ReadAllText($cssPath)
-if ([Text.Encoding]::UTF8.GetByteCount($css) -gt 3072) { throw 'Cognito CSS must remain below 3 KiB.' }
-$temporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) ('midas-cognito-' + [guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path $temporaryDirectory
-$logoPath = Join-Path $temporaryDirectory 'midas-logo.png'
-& (Join-Path $PSScriptRoot 'build-cognito-logo.ps1') -OutputPath $logoPath
-if ((Get-Item -LiteralPath $logoPath).Length -gt 100KB) { throw 'Cognito logo exceeds 100 KiB.' }
+$python = Join-Path $projectDirectory '.venv/Scripts/python.exe'
+if (-not (Test-Path -LiteralPath $python)) { $python = 'python' }
 
-$original = & $awsExecutable cognito-idp get-ui-customization --user-pool-id $UserPoolId --client-id $ClientId --region $Region --output json --no-cli-pager
-if ($LASTEXITCODE -ne 0) { throw 'Could not read current Cognito branding; nothing was changed.' }
-$backupPath = Join-Path $temporaryDirectory 'previous-branding.json'
-[IO.File]::WriteAllText($backupPath, ($original -join "`n"))
-
-# Branding only: do not update the app client, user pool, domain, or security settings.
-$null = & $awsExecutable cognito-idp set-ui-customization --user-pool-id $UserPoolId --client-id $ClientId --region $Region --css "file://$cssPath" --image-file "fileb://$logoPath" --output json --no-cli-pager
-if ($LASTEXITCODE -ne 0) { throw 'Cognito rejected the theme. Check the reported validation error.' }
-$result = & $awsExecutable cognito-idp get-ui-customization --user-pool-id $UserPoolId --client-id $ClientId --region $Region --output json --no-cli-pager
-if ($LASTEXITCODE -ne 0) { throw 'Could not verify deployed Cognito branding.' }
-$current = ($result -join "`n" | ConvertFrom-Json).UICustomization
-if ($current.CSS.Replace("`r`n", "`n") -ne $css.Replace("`r`n", "`n") -or -not $current.ImageUrl) {
-    throw 'Cognito branding does not match the supplied theme.'
+# The AWS CLI handles every sign-in method; pass its short-lived credentials to
+# Python for this run only.
+$credentials = aws configure export-credentials --format process | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $credentials.AccessKeyId) { throw 'AWS credentials are unavailable. Sign in to AWS and retry.' }
+$env:AWS_ACCESS_KEY_ID = $credentials.AccessKeyId
+$env:AWS_SECRET_ACCESS_KEY = $credentials.SecretAccessKey
+$env:AWS_SESSION_TOKEN = $credentials.SessionToken
+try {
+    & $python (Join-Path $PSScriptRoot 'deploy_managed_login_branding.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Managed login branding was not applied.' }
+} finally {
+    Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY, Env:AWS_SESSION_TOKEN -ErrorAction SilentlyContinue
 }
-Write-Host "Verified Cognito theme for $ClientId in $Region."
-Write-Host "Previous branding: $backupPath"
-Write-Host 'Browser/CDN updates can take about a minute to appear.'

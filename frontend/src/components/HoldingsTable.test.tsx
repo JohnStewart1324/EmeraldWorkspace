@@ -66,7 +66,8 @@ describe("HoldingsTable", () => {
     expect(html).toContain("Vanguard S&amp;P 500 ETF");
     expect(html).toContain("SPAXX");
     expect(html).toContain("3 positions");
-    expect(html).toContain("Total (3 positions)");
+    // "Total" sits in the Symbol column; the count is in its own cells beside it.
+    expect(html).toContain(">Total<");
   });
 
   it("renders the empty state when no holdings are provided", () => {

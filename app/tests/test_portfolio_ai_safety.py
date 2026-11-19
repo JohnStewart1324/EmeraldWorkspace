@@ -140,3 +140,79 @@ def test_analysis_output_gets_fixed_disclosure_and_safe_fallback() -> None:
     })
     assert result["summary"] == AI_SAFETY_REFUSAL
     assert result["disclaimer"].startswith("Emerald AI provides general educational information")
+
+
+def _empty_snapshot() -> PortfolioSnapshot:
+    return PortfolioSnapshot(
+        total_market_value=Money(Decimal("0")),
+        total_cost_basis=Money(Decimal("0")),
+        total_unrealized_gain_loss=Money(Decimal("0")),
+        total_unrealized_gain_loss_percent=Decimal("0"),
+        cash_value=Money(Decimal("0")),
+        holdings=[],
+        allocation=[],
+        performance=[],
+        last_updated_at=None,
+    )
+
+
+def _purchase(day: date) -> InvestmentTransaction:
+    return InvestmentTransaction(
+        id=uuid4(), account_id=uuid4(), account_name="Checking", security=None,
+        transaction_type="purchase", category="groceries", trade_date=day, settle_date=None,
+        quantity=None, price=None, amount=Money(Decimal("-10")), fees=Money(Decimal("0")),
+        description="Grocery store",
+    )
+
+
+def test_ai_context_sends_only_the_last_year_of_transactions() -> None:
+    from datetime import timedelta
+
+    latest = date(2026, 11, 13)
+    transactions = [_purchase(latest - timedelta(days=offset)) for offset in (0, 30, 364, 365, 400, 900)]
+
+    dates = [item["date"] for item in build_portfolio_context(_empty_snapshot(), transactions)["transactions"]]
+
+    assert dates == ["2026-11-13", "2026-10-14", "2025-11-14"]
+
+
+def test_ai_context_caps_the_number_of_transactions() -> None:
+    from datetime import timedelta
+
+    from app.application.portfolio_ai_service import AI_MAX_TRANSACTIONS
+
+    latest = date(2026, 11, 13)
+    transactions = [_purchase(latest - timedelta(days=offset % 300)) for offset in range(AI_MAX_TRANSACTIONS + 500)]
+
+    assert len(build_portfolio_context(_empty_snapshot(), transactions)["transactions"]) == AI_MAX_TRANSACTIONS
+
+
+def test_openai_requests_opt_out_of_response_storage(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import httpx
+
+    from app.application import portfolio_ai_service as service
+
+    sent: list[dict] = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            sent.append(json)
+            return httpx.Response(200, json={"output_text": '{"reply": "ok", "visuals": []}'}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(service.httpx, "Client", FakeClient)
+    settings = SimpleNamespace(resolved_openai_api_key="test-key", openai_model="test-model")
+
+    service.generate_portfolio_chat(_empty_snapshot(), "What is my balance?", settings)
+
+    assert sent and sent[0]["store"] is False

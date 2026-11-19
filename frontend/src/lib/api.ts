@@ -396,8 +396,20 @@ export async function createBillingCheckout(planId: "plus" | "pro", interval: "m
   return response.data;
 }
 
+export type UsageAllowance = { used: number; limit: number | null };
+
+export type PlanUsage = {
+  accounts: UsageAllowance;
+  statement_imports: UsageAllowance;
+  ai_analyses: UsageAllowance;
+};
+
 export type BillingSubscription = {
+  /** How much of each allowance is used this month (limit null = unlimited). */
+  usage?: PlanUsage;
   plan_id: "basic" | "plus" | "pro";
+  /** The plan whose features apply now: "basic" when payment is not current. */
+  effective_plan_id?: "basic" | "plus" | "pro";
   status: string;
   interval: string | null;
   current_period_end: string | null;
@@ -541,4 +553,24 @@ export async function fetchConsents() {
 export async function acceptConsents(consentTypes: ConsentType[], versions: Record<string, string>) {
   const response = await api.post<ConsentStatus>("/api/consents/accept", { consent_types: consentTypes, versions });
   return response.data;
+}
+
+export type FireAssumptionsPayload = {
+  age: number; assets: number; savings: number; spending: number; income: number;
+  returnRate: number; inflation: number; withdrawal: number; horizon: number;
+};
+
+export async function fetchFireAssumptions() {
+  const response = await api.get<{ assumptions: FireAssumptionsPayload | null; updated_at: string | null }>("/api/fire", { timeout: 15000 });
+  return response.data.assumptions;
+}
+
+export async function saveFireAssumptions(assumptions: FireAssumptionsPayload) {
+  await api.put("/api/fire", assumptions);
+}
+
+/** Whether the signed-in user may see admin tools (the server enforces access separately). */
+export async function fetchAdminStatus() {
+  const response = await api.get<{ is_admin: boolean }>("/api/admin/me", { timeout: 15000 });
+  return response.data.is_admin;
 }

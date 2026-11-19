@@ -25,6 +25,23 @@ describe("GoalsPanel", () => {
     expect(html).toContain('aria-valuenow="33"');
     expect(html).toContain("In progress");
   });
+
+  it("replaces New goal with an upgrade note once Basic's one goal exists", () => {
+    const goal: SavingsGoal = {
+      id: "g", name: "Vacation", target: 3000, targetMonth: null, monthlyPlan: 100, createdAt: "2026-09-01", contributions: []
+    };
+    const basic = renderToStaticMarkup(<GoalsPanel goals={[goal]} onChange={noop} todayKey="2026-11-14" goalLimit={1} onUpgrade={noop} />);
+    expect(basic).not.toContain("New goal");
+    expect(basic).toContain("Basic includes one goal");
+    expect(basic).toContain("View plans");
+
+    const empty = renderToStaticMarkup(<GoalsPanel goals={[]} onChange={noop} todayKey="2026-11-14" goalLimit={1} />);
+    expect(empty).toContain("New goal");
+
+    const paid = renderToStaticMarkup(<GoalsPanel goals={[goal, { ...goal, id: "h" }]} onChange={noop} todayKey="2026-11-14" goalLimit={null} />);
+    expect(paid).toContain("New goal");
+    expect(paid).not.toContain("Basic includes");
+  });
 });
 
 describe("parseAmount", () => {

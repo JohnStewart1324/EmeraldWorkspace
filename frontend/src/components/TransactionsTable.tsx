@@ -1,5 +1,6 @@
 import type { Transaction } from "../types/portfolio";
 import { formatDate, formatMoney, formatQuantity } from "../lib/format";
+import { transactionSymbolLabel } from "../lib/transactionSymbol";
 
 type TransactionsTableProps = {
   transactions: Transaction[];
@@ -42,7 +43,7 @@ export function TransactionsTable({ transactions }: TransactionsTableProps) {
                   <td className="tc-type px-3 py-4 capitalize text-ink-700 sm:px-4">
                     {transaction.transaction_type.split("_").join(" ")}
                   </td>
-                  <td className="tc-symbol px-3 py-4 font-semibold text-ink-900 sm:px-4">{transaction.symbol || "Cash"}</td>
+                  <td className="tc-symbol px-3 py-4 font-semibold text-ink-900 sm:px-4">{transactionSymbolLabel(transaction.symbol, transaction.transaction_type)}</td>
                   <td className="tc-desc max-w-0 px-3 py-4 sm:px-4">
                     <div className="break-words text-ink-700">{transaction.description}</div>
                     <div className="text-xs text-ink-500">{transaction.account_name}</div>

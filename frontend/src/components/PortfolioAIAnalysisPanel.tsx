@@ -20,7 +20,8 @@ export function PortfolioAIAnalysisPanel({
   const [internalAnalysis, setInternalAnalysis] = useState<PortfolioAIAnalysis | null>(externalAnalysis);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [premiumRequired, setPremiumRequired] = useState(false);
+  // The server's explanation when the plan's analyses are used up.
+  const [premiumRequired, setPremiumRequired] = useState<string | null>(null);
 
   useEffect(() => {
     if (externalAnalysis) {
@@ -42,8 +43,9 @@ export function PortfolioAIAnalysisPanel({
         setInternalAnalysis(result);
       }
     } catch (requestError: any) {
-      if (requestError?.response?.status === 402) {
-        setPremiumRequired(true);
+      const status = requestError?.response?.status;
+      if (status === 402 || status === 429) {
+        setPremiumRequired(getErrorMessage(requestError));
         setInternalAnalysis(null);
       } else {
         setError(getErrorMessage(requestError));
@@ -85,13 +87,8 @@ export function PortfolioAIAnalysisPanel({
         ) : premiumRequired ? (
           <div className="mt-5 rounded border border-primary-500/30 bg-primary-50/40 p-4">
             <LockKeyhole size={20} className="text-primary-400" aria-hidden="true" />
-            <h3 className="mt-3 font-semibold text-ink-900">Your free breakdown is complete</h3>
-            <p className="mt-2 text-xs leading-5 text-ink-700 sm:text-sm sm:leading-6">
-              Unlock Emerald Premium for unlimited portfolio explanations and deeper analysis.
-            </p>
-            <button className="command-button mt-4 w-full justify-center text-xs" type="button" disabled>
-              Emerald Premium — coming soon
-            </button>
+            <h3 className="mt-3 font-semibold text-ink-900">Analyses used for now</h3>
+            <p className="mt-2 text-xs leading-5 text-ink-700 sm:text-sm sm:leading-6">{premiumRequired}</p>
           </div>
         ) : (
           <div className="mt-3 space-y-4">

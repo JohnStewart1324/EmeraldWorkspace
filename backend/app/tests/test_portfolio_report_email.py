@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -9,13 +10,23 @@ from app.core.authentication import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.infrastructure.email.ses_mailer import SesMailer
 from app.infrastructure.email.html_sanitizer import sanitize_email_html
-from app.interfaces.api.routes import portfolio
+from app.interfaces.api.dependencies import get_db_session
+from app.interfaces.api.routes import billing, portfolio
+
+
+@pytest.fixture(autouse=True)
+def plus_plan(monkeypatch):
+    """Emailed reports need Plus or Pro; tests run as a Plus user unless they change it."""
+    record = SimpleNamespace(plan_id="plus", status="active", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    return record
 
 
 def _client(user: CurrentUser) -> TestClient:
     app = FastAPI()
     app.include_router(portfolio.router, prefix="/api")
     app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db_session] = lambda: None
     app.dependency_overrides[get_settings] = lambda: Settings(
         app_env="test",
         auth_mode="local",
@@ -57,6 +68,33 @@ def test_email_portfolio_report_sends_to_account_email():
     assert send.call_args.kwargs["to_address"] == "owner@example.com"
 
 
+@pytest.mark.parametrize("plan_id,status", [("basic", "inactive"), ("plus", "canceled"), ("pro", "incomplete")])
+def test_email_portfolio_report_needs_a_current_plus_or_pro_plan(monkeypatch, plan_id, status):
+    record = SimpleNamespace(plan_id=plan_id, status=status, payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    client = _client(CurrentUser(owner_id="oidc:basic", email="owner@example.com"))
+    with patch("app.interfaces.api.routes.portfolio.send_portfolio_report_email") as send:
+        response = client.post(
+            "/api/portfolio/report/email",
+            json={"subject": "Report", "html_body": "<p>x</p>", "text_body": "x"},
+        )
+    assert response.status_code == 402
+    assert response.headers["X-Emerald-Premium"] == "required"
+    send.assert_not_called()
+
+
+def test_email_portfolio_report_works_on_pro(monkeypatch):
+    record = SimpleNamespace(plan_id="pro", status="active", payment_failed_at=None)
+    monkeypatch.setattr(billing, "ensure_promotional_subscription", lambda *_args: record)
+    client = _client(CurrentUser(owner_id="oidc:pro", email="owner@example.com"))
+    with patch("app.interfaces.api.routes.portfolio.send_portfolio_report_email", return_value="m"):
+        response = client.post(
+            "/api/portfolio/report/email",
+            json={"subject": "Report", "html_body": "<p>x</p>", "text_body": "x"},
+        )
+    assert response.status_code == 200
+
+
 def test_ses_mailer_maps_rejection_errors():
     client = type("SesClient", (), {})()
     client.send_email = lambda **kwargs: (_ for _ in ()).throw(
@@ -84,3 +122,25 @@ def test_report_html_sanitizer_keeps_formatting_and_removes_active_content():
     assert "script" not in sanitized
     assert "onclick" not in sanitized
     assert "javascript:" not in sanitized
+
+
+def test_report_subject_line_breaks_are_removed_and_sends_are_rate_limited():
+    from app.core.rate_limit import report_email_limiter
+
+    report_email_limiter.reset()
+    client = _client(CurrentUser(owner_id="oidc:limited", email="owner@example.com"))
+    body = {"subject": "Report\r\nBcc: someone@example.com", "html_body": "<p>x</p>", "text_body": "x"}
+    try:
+        with patch("app.interfaces.api.routes.portfolio.send_portfolio_report_email") as send:
+            send.return_value = "msg"
+            statuses = [client.post("/api/portfolio/report/email", json=body).status_code for _ in range(11)]
+        assert statuses[:10] == [200] * 10
+        assert statuses[10] == 429
+        assert send.call_args.kwargs["subject"] == "Report Bcc: someone@example.com"
+        # Another user still has their own allowance.
+        other = _client(CurrentUser(owner_id="oidc:other", email="other@example.com"))
+        with patch("app.interfaces.api.routes.portfolio.send_portfolio_report_email") as send:
+            send.return_value = "msg"
+            assert other.post("/api/portfolio/report/email", json=body).status_code == 200
+    finally:
+        report_email_limiter.reset()

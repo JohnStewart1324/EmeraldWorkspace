@@ -1,7 +1,10 @@
+import { accountRuleMessage } from "./authValidation";
 const region = import.meta.env.VITE_COGNITO_REGION || "us-east-2";
 const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID || "";
 const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID || "";
 const domain = import.meta.env.VITE_COGNITO_DOMAIN || "";
+/** Sign-in host: a custom domain (auth.emeraldworkspace.com) or a Cognito prefix. */
+const authHost = domain.includes(".") ? domain : `${domain}.auth.${region}.amazoncognito.com`;
 
 const TOKEN_KEY = "midas.cognito.idToken";
 const ACCESS_TOKEN_KEY = "midas.cognito.accessToken";
@@ -10,6 +13,9 @@ const EXP_KEY = "midas.cognito.expiresAt";
 const OAUTH_STATE_KEY = "midas.cognito.oauth.state";
 const OAUTH_NONCE_KEY = "midas.cognito.oauth.nonce";
 const OAUTH_VERIFIER_KEY = "midas.cognito.oauth.verifier";
+// "api" when tokens came from Emerald's own sign-in screens (Cognito API),
+// otherwise they came from the OAuth redirect (Google, or Cognito's pages).
+const SOURCE_KEY = "midas.cognito.source";
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -46,6 +52,7 @@ export function clearStoredTokens(): void {
   storage.removeItem(ACCESS_TOKEN_KEY);
   storage.removeItem(REFRESH_KEY);
   storage.removeItem(EXP_KEY);
+  storage.removeItem(SOURCE_KEY);
   storage.removeItem(OAUTH_STATE_KEY);
   storage.removeItem(OAUTH_NONCE_KEY);
   storage.removeItem(OAUTH_VERIFIER_KEY);
@@ -85,10 +92,25 @@ async function createOAuthTransaction(): Promise<{
   return { state, nonce, verifier, challenge };
 }
 
+const GOOGLE_RETRY_KEY = "midas.google-link-retry";
+
+/** True once Google has been enabled in Cognito (VITE_GOOGLE_SIGN_IN=true at build time). */
+export function googleSignInEnabled(): boolean {
+  return cognitoConfigured() && import.meta.env.VITE_GOOGLE_SIGN_IN === "true";
+}
+
+/** Skip the Cognito page and go straight to Google's account chooser. */
+export async function loginWithGoogle(): Promise<void> {
+  if (!googleSignInEnabled()) return;
+  const url = new URL(await cognitoAuthUrl("oauth2/authorize"));
+  url.searchParams.set("identity_provider", "Google");
+  window.location.assign(url.toString());
+}
+
 async function cognitoAuthUrl(path: "login" | "signup" | "oauth2/authorize"): Promise<string> {
   const redirectUri = `${window.location.origin}/`;
   const transaction = await createOAuthTransaction();
-  const url = new URL(`https://${domain}.auth.${region}.amazoncognito.com/${path}`);
+  const url = new URL(`https://${authHost}/${path}`);
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", "openid email profile aws.cognito.signin.user.admin");
@@ -98,6 +120,24 @@ async function cognitoAuthUrl(path: "login" | "signup" | "oauth2/authorize"): Pr
   url.searchParams.set("code_challenge", transaction.challenge);
   url.searchParams.set("code_challenge_method", "S256");
   return url.toString();
+}
+
+/** True when Emerald's own sign-in screens are enabled (VITE_CUSTOM_SIGN_IN=true at build time). */
+export function customSignInEnabled(): boolean {
+  return cognitoConfigured() && import.meta.env.VITE_CUSTOM_SIGN_IN === "true";
+}
+
+/** Save tokens returned by a sign-in through the Cognito API (Emerald's own screens). */
+export function storeApiSession(session: { idToken: string; accessToken: string; refreshToken?: string | null }): void {
+  const expiresAt = Number(decodeJwtNumberClaim(session.idToken, "exp")) * 1000;
+  if (!session.idToken || !session.accessToken || !expiresAt) throw new Error("Sign-in response was incomplete.");
+  if (decodeJwtClaim(session.idToken, "aud") !== clientId) throw new Error("Sign-in validation failed. Start sign-in again.");
+  const storage = tokenStorage();
+  storage.setItem(TOKEN_KEY, session.idToken);
+  storage.setItem(ACCESS_TOKEN_KEY, session.accessToken);
+  if (session.refreshToken) storage.setItem(REFRESH_KEY, session.refreshToken);
+  storage.setItem(EXP_KEY, String(expiresAt));
+  storage.setItem(SOURCE_KEY, "api");
 }
 
 export async function loginWithCognito(): Promise<void> {
@@ -116,13 +156,26 @@ export function authRequired(): boolean {
 }
 
 export function logoutWithCognito(): void {
+  // Best effort: revoke the refresh token so a copied token stops working.
+  const refreshToken = tokenStorage().getItem(REFRESH_KEY);
+  if (refreshToken && cognitoConfigured()) {
+    void fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": "AWSCognitoIdentityProviderService.RevokeToken" },
+      body: JSON.stringify({ ClientId: clientId, Token: refreshToken })
+    }).catch(() => undefined);
+  }
+  // Password and Face ID sign-ins never create a Cognito browser session, so
+  // there is nothing to end on Cognito's sign-out page; stay in the app.
+  const apiSession = tokenStorage().getItem(SOURCE_KEY) === "api";
   clearStoredTokens();
-  if (!cognitoConfigured()) {
-    window.location.reload();
+  if (!cognitoConfigured() || apiSession) {
+    window.location.replace("/");
     return;
   }
   const redirectUri = `${window.location.origin}/`;
-  const url = new URL(`https://${domain}.auth.${region}.amazoncognito.com/logout`);
+  const url = new URL(`https://${authHost}/logout`);
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("logout_uri", redirectUri);
   window.location.assign(url.toString());
@@ -140,7 +193,7 @@ async function exchangeCode(code: string): Promise<void> {
     code_verifier: verifier
   });
   const response = await fetch(
-    `https://${domain}.auth.${region}.amazoncognito.com/oauth2/token`,
+    `https://${authHost}/oauth2/token`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -181,10 +234,53 @@ function decodeJwtClaim(token: string, claim: string): string | null {
   }
 }
 
+function decodeJwtNumberClaim(token: string, claim: string): number | null {
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    return typeof payload[claim] === "number" ? payload[claim] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Refresh tokens issued to Emerald's own screens. The app client rotates
+ * refresh tokens, so Cognito requires GetTokensFromRefreshToken here; the
+ * response can include a replacement refresh token, which is stored.
+ */
+async function refreshApiTokens(refreshToken: string): Promise<string | null> {
+  const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-amz-json-1.1",
+      "X-Amz-Target": "AWSCognitoIdentityProviderService.GetTokensFromRefreshToken"
+    },
+    body: JSON.stringify({ ClientId: clientId, RefreshToken: refreshToken })
+  });
+  if (!response.ok) throw new Error("Token refresh failed.");
+  const data = (await response.json()) as {
+    AuthenticationResult?: { IdToken?: string; AccessToken?: string; RefreshToken?: string };
+  };
+  const result = data.AuthenticationResult;
+  if (!result?.IdToken || !result.AccessToken) throw new Error("Token refresh response was incomplete.");
+  storeApiSession({ idToken: result.IdToken, accessToken: result.AccessToken, refreshToken: result.RefreshToken ?? refreshToken });
+  return result.IdToken;
+}
+
 async function refreshIdToken(): Promise<string | null> {
   const storage = tokenStorage();
   const refreshToken = storage.getItem(REFRESH_KEY);
   if (!refreshToken || !cognitoConfigured()) return null;
+  if (storage.getItem(SOURCE_KEY) === "api") {
+    try {
+      return await refreshApiTokens(refreshToken);
+    } catch {
+      clearStoredTokens();
+      return null;
+    }
+  }
 
   const body = new URLSearchParams({
     grant_type: "refresh_token",
@@ -193,7 +289,7 @@ async function refreshIdToken(): Promise<string | null> {
   });
   try {
     const response = await fetch(
-      `https://${domain}.auth.${region}.amazoncognito.com/oauth2/token`,
+      `https://${authHost}/oauth2/token`,
       {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -224,8 +320,25 @@ async function refreshIdToken(): Promise<string | null> {
 export async function completeCognitoRedirect(): Promise<boolean> {
   if (!cognitoConfigured()) return false;
   const params = new URLSearchParams(window.location.search);
+  const error = params.get("error_description") || params.get("error");
+  if (error) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    // The first Google sign-in for an existing account links the two in
+    // Cognito and then reports this error once. Starting sign-in again
+    // completes it, so retry automatically (only once per tab).
+    if (/already found an entry for username/i.test(error) && !sessionStorage.getItem(GOOGLE_RETRY_KEY)) {
+      sessionStorage.setItem(GOOGLE_RETRY_KEY, "1");
+      await loginWithGoogle();
+      return false;
+    }
+    sessionStorage.removeItem(GOOGLE_RETRY_KEY);
+    const ruleMessage = accountRuleMessage(error);
+    if (ruleMessage) throw new Error(ruleMessage);
+    throw new Error(/cancel|access_denied/i.test(error) ? "Sign-in was cancelled." : "Sign-in did not complete. Try again.");
+  }
   const code = params.get("code");
   if (!code) return Boolean(getStoredIdToken());
+  sessionStorage.removeItem(GOOGLE_RETRY_KEY);
   const expectedState = tokenStorage().getItem(OAUTH_STATE_KEY);
   const returnedState = params.get("state");
   if (!expectedState || !returnedState || expectedState !== returnedState) {
@@ -283,7 +396,7 @@ type CognitoUserApiResponse = {
   CodeDeliveryDetailsList?: Array<{ AttributeName?: string; DeliveryMedium?: string; Destination?: string }>;
 };
 
-async function callCognitoUserApi<T extends CognitoUserApiResponse = CognitoUserApiResponse>(
+export async function callCognitoUserApi<T extends object = CognitoUserApiResponse>(
   target: string,
   body: Record<string, unknown>
 ): Promise<T> {

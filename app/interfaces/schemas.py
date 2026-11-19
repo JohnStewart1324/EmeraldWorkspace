@@ -168,6 +168,7 @@ class PerformancePointResponse(BaseModel):
     value: MoneyResponse
     investments: MoneyResponse | None
     checking: MoneyResponse | None
+    savings: MoneyResponse | None = None
 
     @classmethod
     def from_domain(cls, point: PerformancePoint) -> "PerformancePointResponse":
@@ -176,6 +177,7 @@ class PerformancePointResponse(BaseModel):
             value=MoneyResponse.from_domain(point.value),
             investments=(MoneyResponse.from_domain(point.investments) if point.investments else None),
             checking=(MoneyResponse.from_domain(point.checking) if point.checking else None),
+            savings=(MoneyResponse.from_domain(point.savings) if point.savings else None),
         )
 
 
@@ -618,10 +620,12 @@ class CsvBatchImportResponse(BaseModel):
     holdings: int
     transactions: int
     files: list[CsvImportFileResponse]
+    warning: str | None = None
 
     @classmethod
     def from_domain(cls, summary) -> "CsvBatchImportResponse":
         return cls(
+            warning=getattr(summary, "warning", None),
             files_processed=summary.files_processed,
             accounts=summary.accounts,
             securities=summary.securities,

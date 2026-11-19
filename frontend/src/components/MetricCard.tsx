@@ -26,7 +26,7 @@ export function MetricCard({ label, value, detail, icon: Icon, tone = "green" }:
         </div>
       </div>
       <div className="midas-metric-value mt-2 whitespace-nowrap text-2xl font-semibold text-ink-900">{value}</div>
-      <div className="mt-2 text-sm text-ink-500">{detail}</div>
+      <div className="mt-2 text-xs text-ink-500 sm:text-sm">{detail}</div>
     </section>
   );
 }

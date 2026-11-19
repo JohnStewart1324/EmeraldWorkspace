@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.orm import Session
 
-from app.core.authentication import CurrentUser, require_admin_user
+from app.core.authentication import CurrentUser, get_current_user, is_configured_admin, require_admin_user
 from app.core.config import Settings, get_settings
 from app.infrastructure.database import engine
 from app.infrastructure.models import AnalyticsEventModel, SubscriptionModel
@@ -23,7 +23,9 @@ ANALYTICS_RETENTION_DAYS = 365 * 5
 
 class AnalyticsEventRequest(BaseModel):
     event_name: str = Field(min_length=1, max_length=80)
-    path: str = Field(min_length=1, max_length=512)
+    # Public endpoint: accept only a site path (no scheme, host, spaces or markup)
+    # so the admin dashboard cannot be filled with arbitrary text.
+    path: str = Field(min_length=1, max_length=200, pattern=r"^/[A-Za-z0-9/_.~%-]*$")
     session_id: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @field_validator("event_name")
@@ -116,6 +118,15 @@ def record_analytics_event(request: Request, event: AnalyticsEventRequest, setti
         session.add(AnalyticsEventModel(**event.model_dump(), ip_hash=_visitor_ip_hash(request, settings)))
         session.commit()
     return {"accepted": True}
+
+
+@router.get("/me")
+def get_admin_status(
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, bool]:
+    """Whether to show admin tools; the admin endpoints still enforce access themselves."""
+    return {"is_admin": not user.local and is_configured_admin(user, settings)}
 
 
 @router.get("/analytics/summary")

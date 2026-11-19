@@ -9,12 +9,15 @@ import {
   YAxis
 } from "recharts";
 import { formatMoney } from "../lib/format";
-import { chartValueDomain, formatChartMoneyAxis } from "../lib/chartDomain";
+import { chartMoneyAxisFormatter, chartValueDomain } from "../lib/chartDomain";
 import { chartTheme } from "../lib/theme";
+import { chartAxisProps, useCompactLayout } from "../lib/useCompactLayout";
 import { performancePeriodOptions, type PerformancePeriod } from "../lib/activityPeriods";
 import type { PerformancePoint } from "../types/portfolio";
 
-type PerformanceSeries = "investments" | "checking";
+type PerformanceSeries = "investments" | "checking" | "savings";
+const SERIES_LABEL: Record<PerformanceSeries, string> = { investments: "Investments", checking: "Checking", savings: "Savings" };
+const SAVINGS_COLOR = "#5aa9e6";
 
 type PerformanceChartProps = {
   points: PerformancePoint[];
@@ -31,37 +34,45 @@ export function PerformanceChart({
 }: PerformanceChartProps) {
   const [visibleSeries, setVisibleSeries] = useState<Record<PerformanceSeries, boolean>>({
     investments: true,
-    checking: true
+    checking: true,
+    savings: true
   });
+  // Savings appears only for people who have a savings account.
+  const hasSavings = points.some((point) => point.savings);
+  const seriesOptions: PerformanceSeries[] = hasSavings ? ["investments", "checking", "savings"] : ["investments", "checking"];
   const bucketed = bucketPerformancePoints(points, period);
   const displayedSeries = showSeriesSelector
     ? visibleSeries
-    : { investments: true, checking: false };
+    : { investments: true, checking: false, savings: false };
   const data = bucketed.map((point) => ({
     date: formatPerformanceLabel(point.date, period),
     fullDate: point.date,
     investments: showSeriesSelector
       ? point.investments?.amount ?? null
       : point.value.amount,
-    checking: showSeriesSelector ? point.checking?.amount ?? null : null
+    checking: showSeriesSelector ? point.checking?.amount ?? null : null,
+    savings: showSeriesSelector ? point.savings?.amount ?? null : null
   }));
   const selectedValues = data.flatMap((point) => [
     ...(displayedSeries.investments ? [point.investments] : []),
-    ...(displayedSeries.checking ? [point.checking] : [])
+    ...(displayedSeries.checking ? [point.checking] : []),
+    ...(displayedSeries.savings && hasSavings ? [point.savings] : [])
   ]).filter((value): value is number => value !== null);
   const hasHistory = data.length > 1 && selectedValues.length > 0;
   const yDomain = chartValueDomain(selectedValues);
+  // Phones: narrow value axis at the far left, smaller labels, fewer dates.
+  const axis = chartAxisProps(useCompactLayout());
 
   function toggleSeries(series: PerformanceSeries) {
     setVisibleSeries((current) => {
       const next = { ...current, [series]: !current[series] };
-      return next.investments || next.checking ? next : current;
+      return next.investments || next.checking || (hasSavings && next.savings) ? next : current;
     });
   }
 
   return (
-    <section className="surface p-5" aria-labelledby="performance-chart-title">
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+    <section className="surface p-4 sm:p-5" aria-labelledby="performance-chart-title">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-5 sm:gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div>
@@ -72,7 +83,7 @@ export function PerformanceChart({
             </div>
             {showSeriesSelector ? (
               <div className="flex items-center gap-3 text-xs font-semibold text-ink-700" aria-label="Performance series">
-                {(["investments", "checking"] as const).map((series) => (
+                {seriesOptions.map((series) => (
                   <label key={series} className="inline-flex cursor-pointer items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -80,14 +91,14 @@ export function PerformanceChart({
                       onChange={() => toggleSeries(series)}
                       className="h-3.5 w-3.5 accent-primary-500"
                     />
-                    <span>{series === "investments" ? "Investments" : "Checking"}</span>
+                    <span>{SERIES_LABEL[series]}</span>
                   </label>
                 ))}
               </div>
             ) : null}
           </div>
         </div>
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1 border border-ink-200 bg-panel p-1" aria-label="Performance period">
+        <div className="inline-flex max-w-full flex-wrap items-center gap-1 border border-ink-200 bg-panel p-1 max-sm:grid max-sm:w-full max-sm:grid-cols-4" aria-label="Performance period">
           {performancePeriodOptions.map((option) => (
             <button
               key={option.id}
@@ -103,13 +114,17 @@ export function PerformanceChart({
         </div>
       </div>
       {hasHistory ? (
-        <div className="h-72">
+        <div className="h-60 sm:h-72">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+            <AreaChart data={data} margin={axis.margin}>
               <defs>
                 <linearGradient id="investmentPerformanceFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={chartTheme.performanceStroke} stopOpacity={0.35} />
                   <stop offset="95%" stopColor={chartTheme.performanceFill} stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="savingsPerformanceFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={SAVINGS_COLOR} stopOpacity={0.28} />
+                  <stop offset="95%" stopColor={SAVINGS_COLOR} stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="checkingPerformanceFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#e0ad45" stopOpacity={0.3} />
@@ -117,14 +132,14 @@ export function PerformanceChart({
                 </linearGradient>
               </defs>
               <CartesianGrid stroke={chartTheme.grid} vertical={false} />
-              <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fill: chartTheme.axis, fontSize: 12 }} />
+              <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={axis.xTickGap} tick={{ fill: chartTheme.axis, fontSize: axis.fontSize }} />
               <YAxis
-                width={84}
+                width={axis.yWidth}
                 tickLine={false}
                 axisLine={false}
                 domain={yDomain}
-                tick={{ fill: chartTheme.axis, fontSize: 12 }}
-                tickFormatter={formatChartMoneyAxis}
+                tick={{ fill: chartTheme.axis, fontSize: axis.fontSize }}
+                tickFormatter={chartMoneyAxisFormatter(yDomain)}
               />
               <Tooltip
                 labelFormatter={(_, payload) => {
@@ -132,7 +147,7 @@ export function PerformanceChart({
                   return fullDate ? String(fullDate) : "";
                 }}
                 itemSorter={(item) => -Number(item.value ?? 0)}
-                formatter={(value, name) => [formatMoney(Number(value)), name === "checking" ? "Checking" : "Investments"]}
+                formatter={(value, name) => [formatMoney(Number(value)), SERIES_LABEL[name as PerformanceSeries] ?? String(name)]}
                 contentStyle={{
                   borderRadius: 4,
                   border: `1px solid ${chartTheme.tooltipBorder}`,
@@ -147,6 +162,9 @@ export function PerformanceChart({
               {displayedSeries.checking ? (
                 <Area type="linear" dataKey="checking" name="checking" stroke="#e0ad45" strokeWidth={2} fill="url(#checkingPerformanceFill)" />
               ) : null}
+              {displayedSeries.savings && hasSavings ? (
+                <Area type="linear" dataKey="savings" name="savings" stroke={SAVINGS_COLOR} strokeWidth={2} fill="url(#savingsPerformanceFill)" />
+              ) : null}
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -156,7 +174,7 @@ export function PerformanceChart({
             <>
               <p className="text-sm font-semibold text-ink-900">Single snapshot recorded</p>
               <p className="mt-1 text-sm font-medium text-primary-400">
-                Current value: {formatMoney((displayedSeries.investments ? data[0].investments ?? 0 : 0) + (displayedSeries.checking ? data[0].checking ?? 0 : 0))} on {data[0].fullDate}
+                Current value: {formatMoney((displayedSeries.investments ? data[0].investments ?? 0 : 0) + (displayedSeries.checking ? data[0].checking ?? 0 : 0) + (displayedSeries.savings ? data[0].savings ?? 0 : 0))} on {data[0].fullDate}
               </p>
               <p className="mt-2 max-w-md text-xs text-ink-500">
                 A performance trend line will automatically appear once a second snapshot arrives for this period.

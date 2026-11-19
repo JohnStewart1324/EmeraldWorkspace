@@ -2636,7 +2636,8 @@ body[data-theme="light"] .admin-alert {
     position: absolute; top: .65rem; right: .65rem; display: inline-flex; width: 2.25rem; height: 2.25rem;
     align-items: center; justify-content: center; color: #a8d8c0;
   }
-  .mobile-nav-backdrop { position: fixed; inset: 0; z-index: 90; background: #0000007a; }
+  /* Invisible: no dimming, but tapping outside the panel still closes it. */
+  .mobile-nav-backdrop { position: fixed; inset: 0; z-index: 90; background: transparent; }
   /* Stack accounts vertically inside the menu (the generic mobile rule turns tabs into a strip). */
   .app-account-sidebar .account-tabs-sidebar { display: grid; grid-template-columns: minmax(0, 1fr); overflow: visible; }
   .app-account-sidebar .account-tab { width: 100%; min-width: 0; white-space: normal; }
@@ -2701,51 +2702,18 @@ body[data-theme="light"] .admin-alert {
   .account-reconciliation-column .checking-reconciliation { position: static; }
 }
 
-/* Phones: each holding becomes a compact card instead of a wide table row. */
+/* Phones: the same holdings table as desktop, scrolled sideways, with the
+   Symbol column pinned so each row stays identifiable while scrolling. */
 @media (max-width: 700px) {
-  .holdings-table, .holdings-table tbody, .holdings-table tfoot { display: block; width: 100%; min-width: 0; }
-  .holdings-table thead { display: none; }
-  .holdings-table tbody tr, .holdings-table tfoot tr {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; row-gap: .15rem; padding: .85rem .9rem;
+  .holdings-table { width: auto; min-width: 0; }
+  /* Symbol only needs room for a ticker; the other columns keep their desktop widths. */
+  .holdings-table th:first-child { width: 5.5rem !important; }
+  .holdings-table th, .holdings-table td { padding-left: .65rem !important; padding-right: .65rem !important; }
+  .holdings-table th:first-child, .holdings-table td:first-child {
+    position: sticky; left: 0; z-index: 1; background: #0e1914; box-shadow: 1px 0 0 #4f806744, 6px 0 10px -6px #00000059;
   }
-  .holdings-table tbody tr {
-    grid-template-areas: "symbol value" "name name" "today total" "qty price" "change pct";
-  }
-  .holdings-table td { display: block; padding: 0 !important; text-align: left; }
-  .holdings-table .hc-symbol { grid-area: symbol; font-size: 1rem; }
-  .holdings-table .hc-name { grid-area: name; margin-bottom: .35rem; }
-  .holdings-table .hc-name .truncate { white-space: normal; }
-  .holdings-table .hc-value { grid-area: value; align-self: start; text-align: right; font-size: 1rem; }
-  .holdings-table .hc-today { grid-area: today; }
-  .holdings-table .hc-total { grid-area: total; text-align: right; }
-  .holdings-table .hc-qty { grid-area: qty; }
-  .holdings-table .hc-price { grid-area: price; text-align: right; }
-  .holdings-table .hc-change { grid-area: change; }
-  .holdings-table .hc-pct { grid-area: pct; text-align: right; }
-  .holdings-table .hc-today > div, .holdings-table .hc-total > div, .holdings-table .hc-change > div { display: inline; }
-  .holdings-table .hc-today > div + div, .holdings-table .hc-total > div + div, .holdings-table .hc-change > div + div { margin-left: .35rem; }
-  .holdings-table td[data-label]::before {
-    content: attr(data-label); display: block; margin-bottom: .05rem; color: #8fbbaa; font-size: .65rem; font-weight: 700;
-    letter-spacing: .06em; text-transform: uppercase;
-  }
-  .holdings-table .hc-qty, .holdings-table .hc-price, .holdings-table .hc-change, .holdings-table .hc-pct { font-size: .8rem; }
-  .holdings-table tfoot tr { grid-template-areas: "label value" "today total"; }
-  .holdings-table .hf-label { grid-area: label; }
-  .holdings-table .hf-value { grid-area: value; text-align: right; font-size: .95rem; }
-  .holdings-table .hf-today { grid-area: today; }
-  .holdings-table .hf-total { grid-area: total; text-align: right; }
-  .holdings-table .hf-change, .holdings-table .hf-pct { display: none; }
-}
-.midas-workspace.theme-light .holdings-table td[data-label]::before { color: #4f6f60; }
-@media (max-width: 700px) {
-  .holdings-table .hc-qty::before, .holdings-table .hc-price::before,
-  .holdings-table .hc-change::before, .holdings-table .hc-pct::before { display: inline; margin-right: .35rem; }
-  .holdings-table .hc-change > div { display: inline; }
-  .holdings-table .hc-qty, .holdings-table .hc-price { margin-top: .35rem; }
-}
-@media (max-width: 700px) {
-  .holdings-table td.hc-qty[data-label]::before, .holdings-table td.hc-price[data-label]::before,
-  .holdings-table td.hc-change[data-label]::before, .holdings-table td.hc-pct[data-label]::before { display: inline; margin-right: .35rem; }
+  .midas-workspace.theme-light .holdings-table th:first-child,
+  .midas-workspace.theme-light .holdings-table td:first-child { background: #ffffff; box-shadow: 1px 0 0 #dcebe3, 6px 0 10px -6px #164b3226; }
 }
 
 /* Phones: one card per investment transaction; compact account-gain table. */
@@ -2837,3 +2805,396 @@ html[data-theme="light"] :where(input:not([type="checkbox"]):not([type="radio"])
 .consent-history { display: grid; gap: .35rem; }
 .consent-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; border-bottom: 1px solid #4f806733; padding: .4rem 0; font-size: .8rem; }
 .consent-history li small, .consent-history-empty { opacity: .75; font-size: .75rem; }
+/* Spending by category: below ~1100px the 300px chart squeezed the table until
+   category names wrapped one letter per line; stack the chart under the table. */
+@media (max-width: 1100px) {
+  .category-spending-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .category-spending-layout > :nth-child(2) { max-width: 22rem; width: 100%; justify-self: center; }
+}
+.emerald-chat-disclosure-detail { display: block; margin-top: .3rem; font-weight: 400; font-size: .72rem; line-height: 1.4; opacity: .85; }
+/* Light mode: privacy-request form and its request list (were still dark panels). */
+.midas-workspace.theme-light .account-inline-form {
+  border: 1px solid #9bcdb0;
+  border-left: 3px solid #1fab75;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 5px 16px #164b3212;
+}
+.midas-workspace.theme-light .account-inline-form label { color: #12372a; }
+.midas-workspace.theme-light .account-inline-form .settings-input { border-color: #9bcdb0; background: #ffffff; color: #12372a; }
+.midas-workspace.theme-light .account-form-help { color: #4c7563; }
+.midas-workspace.theme-light .account-form-help svg { color: #1fab75; }
+.midas-workspace.theme-light .account-request-row { border-color: #9bcdb0; background: #ffffff; color: #12372a; }
+.midas-workspace.theme-light .account-request-row span { color: #0f7a50; }
+.midas-workspace.theme-light .account-request-row small { color: #4c7563; }
+/* Light mode: pop-up backdrops match the account window's pale tint instead of a black overlay. */
+.midas-workspace.theme-light .app-dialog-backdrop { background: #e7f4edcc !important; }
+/* Light mode: import library "remove" buttons (were black squares with an invisible icon). */
+.midas-workspace.theme-light .import-library-remove { border-color: #9bcdb0; background: #ffffff; color: #0f7a50 !important; }
+.midas-workspace.theme-light .import-library-remove:hover:not(:disabled) { border-color: #d6574b; background: #fdecea; color: #b42318 !important; }
+/* Light mode: Emerald AI replies, your messages, and answer cards (were dark with dark text). */
+.midas-workspace.theme-light .emerald-chat-message-assistant { background: #f1faf5; border-color: #cfe6da; color: #12372a !important; }
+.midas-workspace.theme-light .emerald-chat-message-user { background: #1f8a5f; color: #ffffff !important; }
+.midas-workspace.theme-light .emerald-ai-visual { background: #ffffff; border-color: #b5d8c6; }
+.midas-workspace.theme-light .emerald-ai-visual-warning { background: #fff8e8; border-color: #e4c27a; }
+.midas-workspace.theme-light .emerald-ai-visual-heading,
+.midas-workspace.theme-light .emerald-ai-visual-heading strong { color: #12372a !important; }
+.midas-workspace.theme-light .emerald-ai-bar-track { background: #dcefe4; }
+.midas-workspace.theme-light .emerald-ai-visual p,
+.midas-workspace.theme-light .emerald-ai-bar-label { color: #4c7563 !important; }
+.midas-workspace.theme-light .emerald-ai-bar-track span { background: linear-gradient(90deg, #1fab75, #5fcf9b); }
+/* Light mode: Privacy Policy retention table header (was a dark band on a light page). */
+html[data-theme="light"] .legal-table th { background: #e9f8ef; color: #075d3a; border-color: #b5d8c6; }
+/* Savings accounts */
+.savings-activity { display: grid; }
+.savings-activity li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; align-items: center; gap: .9rem; border-bottom: 1px solid #4f806733; padding: .7rem 1.25rem; font-size: .84rem; }
+.savings-activity li:last-child { border-bottom: 0; }
+.savings-activity-main { display: grid; min-width: 0; }
+.savings-activity-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dfffee; }
+.savings-activity-main small { color: #8caf9e; font-size: .72rem; }
+.savings-kind { display: inline-flex; align-items: center; gap: .35rem; justify-self: start; border-radius: 999px; padding: .2rem .55rem; font-size: .72rem; font-weight: 700; }
+.savings-kind-deposit { background: #2f9e6e26; color: #8be6bf; }
+.savings-kind-withdrawal { background: #d6574b26; color: #ffb4aa; }
+.savings-kind-interest { background: #d4a65b2e; color: #f1d18f; }
+.savings-positive { color: #8be6bf; }
+.savings-negative { color: #ff9e93; }
+.midas-workspace.theme-light .savings-activity li { border-color: #dcefe4; }
+.midas-workspace.theme-light .savings-activity-description { color: #12372a !important; }
+.midas-workspace.theme-light .savings-activity-main small { color: #4c7563 !important; }
+.midas-workspace.theme-light .savings-kind-deposit { background: #e3f6ec; color: #0f7a50 !important; }
+.midas-workspace.theme-light .savings-kind-withdrawal { background: #fdecea; color: #b42318 !important; }
+.midas-workspace.theme-light .savings-kind-interest { background: #fff3d6; color: #8a5a00 !important; }
+.midas-workspace.theme-light .savings-positive { color: #0f7a50 !important; }
+.midas-workspace.theme-light .savings-negative { color: #b42318 !important; }
+@media (max-width: 700px) {
+  .savings-activity li { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; padding: .7rem 1rem; }
+  .savings-activity li .savings-kind { grid-column: 1 / -1; }
+}
+
+/* Savings balance chart hover panel */
+.savings-tooltip { min-width: 11rem; border: 1px solid rgba(94, 211, 157, .34); border-radius: 6px; background: #10251f; color: #e7f7ef; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); padding: .6rem .75rem; font-size: .8rem; }
+.savings-tooltip strong { display: block; margin-bottom: .35rem; font-weight: 700; }
+.savings-tooltip dl { display: grid; grid-template-columns: auto auto; gap: .2rem 1rem; margin: 0; }
+.savings-tooltip dt { color: #9bb9ad; }
+.savings-tooltip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.midas-workspace.theme-light .savings-tooltip { border-color: #b5d8c6; background: #ffffff; color: #111111; box-shadow: 0 8px 28px #164b3226; }
+.midas-workspace.theme-light .savings-tooltip dt { color: #4c7563; }
+
+/* Annual billing details: monthly equivalent and yearly savings */
+.subscription-annual-detail { display: flex; flex-direction: column; gap: .1rem; margin-top: .3rem; font-size: .75rem; line-height: 1.4; }
+.subscription-annual-detail span { color: #a9c9b8; }
+.subscription-annual-detail strong { color: #78d7a2; font-weight: 700; }
+.midas-workspace.theme-light .subscription-annual-detail span { color: #4c7563 !important; }
+.midas-workspace.theme-light .subscription-annual-detail strong { color: #13734e !important; }
+.public-billing-toggle { margin: 2rem 0 0; }
+.public-plan-grid { margin-top: 1.25rem; }
+.public-plan-card .public-plan-annual { display: flex; flex-direction: column; gap: .1rem; min-height: 0; margin-top: .35rem; font-size: .74rem; line-height: 1.4; }
+.public-plan-annual span { color: #a9c9b8; }
+.public-plan-annual b { color: #78d7a2; }
+.public-plan-footnote { margin-top: 1rem; color: #8eaf9a; font-size: .74rem; text-align: center; }
+html[data-theme="light"] .public-plan-annual span,
+html[data-theme="light"] .public-plan-footnote { color: #4c7563; }
+html[data-theme="light"] .public-plan-annual b { color: #13734e; }
+html[data-theme="light"] .public-billing-toggle button { border-color: #b5d8c6; color: #2d5a45; }
+html[data-theme="light"] .public-billing-toggle button.active { background: #e3f4ea; border-color: #2f9e6e; color: #12372a; }
+html[data-theme="light"] .public-billing-toggle span { color: #13734e; }
+
+/* Continue with Google (Google's guidelines: white button, dark text, standard G) */
+.public-google-button { display: inline-flex; align-items: center; gap: .6rem; border: 1px solid #dadce0; border-radius: 999px; padding: .7rem 1.15rem; background: #ffffff; color: #1f1f1f; font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
+.public-google-button:hover { background: #f8faf9; box-shadow: 0 1px 3px #0000002e; }
+.public-google-button:focus-visible { outline: 2px solid #4285f4; outline-offset: 2px; }
+
+/* Emerald's own sign-in screens (always light, like the rest of sign-in) */
+.auth-page { display: flex; min-height: 100vh; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem 1rem; background: #edf7f1; color: #173326; color-scheme: light; font-family: inherit; }
+.auth-card { position: relative; width: 100%; max-width: 25rem; border: 1px solid #b5d8c6; border-radius: 14px; padding: 2.25rem 2rem 1.75rem; background: #ffffff; box-shadow: 0 18px 50px #164b3214; }
+.auth-back { position: absolute; top: .9rem; left: 1rem; display: inline-flex; align-items: center; gap: .3rem; border: 0; background: none; color: #4c7563; font: inherit; font-size: .78rem; cursor: pointer; }
+.auth-back:hover { color: #13734e; }
+.auth-brand { display: flex; align-items: center; justify-content: center; gap: .6rem; margin-top: .75rem; }
+.auth-brand .emerald-mark { width: 2.6rem; height: 2.6rem; }
+.auth-brand span { display: flex; flex-direction: column; line-height: 1.1; }
+.auth-brand strong { color: #075d3a; font-family: Georgia, "Times New Roman", serif; font-size: 1.55rem; font-weight: 400; }
+.auth-brand small { margin-top: .15rem; color: #527261; font-size: .58rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.auth-card h1 { margin: 1.5rem 0 1.25rem; color: #12372a; font-size: 1.5rem; font-weight: 700; text-align: center; outline: none; }
+.auth-google { display: flex; width: 100%; min-height: 3rem; align-items: center; justify-content: center; gap: .65rem; border: 1px solid #c9d6cf; border-radius: 10px; background: #ffffff; color: #1f1f1f; font: inherit; font-size: .95rem; font-weight: 600; cursor: pointer; }
+.auth-google:hover { background: #f6faf8; border-color: #9fc4b0; }
+.auth-divider { display: flex; align-items: center; gap: .75rem; margin: 1.1rem 0; color: #7d9a8b; font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: #dcebe3; }
+.auth-copy { margin: 0 0 1rem; color: #2d5a45; font-size: .86rem; line-height: 1.5; text-align: center; }
+.auth-notice { margin: 0 0 1rem; border-radius: 8px; padding: .6rem .75rem; background: #eaf6ef; color: #13734e; font-size: .82rem; }
+.auth-error { margin: .25rem 0 .75rem; border: 1px solid #e28b95; border-radius: 8px; padding: .55rem .75rem; background: #fff0f1; color: #9b2836; font-size: .82rem; }
+.auth-card form { display: flex; flex-direction: column; gap: .9rem; }
+.auth-field { display: flex; flex-direction: column; gap: .35rem; }
+.auth-field-label { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.auth-field label { color: #173326; font-size: .82rem; font-weight: 600; }
+.auth-field input { width: 100%; height: 2.85rem; border: 1px solid #8dbca3; border-radius: 10px; padding: 0 .85rem; background: #ffffff; color: #173326; font: inherit; font-size: .95rem; }
+.auth-field input:focus { border-color: #2f9e6e; outline: 2px solid #9de1bc; outline-offset: 0; }
+.auth-field input[aria-invalid="true"] { border-color: #d36a77; }
+.auth-password { position: relative; }
+.auth-password input { padding-right: 2.75rem; }
+.auth-password button { position: absolute; top: 50%; right: .5rem; display: grid; place-items: center; width: 2rem; height: 2rem; border: 0; border-radius: 6px; background: none; color: #4c7563; cursor: pointer; transform: translateY(-50%); }
+.auth-password button:hover { background: #eef7f2; }
+.auth-link { border: 0; padding: 0; background: none; color: #13734e; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.auth-link:hover { color: #0c4f35; text-decoration: underline; }
+.auth-rules { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .75rem; margin: -.35rem 0 0; padding: 0; list-style: none; color: #7d9a8b; font-size: .74rem; }
+.auth-rules li { display: flex; align-items: center; gap: .3rem; }
+.auth-rules li.met { color: #13734e; }
+.auth-rules li:not(.met) svg { opacity: .35; }
+.auth-submit { display: flex; min-height: 2.9rem; align-items: center; justify-content: center; gap: .5rem; margin-top: .25rem; border: 0; border-radius: 10px; background: #13734e; color: #ffffff; font: inherit; font-size: .95rem; font-weight: 700; cursor: pointer; }
+.auth-submit:hover:not(:disabled) { background: #0f5f40; }
+.auth-submit:disabled { opacity: .7; cursor: progress; }
+.auth-spinner { animation: auth-spin 0.8s linear infinite; }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+.auth-footer { margin: 1.25rem 0 0; color: #4c7563; font-size: .85rem; text-align: center; }
+.auth-footer .auth-link { font-size: .85rem; }
+.auth-totp { display: flex; flex-direction: column; align-items: center; margin-bottom: 1rem; }
+.auth-totp img { border: 1px solid #dcebe3; border-radius: 10px; padding: .4rem; background: #ffffff; }
+.auth-secret-label { margin: .85rem 0 .35rem; color: #4c7563; font-size: .78rem; }
+.auth-secret { display: flex; align-items: center; gap: .4rem; border: 1px dashed #b5d8c6; border-radius: 8px; padding: .35rem .5rem .35rem .75rem; background: #f6fbf8; }
+.auth-secret code { color: #12372a; font-size: .8rem; letter-spacing: .04em; word-break: break-all; }
+.auth-secret button { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; flex: 0 0 auto; border: 0; border-radius: 6px; background: none; color: #13734e; cursor: pointer; }
+.auth-secret button:hover { background: #e3f4ea; }
+.auth-legal { color: #6b8b7b; font-size: .75rem; text-align: center; }
+.auth-legal a { color: #13734e; }
+@media (max-width: 480px) { .auth-card { padding: 2.25rem 1.25rem 1.5rem; } .auth-rules { grid-template-columns: 1fr; } }
+
+/* Face ID / passkey sign-in and settings */
+.auth-passkey { margin-bottom: .6rem; border-color: #8dbca3; color: #12372a; }
+.auth-passkey svg { color: #13734e; }
+.passkey-settings { display: flex; flex-direction: column; gap: .5rem; }
+.passkey-settings .secondary-button { display: inline-flex; align-items: center; gap: .35rem; }
+.passkey-message { margin: 0; font-size: .8rem; }
+.passkey-message.ok { color: #78d7a2; }
+.passkey-message.error { color: #ff9b94; }
+.passkey-list { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.passkey-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid #4f806744; border-radius: 8px; padding: .5rem .7rem; }
+.passkey-list span { display: flex; flex-direction: column; }
+.passkey-list strong { color: #e5fff0; font-size: .82rem; }
+.passkey-list small { color: #8caf9e; font-size: .72rem; }
+.passkey-remove { display: grid; place-items: center; width: 2rem; height: 2rem; border: 0; border-radius: 6px; background: none; color: #ff9b94; cursor: pointer; }
+.passkey-remove:hover { background: #ff9b9422; }
+.midas-workspace.theme-light .passkey-message.ok { color: #13734e !important; }
+.midas-workspace.theme-light .passkey-message.error { color: #9b2836 !important; }
+.midas-workspace.theme-light .passkey-list li { border-color: #c5ded0; }
+.midas-workspace.theme-light .passkey-list strong { color: #12372a !important; }
+.midas-workspace.theme-light .passkey-list small { color: #4c7563 !important; }
+.midas-workspace.theme-light .passkey-remove { color: #b52d3b; }
+
+/* Get the app (landing) and install help */
+.public-app-card { display: flex; align-items: center; gap: 2rem; border: 1px solid #4f806744; border-radius: 14px; padding: 2rem; background: linear-gradient(145deg, #173b28aa, #0b1a12dd); }
+.public-app-card img { flex: 0 0 auto; border-radius: 22px; box-shadow: 0 10px 30px #00000040; }
+.public-app-card h2 { margin-top: .35rem; color: #e4fff0; font-size: 1.8rem; }
+.public-app-card p:not(.public-eyebrow) { margin-top: .6rem; max-width: 36rem; color: #a9c9b8; font-size: .9rem; line-height: 1.6; }
+.public-app-card ul { display: grid; gap: .4rem; margin: 1rem 0 1.4rem; padding: 0; list-style: none; color: #b8ddc7; font-size: .82rem; }
+.public-app-card li { display: flex; align-items: center; gap: .45rem; }
+.public-app-card li svg { color: #71dfa7; }
+html[data-theme="light"] .public-app-card { background: #ffffff; border-color: #c5ded0; }
+html[data-theme="light"] .public-app-card h2 { color: #12372a; }
+html[data-theme="light"] .public-app-card p:not(.public-eyebrow) { color: #2d5a45; }
+html[data-theme="light"] .public-app-card ul { color: #2d5a45; }
+html[data-theme="light"] .public-app-card li svg { color: #13734e; }
+@media (max-width: 650px) { .public-app-card { flex-direction: column; align-items: flex-start; padding: 1.4rem; } }
+.install-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 1rem; background: #0b1a1299; }
+.install-dialog { position: relative; width: 100%; max-width: 24rem; border-radius: 16px; padding: 1.75rem 1.5rem 1.4rem; background: #ffffff; color: #173326; text-align: center; box-shadow: 0 24px 60px #00000040; }
+.install-dialog img { margin: 0 auto; border-radius: 16px; }
+.install-dialog h2 { margin: .8rem 0 1rem; color: #12372a; font-size: 1.25rem; }
+.install-dialog ol { display: grid; gap: .7rem; margin: 0 0 1rem; padding: 0; list-style: none; text-align: left; }
+.install-dialog li { display: flex; align-items: flex-start; gap: .6rem; border-radius: 10px; padding: .65rem .75rem; background: #f2faf6; font-size: .88rem; line-height: 1.45; }
+.install-dialog li svg { flex: 0 0 auto; margin-top: .1rem; color: #13734e; }
+.install-dialog p { color: #4c7563; font-size: .8rem; line-height: 1.5; }
+.install-close { position: absolute; top: .6rem; right: .6rem; display: grid; place-items: center; width: 2rem; height: 2rem; border: 0; border-radius: 8px; background: none; color: #4c7563; cursor: pointer; }
+.install-close:hover { background: #eef7f2; }
+
+/* Account settings on phones: full screen, iOS Settings-style list that drills into each section. */
+.account-mobile-header, .account-mobile-back, .account-nav-chevron { display: none; }
+@media (max-width: 720px) {
+  .account-modal-backdrop:has(.account-settings-window) { padding: 0; }
+  .account-settings-window { position: fixed; inset: 0; display: block; width: 100%; max-width: none; height: 100vh; height: 100dvh; border: 0; border-radius: 0; overflow: hidden; }
+  .account-settings-window.show-menu .account-settings-content { display: none; }
+  .account-settings-window.show-section .account-settings-sidebar { display: none; }
+  .account-settings-sidebar { display: flex; height: 100%; flex-direction: column; gap: 1rem; overflow-y: auto; border: 0 !important; padding: calc(env(safe-area-inset-top) + .75rem) 1rem calc(env(safe-area-inset-bottom) + 1.25rem); }
+  .account-mobile-header { display: flex; align-items: center; justify-content: space-between; }
+  .account-mobile-header h2 { margin: 0; color: #e5fff0; font-size: 2rem; font-weight: 700; letter-spacing: -.01em; }
+  .account-mobile-header button { border: 0; background: none; color: #78d7a2; font: inherit; font-size: 1.05rem; font-weight: 600; cursor: pointer; }
+  .account-sidebar-profile { border: 0; border-radius: 14px; padding: .9rem 1rem; background: #ffffff0d; }
+  .account-sidebar-profile span { max-width: none; font-size: .9rem; }
+  .account-sidebar-nav { display: block; overflow: hidden; border-radius: 14px; padding: 0; background: #ffffff0d; }
+  .account-sidebar-nav button,
+  .account-sidebar-nav button.active,
+  .account-sidebar-nav button:hover { display: flex; width: 100%; min-height: 3.25rem; align-items: center; justify-content: flex-start; gap: .75rem; border: 0; border-bottom: 1px solid #4f806733; border-radius: 0; padding: .7rem 1rem; background: transparent; box-shadow: none; font-size: 1rem; text-align: left; }
+  .account-sidebar-nav button:last-child { border-bottom: 0; }
+  .account-sidebar-nav button:active { background: #ffffff14; }
+  .account-nav-chevron { display: block; margin-left: auto; opacity: .45; }
+  .account-sidebar-signout { width: 100%; min-height: 3.25rem; justify-content: center; margin-top: 0; border: 0 !important; border-radius: 14px; padding: .7rem 1rem; background: #ffffff0d; color: #ff9b94 !important; font-size: 1rem; font-weight: 600; }
+  .account-settings-content { height: 100%; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+  .account-settings-titlebar { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5rem; padding: calc(env(safe-area-inset-top) + .5rem) .75rem .6rem; backdrop-filter: blur(12px); }
+  .account-mobile-back { display: inline-flex; align-items: center; gap: .1rem; border: 0; background: none; color: #78d7a2; font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer; }
+  .account-settings-titlebar .account-modal-eyebrow { display: none; }
+  .account-settings-titlebar h2 { margin: 0; font-family: inherit; font-size: 1.05rem; font-weight: 700; text-align: center; }
+  .account-settings-titlebar .icon-button { display: none; }
+  .midas-workspace.theme-light .account-mobile-header h2 { color: #12372a; }
+  .midas-workspace.theme-light .account-mobile-header button,
+  .midas-workspace.theme-light .account-mobile-back { color: #13734e; }
+  .midas-workspace.theme-light .account-settings-window,
+  .midas-workspace.theme-light .account-settings-sidebar { background: #f2f7f4 !important; }
+  .midas-workspace.theme-light .account-sidebar-profile,
+  .midas-workspace.theme-light .account-sidebar-nav,
+  .midas-workspace.theme-light .account-sidebar-signout { background: #ffffff !important; box-shadow: 0 1px 2px #164b3214; }
+  .midas-workspace.theme-light .account-sidebar-nav button,
+  .midas-workspace.theme-light .account-sidebar-nav button.active { background: transparent !important; border-bottom-color: #e3ece7; color: #12372a !important; }
+  .midas-workspace.theme-light .account-sidebar-nav button,
+  .midas-workspace.theme-light .account-sidebar-nav button.active,
+  .midas-workspace.theme-light .account-sidebar-nav button:hover { border-color: transparent !important; border-bottom-color: #e3ece7 !important; box-shadow: none !important; }
+  .midas-workspace.theme-light .account-sidebar-nav button:last-child { border-bottom-color: transparent !important; }
+  .midas-workspace.theme-light .account-sidebar-nav button:active { background: #eef5f1 !important; }
+  .account-sidebar-nav button.active { box-shadow: none !important; }
+  .midas-workspace.theme-light .account-sidebar-signout { color: #b52d3b !important; }
+  .midas-workspace.theme-light .account-settings-titlebar { background: #f2f7f4e6; }
+  .account-settings-titlebar { background: #0b1a12e6; }
+}
+/* Account sections on phones: grouped cards with small headers, like iOS Settings. */
+@media (max-width: 720px) {
+  .account-settings-content .account-detail-panel,
+  .account-settings-content > div:not(.account-settings-titlebar):not(.account-inline-notice) { padding-left: 1rem; padding-right: 1rem; }
+  .account-detail-section { margin-bottom: 1.25rem; border: 0 !important; padding: 0; }
+  .account-detail-section h3 { margin: 0 0 .4rem .9rem; color: #8caf9e !important; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .account-detail-row { grid-template-columns: 1fr auto; gap: .15rem .75rem; padding: .75rem .9rem; border-radius: 0; background: #ffffff0d; font-size: .9rem; }
+  .account-detail-section > .account-detail-row:first-of-type { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+  .account-detail-section > .account-detail-row:last-of-type { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+  .account-detail-row + .account-detail-row { border-top: 1px solid #4f806733; }
+  .account-detail-row > span { grid-column: 1; font-size: .9rem; }
+  .account-detail-row > strong, .account-detail-row > small { grid-column: 1; font-size: .82rem; font-weight: 500; white-space: normal; }
+  .account-detail-row > .secondary-button, .account-detail-row > .danger-button { grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: end; }
+  .midas-workspace.theme-light .account-detail-row { background: #ffffff; }
+  .midas-workspace.theme-light .account-detail-row + .account-detail-row { border-top-color: #e3ece7; }
+  .midas-workspace.theme-light .account-detail-section h3 { color: #5f7f70 !important; }
+  .midas-workspace.theme-light .account-settings-content { background: #f2f7f4; }
+}
+
+/* "New version available" bar for signed-in tabs left open across a deploy.
+   Centred with left/right insets (not left:50% + transform, which halves its width). */
+.update-banner { position: fixed; left: 1rem; right: 1rem; bottom: calc(env(safe-area-inset-bottom) + 1rem); z-index: 90; display: flex; align-items: center; gap: .75rem; width: fit-content; max-width: min(34rem, calc(100vw - 2rem)); margin: 0 auto; border: 1px solid #b5d8c6; border-radius: 14px; padding: .55rem .55rem .55rem 1rem; background: #ffffff; color: #12372a; font-size: .875rem; line-height: 1.35; box-shadow: 0 10px 30px #164b3226; }
+.update-banner span { flex: 1 1 auto; min-width: 0; }
+.midas-workspace.theme-light .update-banner span { color: #12372a !important; }
+.update-banner button,
+.midas-workspace.theme-light .update-banner button { flex: 0 0 auto; border: 0; border-radius: 10px; padding: .45rem .9rem; background: #13734e !important; color: #ffffff !important; font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.update-banner .update-banner-dismiss,
+.midas-workspace.theme-light .update-banner .update-banner-dismiss { display: grid; place-items: center; padding: .35rem; background: none !important; color: #4c7563 !important; }
+/* Phones: full width, above the floating chat button. */
+@media (max-width: 640px) {
+  .update-banner { width: auto; max-width: none; bottom: calc(env(safe-area-inset-bottom) + 5.25rem); font-size: .85rem; }
+}
+.auth-remembered { margin: -.2rem 0 .6rem; color: #4c7563; font-size: .78rem; text-align: center; overflow-wrap: anywhere; }
+.auth-remembered strong { color: #12372a; font-weight: 600; }
+.auth-remembered .auth-link { font-size: .78rem; }
+
+/* Summary cards on phones: tighter spacing, smaller labels, no half-empty last row. */
+@media (max-width: 640px) {
+  .portfolio-summary-metric { padding: .8rem .9rem .85rem; }
+  .portfolio-summary-metric > div:first-child { gap: .5rem; }
+  .portfolio-summary-metric > div:first-child p { font-size: .78rem; line-height: 1.25; }
+  .portfolio-summary-metric > div:first-child > div { width: 1.25rem; height: 1.25rem; }
+  .portfolio-summary-metric > div:first-child svg { width: 16px; height: 16px; }
+  .portfolio-summary-metric .midas-metric-value { margin-top: .35rem; font-size: 1.15rem; }
+  .portfolio-summary-metric > div:last-child { margin-top: .3rem; line-height: 1.35; }
+  .portfolio-summary .portfolio-summary-metric:last-child:nth-child(odd) { grid-column: span 2; border-left: 0; }
+}
+
+/* Keep the floating Emerald AI button from covering buttons inside open pop-ups. */
+body:has([role="dialog"][aria-modal="true"]) .emerald-chat-launcher { display: none; }
+
+/* Link-account window on phones: nearly full width and a phone-sized heading. */
+@media (max-width: 640px) {
+  .account-modal-backdrop:has(.account-linking-modal) { padding: .5rem; }
+  .account-linking-modal { width: 100%; max-width: none; }
+  .account-linking-modal .account-linking-heading h2,
+  .account-linking-heading h2 { font-size: 1.5rem; line-height: 1.15; }
+}
+
+/* Date picker under the period buttons. With a statement panel beside the
+   activity (wide screens), the panel holds it; when the layout stacks, the
+   panel drops below the activity, so the picker moves under the buttons. */
+.period-date-picker.compact-only { display: none; }
+@media (max-width: 1100px) {
+  .period-date-picker.compact-only { display: block; }
+  .reconciliation-date-picker { display: none !important; }
+}
+.period-date-picker .activity-calendar { max-width: 20rem; }
+
+/* iPhone: the page runs edge to edge (viewport-fit=cover), so keep pinned
+   headers clear of the status bar and of iOS's scroll-edge blur beneath it.
+   env() is 0 on desktop and in Safari tabs, so nothing moves there. */
+:root { --top-safe: env(safe-area-inset-top, 0px); --top-fog: 0px; }
+@media (display-mode: standalone) { :root { --top-fog: .6rem; } }
+.midas-header { padding-top: calc(var(--top-safe) + var(--top-fog)); }
+.public-nav { padding-top: calc(1.15rem + var(--top-safe)); }
+.auth-page { padding-top: calc(2rem + var(--top-safe)); }
+@media (max-width: 700px) {
+  .app-account-sidebar,
+  .app-account-sidebar.is-collapsed { padding-top: calc(3.25rem + var(--top-safe)); }
+  .app-account-sidebar .mobile-nav-close { top: calc(.65rem + var(--top-safe)); }
+}
+
+/* Stacked layouts: the date picker lives under the period buttons, so the
+   statement panel shows only when it has figures (a statement or minimum payment). */
+@media (max-width: 1100px) {
+  .checking-reconciliation:not(.has-details) { display: none; }
+  .account-reconciliation-column:not(:has(.has-details)) { display: none; }
+}
+
+/* Plan usage on the Manage Subscription screen: "3 of 5 imports this month". */
+.plan-usage-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .5rem; margin: 0 0 1rem; }
+.plan-usage-summary > div { border: 1px solid rgba(121, 161, 143, .32); padding: .55rem .75rem; background: color-mix(in srgb, currentColor 3%, transparent); }
+.plan-usage-summary dt { font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .7; }
+.plan-usage-summary dd { margin: .15rem 0 0; font-size: .95rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.plan-usage-summary > .is-full dd { color: #d97706; }
+
+/* Plan badge colours: Plus is blue, Pro is purple (Basic keeps the neutral green-grey). */
+.midas-plan-badge.midas-plan-badge-plus { color: #a9cfff; background: #12294a; border-color: #5b9cf0aa; }
+.midas-plan-badge.midas-plan-badge-pro { color: #dcc4ff; background: #2c1a4a; border-color: #a77bf0aa; }
+.midas-workspace.theme-light .midas-plan-badge.midas-plan-badge-plus { color: #1e3a8a !important; background: #dbeafe !important; border-color: #3b82f6 !important; }
+.midas-workspace.theme-light .midas-plan-badge.midas-plan-badge-pro { color: #4c1d95 !important; background: #ede9fe !important; border-color: #8b5cf6 !important; }
+
+/* Finger-following swipes on phones (lib/useEdgeSwipes.ts). */
+@media (max-width: 700px) {
+  .app-account-sidebar.is-dragging { visibility: visible; will-change: transform; }
+  /* Swiping back from a settings category: the list sits underneath and the category slides off. */
+  .account-settings-window.is-swiping-back .account-settings-sidebar { display: flex; position: absolute; inset: 0; z-index: 0; will-change: transform; }
+  .account-settings-window.is-swiping-back .account-settings-content { display: block; position: absolute; inset: 0; z-index: 1; background: inherit; box-shadow: -12px 0 32px #00000055; will-change: transform; }
+}
+
+@media (max-width: 700px) {
+  /* Swiping the settings list away: no blur on the moving layer, so it stays smooth. */
+  .account-modal-backdrop.is-swiping-away { backdrop-filter: none; background: transparent; will-change: transform; }
+  .account-modal-backdrop.is-swiping-away .account-settings-window { box-shadow: -12px 0 32px #00000055; }
+  /* Loading screen sits in the upper part of the phone screen instead of dead centre. */
+  .loading-screen { place-items: start center; padding-top: calc(env(safe-area-inset-top, 0px) + 14vh); }
+}
+
+/* Pop-up windows (import, security details) sit above the sticky header (60),
+   the phone accounts panel (95) and account settings (200); only the consent
+   screen (300) is higher. */
+.app-dialog-backdrop.fixed { z-index: 250; }
+
+/* In the workspace, scrolling past the top or bottom doesn't bounce the page:
+   the bounce dragged the sticky header down while the fixed side panel stayed put. */
+html:has(.midas-workspace), body:has(.midas-workspace) { overscroll-behavior-y: none; }
+
+/* Title and tabs share one row: keep the title whole and tighten the tabs on mid-size screens. */
+@media (min-width: 1101px) { .portfolio-header-context > .min-w-0 { flex-shrink: 0; max-width: 45%; } }
+/* Never push the page sideways: if the tabs still don't fit, they scroll. */
+.portfolio-header-context .header-primary-nav { min-width: 0; flex-shrink: 1; overflow-x: auto; scrollbar-width: none; }
+.portfolio-header-context .header-primary-nav::-webkit-scrollbar { display: none; }
+.portfolio-header-context .header-primary-nav button { flex-shrink: 0; white-space: nowrap; }
+@media (min-width: 1101px) and (max-width: 1440px) {
+  .portfolio-header-context h2 { font-size: 1.45rem; }
+  .portfolio-header-context .header-primary-nav button { padding-inline: .5rem; gap: .3rem; }
+}
+@media (min-width: 1101px) and (max-width: 1260px) {
+  /* Labels only on smaller laptop screens. */
+  .portfolio-header-context .header-primary-nav button svg { display: none; }
+}
+
+/* Side panel matches the header. Light: same white, with its shadow kept to the
+   right so no grey haze falls on the header. Dark: the header's left-hand colour. */
+.midas-workspace.theme-light .app-account-sidebar { box-shadow: 10px 0 24px -12px #164b3224 !important; }
+.midas-workspace:not(.theme-light) .app-account-sidebar { background: #071b13f5; }

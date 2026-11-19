@@ -30,6 +30,13 @@ from app.infrastructure.fidelity.plaid_provider import (
 )
 from app.infrastructure.models import AccountModel, IntegrationConnectionModel, PlaidSyncJobModel
 from app.interfaces.api.dependencies import get_db_session, get_fidelity_integration_service
+from app.core.plan_limits import PlanLimitReached, effective_plan, limits_for
+from app.infrastructure.plan_usage import (
+    account_count,
+    account_limit_message,
+    apply_account_limit,
+    stored_plan,
+)
 from app.interfaces.api.routes.billing import (
     ensure_promotional_subscription,
     has_paid_access,
@@ -106,17 +113,28 @@ def _run_webhook_sync(item_id: str) -> None:
             else:
                 session = SessionLocal(owner_id)
                 try:
-                    summary = get_fidelity_integration_service(session).sync_connection_by_item_id(
-                        item_id, full_history=full_history
-                    )
+                    plan_id = stored_plan(session, owner_id)
+                    plaid_limit = limits_for(plan_id).plaid_accounts
+                    if plaid_limit <= 0:
+                        # Plaid data is a Plus and Pro feature; a lapsed plan stops syncing.
+                        logger.warning("plaid_webhook_sync_skipped_unpaid_plan")
+                        summary = None
+                    else:
+                        apply_account_limit(session, plan_id)
+                        summary = get_fidelity_integration_service(
+                            session
+                        ).sync_connection_by_item_id(
+                            item_id, full_history=full_history, max_accounts=plaid_limit
+                        )
                 finally:
                     session.close()
-                logger.warning(
-                    "plaid_webhook_sync_completed holdings=%s transactions=%s full_history=%s",
-                    summary.holdings,
-                    summary.transactions,
-                    full_history,
-                )
+                if summary is not None:
+                    logger.warning(
+                        "plaid_webhook_sync_completed holdings=%s transactions=%s full_history=%s",
+                        summary.holdings,
+                        summary.transactions,
+                        full_history,
+                    )
         except Exception:
             logger.exception("plaid_webhook_sync_failed")
         with _webhook_lock:
@@ -130,12 +148,15 @@ def _sync_fidelity_background(
     owner_id: str,
     max_accounts: int | None,
     full_history: bool,
+    plan_id: str | None = None,
 ) -> None:
     """Run long Plaid imports outside the API Gateway request window."""
     logger = logging.getLogger("emerald.plaid")
     session = None
     try:
         session = SessionLocal(owner_id)
+        if plan_id is not None:
+            apply_account_limit(session, plan_id)
         job = session.get(PlaidSyncJobModel, UUID(job_id))
         if job is None:
             logger.error("plaid_background_sync_job_missing job_id=%s", job_id)
@@ -180,7 +201,7 @@ def _sync_fidelity_background(
                 job.status = "failed"
                 job.error = (
                     str(exc)
-                    if isinstance(exc, PlaidProviderError)
+                    if isinstance(exc, (PlaidProviderError, PlanLimitReached, FidelityAccountLimitExceeded))
                     else "Brokerage data import failed. Please retry the sync."
                 )
                 job.completed_at = datetime.now(UTC)
@@ -289,6 +310,14 @@ def require_plaid_account_capacity(session: Session, user: CurrentUser, settings
                 f"Your {record.plan_id.title()} plan allows up to {limit} Plaid accounts. "
                 "Upgrade to add more."
             ),
+        )
+    plan_id = effective_plan(record)
+    total_limit = limits_for(plan_id).total_accounts
+    if account_count(session) >= total_limit:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=account_limit_message(plan_id, total_limit),
+            headers={"X-Emerald-Premium": "required"},
         )
     return limit
 
@@ -435,6 +464,7 @@ def sync_fidelity(
             user.owner_id,
             limit,
             full_history,
+            effective_plan(record),
     )
     future.add_done_callback(_log_plaid_sync_future)
     logging.getLogger("emerald.plaid").warning(

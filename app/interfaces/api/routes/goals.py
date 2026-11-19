@@ -16,7 +16,10 @@ from sqlalchemy.orm import Session
 
 from app.core.authentication import CurrentUser, get_current_user
 from app.infrastructure.models import SavingsGoalModel
+from app.core.config import Settings, get_settings
 from app.interfaces.api.dependencies import get_db_session
+from app.core.plan_limits import limits_for
+from app.interfaces.api.routes.billing import current_plan
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -91,6 +94,7 @@ def save_goal(
     goal_id: str = Path(pattern=_ID_PATTERN),
     session: Session = Depends(get_db_session),
     user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ) -> SavingsGoal:
     if payload.id != goal_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "The goal id does not match the URL.")
@@ -98,8 +102,17 @@ def save_goal(
     try:
         row = session.get(SavingsGoalModel, (user.owner_id, goal_id))
         if row is None:
-            if (session.scalar(select(func.count()).select_from(SavingsGoalModel)) or 0) >= MAX_GOALS_PER_USER:
+            existing = session.scalar(select(func.count()).select_from(SavingsGoalModel)) or 0
+            if existing >= MAX_GOALS_PER_USER:
                 raise HTTPException(status.HTTP_409_CONFLICT, f"You can have up to {MAX_GOALS_PER_USER} goals.")
+            # Basic includes one goal; existing goals are kept and can still be edited.
+            plan_goals = limits_for(current_plan(session, user, settings)).savings_goals
+            if plan_goals is not None and existing >= plan_goals:
+                raise HTTPException(
+                    status.HTTP_402_PAYMENT_REQUIRED,
+                    "Basic includes one goal. Upgrade to Plus or Pro for unlimited goals.",
+                    headers={"X-Emerald-Premium": "required"},
+                )
             row = SavingsGoalModel(owner_id=user.owner_id, goal_id=goal_id, created_on=payload.created_at)
             session.add(row)
         row.name = payload.name

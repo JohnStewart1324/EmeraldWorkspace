@@ -26,6 +26,8 @@ class CsvBatchImportSummary:
     holdings: int
     transactions: int
     files: list[CsvImportSummary]
+    # Set when some files were skipped because the plan's limit was reached.
+    warning: str | None = None
 
 
 class CsvImportService:

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { activityPeriodOptions, formatMonthLabel, type ActivityPeriod } from "../lib/activityPeriods";
 
@@ -10,6 +10,10 @@ type ActivityPeriodFilterProps = {
   onCustomStartDateChange: (date: string) => void;
   onCustomEndDateChange: (date: string) => void;
   disabled?: boolean;
+  /** Day/month/quarter/year picker shown under the buttons when the period needs one. */
+  dateSelector?: ReactNode;
+  /** Only show the picker on stacked layouts, where a side panel would otherwise hold it. */
+  dateSelectorCompactOnly?: boolean;
 };
 
 export function ActivityPeriodFilter({
@@ -19,7 +23,9 @@ export function ActivityPeriodFilter({
   customEndDate,
   onCustomStartDateChange,
   onCustomEndDateChange,
-  disabled = false
+  disabled = false,
+  dateSelector = null,
+  dateSelectorCompactOnly = false
 }: ActivityPeriodFilterProps) {
   return (
     <section
@@ -76,6 +82,11 @@ export function ActivityPeriodFilter({
               className="border border-ink-200 bg-ink-50 px-2 py-1 text-sm font-normal text-ink-900"
             />
           </label>
+        </div>
+      ) : null}
+      {dateSelector ? (
+        <div className={`period-date-picker w-full border-t border-ink-200 pt-2${dateSelectorCompactOnly ? " compact-only" : ""}`}>
+          {dateSelector}
         </div>
       ) : null}
     </section>

@@ -513,11 +513,15 @@ export function HoldingsTable({ holdings, onSelectHolding, title = "Holdings" }:
             {/* Summary Footer */}
             <tfoot className="border-t border-ink-200 bg-ink-50/70 text-xs font-semibold text-ink-900">
               <tr>
-                <td colSpan={4} className="hf-label px-5 py-3">
+                {/* "Total" sits in the Symbol column (pinned on phones); the count
+                    gets its own cells so a wide pinned label never hides the totals. */}
+                <td className="hf-label px-5 py-3">
+                  <span className="text-ink-900">Total</span>
+                </td>
+                <td colSpan={3} className="hf-count px-5 py-3">
                   <span className="text-ink-500">
-                    Total ({sortedHoldings.length}{" "}
-                    {sortedHoldings.length === 1 ? "position" : "positions"}
-                    {hasActiveFilters ? ` of ${holdings.length}` : ""}):
+                    {sortedHoldings.length} {sortedHoldings.length === 1 ? "position" : "positions"}
+                    {hasActiveFilters ? ` of ${holdings.length}` : ""}
                   </span>
                 </td>
                 <td className="hf-today px-5 py-3 text-right" data-label="Today">

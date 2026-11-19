@@ -66,7 +66,9 @@ cleanup boundary.
 - Website (Amplify): https://main.d75hb5221n937.amplifyapp.com
 - API (browser-facing HTTPS gateway): https://n365mkczxj.execute-api.us-east-2.amazonaws.com
 - API origin (HTTPS custom origin): https://api.emeraldworkspace.com
-- Cognito Hosted UI domain: `midas-589479.auth.us-east-2.amazoncognito.com`
+- Cognito sign-in domain: `auth.emeraldworkspace.com` (custom domain; ACM certificate in
+  us-east-1, Route 53 alias to Cognito's CloudFront). Fallback prefix domain:
+  `midas-589479.auth.us-east-2.amazoncognito.com`
 
 Resource IDs are stored in `infra/aws-deploy.env` (gitignored if you add it).
 

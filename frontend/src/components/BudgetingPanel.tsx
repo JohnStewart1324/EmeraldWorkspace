@@ -31,6 +31,9 @@ type BudgetingPanelProps = {
   comparisonStatements?: CheckingStatement[];
   comparisonMonthsByAccount?: Record<string, string[]>;
   comparisonTransactions?: Transaction[];
+  /** Goals the plan allows (Basic: 1); null means unlimited. */
+  goalLimit?: number | null;
+  onUpgrade?: () => void;
 };
 
 export type BudgetAIContext = {
@@ -162,7 +165,9 @@ export function BudgetingPanel({
   comparisonAccounts = [],
   comparisonStatements = checkingStatements,
   comparisonMonthsByAccount = {},
-  comparisonTransactions = []
+  comparisonTransactions = [],
+  goalLimit = null,
+  onUpgrade
 }: BudgetingPanelProps) {
   const [state, setState] = useState<BudgetState>(() => {
     setAsideBrowserGoals(userScopeId);
@@ -280,15 +285,21 @@ export function BudgetingPanel({
       const end = new Date(year, monthNumber, 0);
       const endKey = `${month}-${String(end.getDate()).padStart(2, "0")}`;
       const netSpending = selectedIds.reduce((sum, accountId) => {
+        // Spend for this calendar month only. A statement ending this month
+        // usually starts last month, so it is a fallback for months that have
+        // no imported transactions.
+        const monthTransactions = comparisonTransactions.filter(
+          (transaction) => transaction.account_id === accountId && transaction.trade_date.startsWith(month)
+        );
+        if (monthTransactions.length) {
+          return sum + monthTransactions
+            .filter((transaction) => transaction.amount.amount < 0)
+            .reduce((accountSum, transaction) => accountSum + Math.abs(transaction.amount.amount), 0);
+        }
         const accountStatements = comparisonStatements.filter(
           (statement) => statement.account_id === accountId && statement.period_end.startsWith(month)
         );
-        if (accountStatements.length) {
-          return sum + accountStatements.reduce((accountSum, statement) => accountSum + statement.net_spending, 0);
-        }
-        return sum + comparisonTransactions
-          .filter((transaction) => transaction.account_id === accountId && transaction.trade_date.startsWith(month) && transaction.amount.amount < 0)
-          .reduce((accountSum, transaction) => accountSum + Math.abs(transaction.amount.amount), 0);
+        return sum + accountStatements.reduce((accountSum, statement) => accountSum + statement.net_spending, 0);
       }, 0);
       return {
         id: month,
@@ -406,6 +417,7 @@ export function BudgetingPanel({
               Post-tax income
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="100"
                 value={state.incomeAmount}
@@ -420,26 +432,26 @@ export function BudgetingPanel({
             <>
               <label className="w-40 max-w-full text-xs font-semibold uppercase tracking-wide text-ink-500">
                 Hours per week
-                <input type="number" min="0" step="1" value={state.hoursPerWeek} onChange={(event) => updateState({ hoursPerWeek: event.target.value })} onFocus={(event) => event.currentTarget.select()} className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 focus:border-primary-400 focus:outline-none" />
+                <input type="number" inputMode="decimal" min="0" step="1" value={state.hoursPerWeek} onChange={(event) => updateState({ hoursPerWeek: event.target.value })} onFocus={(event) => event.currentTarget.select()} className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 focus:border-primary-400 focus:outline-none" />
               </label>
               <label className="w-40 max-w-full text-xs font-semibold uppercase tracking-wide text-ink-500">
                 Hourly rate
-                <input type="number" min="0" step="0.01" value={state.hourlyRate} onChange={(event) => updateState({ hourlyRate: event.target.value })} onFocus={(event) => event.currentTarget.select()} placeholder="30.00" className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-400 focus:outline-none" />
+                <input type="number" inputMode="decimal" min="0" step="0.01" value={state.hourlyRate} onChange={(event) => updateState({ hourlyRate: event.target.value })} onFocus={(event) => event.currentTarget.select()} placeholder="30.00" className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-400 focus:outline-none" />
               </label>
             </>
           )}
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-3">
-          <div className="w-64 max-w-full border border-ink-200 bg-ink-50/50 p-4">
+        <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
+          <div className="border border-ink-200 bg-ink-50/50 p-3 sm:w-64 sm:max-w-full sm:p-4">
             <div className="text-xs uppercase tracking-wide text-ink-500">Annual income</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums text-ink-900">{formatMoney({ amount: annualIncome, currency: "USD" })}</div>
+            <div className="mt-1 text-xl font-semibold tabular-nums sm:text-2xl text-ink-900">{formatMoney({ amount: annualIncome, currency: "USD" })}</div>
           </div>
-          <div className="w-64 max-w-full border border-ink-200 bg-ink-50/50 p-4">
+          <div className="border border-ink-200 bg-ink-50/50 p-3 sm:w-64 sm:max-w-full sm:p-4">
             <div className="text-xs uppercase tracking-wide text-ink-500">Monthly income</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums text-ink-900">{formatMoney({ amount: annualIncome / 12, currency: "USD" })}</div>
+            <div className="mt-1 text-xl font-semibold tabular-nums sm:text-2xl text-ink-900">{formatMoney({ amount: annualIncome / 12, currency: "USD" })}</div>
           </div>
-          <div className="w-64 max-w-full border border-ink-200 bg-ink-50/50 p-4">
+          <div className="col-span-2 border border-ink-200 bg-ink-50/50 p-3 sm:w-64 sm:max-w-full sm:p-4">
             <div className="text-xs uppercase tracking-wide text-ink-500">Unspent this month</div>
             <div className={`mt-1 text-2xl font-semibold tabular-nums ${unspentThisMonth < 0 ? "text-loss" : "text-primary-700"}`}>
               {formatMoney({ amount: unspentThisMonth, currency: "USD" })}
@@ -455,6 +467,7 @@ export function BudgetingPanel({
             <div>
               <h2 id="budget-categories-title" className="text-base font-semibold text-ink-900">Category allocations</h2>
               <p className="mt-1 text-sm text-ink-500">Allocate 100% of your annual income.</p>
+              {monthlyIncome <= 0 ? <p className="mt-1 text-sm font-medium text-amber-700">Enter your income above to set monthly amounts.</p> : null}
             </div>
             <button
               type="button"
@@ -467,7 +480,7 @@ export function BudgetingPanel({
             </button>
           </div>
           <div className="mt-4 space-y-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_7rem_6rem_2rem] gap-2 px-3 text-right text-[10px] font-semibold uppercase tracking-wide text-ink-500">
+            <div className="hidden grid-cols-[minmax(0,1fr)_7rem_6rem_2rem] gap-2 px-3 text-right text-[10px] font-semibold uppercase tracking-wide text-ink-500 sm:grid">
               <span className="text-left">Category</span>
               <span>Monthly</span>
               <span>%</span>
@@ -480,8 +493,8 @@ export function BudgetingPanel({
                 .filter((transaction) => resolvedCheckingCategory(transaction) === category.id)
                 .sort((left, right) => right.trade_date.localeCompare(left.trade_date));
               return (
-              <div key={category.id} className={`grid grid-cols-[minmax(0,1fr)_7rem_6rem_2rem] items-start gap-2 ${category.included ? "" : "opacity-60"}`}>
-                <div className="flex min-w-0 items-start gap-2">
+              <div key={category.id} className={`budget-allocation-row grid grid-cols-[minmax(0,1fr)_4.5rem_2rem] items-start gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_7rem_6rem_2rem] sm:gap-2 ${category.included ? "" : "opacity-60"}`}>
+                <div className="col-span-2 flex min-w-0 items-start gap-2 sm:col-span-1">
                 <input
                   type="checkbox"
                   checked={category.included}
@@ -493,7 +506,7 @@ export function BudgetingPanel({
                 <details className="group min-w-0 flex-1 border-b border-ink-200">
                   <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm text-ink-900">
                     <span className="truncate font-semibold">{category.name}</span>
-                    <span className="ml-auto text-xs tabular-nums text-ink-500">{formatMoney({ amount: currentMonthSpending.get(category.id) ?? 0, currency: "USD" })} spent</span>
+                    <span className="ml-auto hidden text-xs tabular-nums text-ink-500 sm:inline">{formatMoney({ amount: currentMonthSpending.get(category.id) ?? 0, currency: "USD" })} spent</span>
                   </summary>
                   <div className="mb-2 border-l-2 border-ink-200 bg-ink-50/60 px-3 py-2 text-xs text-ink-600">
                     {categoryTransactions.length > 0 ? (
@@ -509,20 +522,25 @@ export function BudgetingPanel({
                   </div>
                 </details>
                 </div>
-                <label className="relative">
+                <label className="relative order-3 sm:order-none">
                   <span className="sr-only">{category.name} monthly dollars</span>
                   <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-ink-500">$</span>
-                  <input aria-label={`${category.name} monthly dollars`} type="number" min="0" step="1" value={Math.round(monthlyIncome * category.percent / 100)} onChange={(event) => updateCategoryMonthlyAmount(category.id, event.target.value)} onFocus={(event) => event.currentTarget.select()} className="w-full border border-ink-200 bg-panel px-2 py-2 pl-5 text-right text-sm tabular-nums text-ink-900 focus:border-primary-400 focus:outline-none" />
+                  <BudgetAmountInput
+                    label={`${category.name} monthly dollars`}
+                    amount={Math.round(monthlyIncome * category.percent / 100)}
+                    disabled={monthlyIncome <= 0}
+                    onAmountChange={(value) => updateCategoryMonthlyAmount(category.id, value)}
+                  />
                 </label>
                 <div
                   aria-label={`${category.name} percentage`}
                   title="Percentage of monthly income"
-                  className="flex h-[38px] items-center justify-end px-2 text-right text-sm font-semibold tabular-nums text-ink-600"
+                  className="order-4 flex h-[38px] items-center justify-end px-1 text-right text-sm font-semibold tabular-nums text-ink-600 sm:order-none sm:px-2"
                 >
                   {category.percent.toFixed(1)}%
                 </div>
-                <button type="button" onClick={() => removeCategory(category.id)} disabled={state.categories.length <= 1} aria-label={`Remove ${category.name}`} className="flex h-9 w-8 items-center justify-center text-ink-500 hover:text-loss disabled:opacity-30"><Trash2 size={14} /></button>
-                <div className="col-span-4 flex justify-between px-3 text-xs text-ink-500">
+                <button type="button" onClick={() => removeCategory(category.id)} disabled={state.categories.length <= 1} aria-label={`Remove ${category.name}`} className="order-2 flex h-9 w-8 items-center justify-center text-ink-500 hover:text-loss disabled:opacity-30 sm:order-none"><Trash2 size={14} /></button>
+                <div className="order-5 col-span-3 flex justify-between gap-2 px-3 pb-2 text-xs text-ink-500 max-sm:mb-1 max-sm:border-b max-sm:border-ink-200 max-sm:px-1 sm:order-none sm:col-span-4 sm:pb-0">
                   <span>
                     {formatMoney({ amount: currentMonthSpending.get(category.id) ?? 0, currency: "USD" })}/
                     {formatBudgetAmount(monthlyCategoryBudgets.get(category.id) ?? 0)} spent this month
@@ -544,6 +562,8 @@ export function BudgetingPanel({
           loading={goalsLoading}
           error={goalsError}
           onRetry={() => void loadGoals()}
+          goalLimit={goalLimit}
+          onUpgrade={onUpgrade}
         />
       </div>
 
@@ -644,5 +664,39 @@ export function BudgetingPanel({
         ) : null}
       </section>}
     </section>
+  );
+}
+
+/**
+ * Monthly dollar box for a category. Amounts are stored as a share of income,
+ * so the shown value is recalculated (and rounded) from that share. While the
+ * person is typing, show exactly what they typed instead, so the field never
+ * fights the keyboard; it tidies up when they leave the field.
+ */
+function BudgetAmountInput({ label, amount, disabled, onAmountChange }: {
+  label: string;
+  amount: number;
+  disabled: boolean;
+  onAmountChange: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      inputMode="decimal"
+      min="0"
+      step="1"
+      disabled={disabled}
+      placeholder={disabled ? "Add income first" : undefined}
+      value={disabled ? "" : draft ?? String(amount)}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        onAmountChange(event.target.value);
+      }}
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={() => setDraft(null)}
+      className="w-full border border-ink-200 bg-panel px-2 py-2 pl-5 text-right text-sm tabular-nums text-ink-900 placeholder:text-left placeholder:text-xs placeholder:text-ink-500 focus:border-primary-400 focus:outline-none disabled:cursor-not-allowed disabled:bg-ink-50"
+    />
   );
 }

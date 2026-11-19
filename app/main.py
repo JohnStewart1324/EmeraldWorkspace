@@ -21,7 +21,7 @@ from app.interfaces.api.routes import (
     billing,
     data_export,
     consents,
-    consents,
+    fire,
     goals,
     health,
     import_routes,
@@ -142,6 +142,51 @@ class OriginVerifyMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class RejectNulCharactersMiddleware:
+    """Refuse JSON bodies containing NUL characters before they reach the database.
+
+    PostgreSQL cannot store NUL in text, so such a value would otherwise fail
+    inside the database with a server error. No legitimate field needs one.
+    Uploaded files (multipart) are parsed separately and are not affected.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers") or [])
+        if b"application/json" not in headers.get(b"content-type", b""):
+            await self.app(scope, receive, send)
+            return
+        chunks: list[bytes] = []
+        more = True
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunks.append(message.get("body", b""))
+            more = message.get("more_body", False)
+        body = b"".join(chunks)
+        if b"\x00" in body or b"\\u0000" in body.lower():
+            response = JSONResponse({"detail": "Text fields can't contain hidden NUL characters."}, status_code=400)
+            await response(scope, receive, send)
+            return
+        replayed = False
+
+        async def replay():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(RejectNulCharactersMiddleware)
 app.add_middleware(OriginVerifyMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
@@ -161,7 +206,7 @@ for api_router in (
     accounts.router,
     data_export.router,
     consents.router,
-    consents.router,
+    fire.router,
     goals.router,
     portfolio.router,
     integrations.router,

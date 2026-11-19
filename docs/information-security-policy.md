@@ -3,6 +3,7 @@
 **Owner:** Emerald Workspace
 **Policy owner:** John Stewart
 **Effective date:** 2026-11-06
+**Last revised:** 2026-11-18 (Google sign-in, passkeys, custom sign-in domain, plan enforcement, pre-release snapshots)
 **Review cycle:** At least annually and after a material security, infrastructure, or product change
 **Classification:** Internal
 
@@ -31,7 +32,9 @@ Vendors and integration providers must be approved before processing production 
 - Production access requires an individual account; shared accounts are prohibited.
 - Access is granted according to job responsibility and least privilege.
 - **Centralized identity.** Consumer accounts are managed in Amazon Cognito. Team access to AWS is granted only as an invited project team member through AWS Settings (no IAM users or long-lived access keys). Third-party consoles holding consumer data (Plaid, Stripe, GitHub) use individual accounts.
-- **Multi-factor authentication, consumers.** The consumer application where Plaid Link is deployed requires authenticator-app (TOTP) MFA at sign-in through Cognito.
+- **Multi-factor authentication, consumers.** The consumer application where Plaid Link is deployed requires multi-factor sign-in through Cognito: a password plus an authenticator-app (TOTP) code, or a passkey (WebAuthn, relying party `emeraldworkspace.com`, user verification required, so the passkey counts as MFA). Biometric data never leaves the user's device; Cognito stores only the public-key credential.
+- **Federated sign-in.** "Continue with Google" is federated through Cognito. A first Google sign-in is linked only to an existing account with the same verified email, and sign-ups that would duplicate an existing email are rejected (pre sign-up Lambda). The Google OAuth client secret is held in AWS Secrets Manager.
+- **Sign-in domain.** Cognito managed login is served at `auth.emeraldworkspace.com` with an ACM certificate (issued in us-east-1, as Cognito requires) validated through Route 53 DNS. The validation record must not be removed, or the certificate cannot renew. The Cognito prefix domain remains attached as a fallback.
 - **Multi-factor authentication, internal systems.** MFA is required on every account that can access systems storing or processing consumer data: the AWS project sign-in, Plaid Dashboard, Stripe Dashboard, GitHub, and the email account used for account recovery. MFA status is confirmed in each quarterly access review.
 - Financial API routes require a valid authenticated token and fail closed when authentication is missing or invalid.
 - User data access is scoped to the authenticated owner. Administrative access is restricted to authorized administrators and is reviewed at least quarterly.
@@ -39,6 +42,8 @@ Vendors and integration providers must be approved before processing production 
 - **Periodic access reviews.** All production, console, and administrator access, including MFA status, is reviewed at least quarterly and recorded in `docs/security-evidence/access-review-YYYY-MM-DD.md`.
 - Credentials, signing keys, API keys, database passwords, and deployment secrets must be stored in an approved secret manager or protected environment configuration, never in Git.
 - **Tokens and certificates.** Authentication uses short-lived, signed Cognito JWTs validated against Cognito's published keys on every request. Provider access tokens are encrypted at rest. Public endpoints use certificates issued by AWS Certificate Manager.
+- **Abuse limits.** Sensitive endpoints (data export, report email) are rate-limited per user, uploads are size- and type-checked, and parsed imports and sign-in inputs are validated before use.
+- **Plan entitlements.** Plan limits (accounts, monthly statement imports, AI usage, goals, emailed reports, Plaid linking) are enforced by the server from the stored subscription, not by the browser. Background Plaid syncs check the owner's current plan before running.
 - **Zero trust.** No request is trusted because of its network location: every financial API request is authenticated and authorized individually, the origin rejects requests that do not arrive through the API gateway (shared origin-verification secret), data access is scoped per user in the database session, and services run with least-privilege roles.
 
 ## 4. Data protection and privacy
@@ -49,7 +54,8 @@ Vendors and integration providers must be approved before processing production 
 - Logs must exclude access tokens, full account numbers, statement contents, and other unnecessary financial details. The current API emits redacted request records with correlation IDs; AWS alert ownership and retention are maintained separately as operational evidence.
 - Uploaded source statements and exported financial data must remain private and must not be published as website assets.
 - Data is collected and retained only for documented product functions, legal obligations, security, support, and user-requested exports.
-- Users may request export or deletion of their data through the supported account controls. Deletion must include associated financial records and stored source files, subject to documented backup-retention limits.
+- Users may request export or deletion of their data through the supported account controls. Deletion must include associated financial records, stored source files, and plan usage counts, subject to documented backup-retention limits. Closing the Cognito sign-in account is handled on request after identity verification.
+- Browser storage holds sign-in tokens only in session storage. The installed app's service worker caches only same-origin app files, never API data or tokens.
 - **Consent.** Consent is obtained before data is collected and is tracked in an append-only consent log (`consent_records`): document or purpose, version, granted or withdrawn, source, and time. Users accept the current Terms of Service and Privacy Policy in the application, and a new version requires fresh acceptance. Plaid data-sharing consent is recorded by the server when a user completes Plaid Link and when a connection is removed. Users can view their consent history under Data & Privacy, and it is included in data exports.
 
 ## 5. Vulnerability and change management
@@ -97,6 +103,7 @@ The policy owner is the incident coordinator unless another coordinator is expli
 - Recovery objectives must be documented for the hosted service. Until formally measured, the target is to restore critical service and preserve user financial data before noncritical features.
 - Database migrations must be backward-aware where practical and must be tested before production deployment.
 - No deployment may knowingly replace or discard a persistent database without a verified backup and a documented recovery path.
+- A manual, encrypted RDS snapshot is taken before every backend release, named `midas-postgres-pre-<release>-<time>`. A daily Lambda (`midas-rds-snapshot-cleanup`, set up by `scripts/configure_snapshot_cleanup.py`) deletes those older than 30 days while always keeping the five most recent; its role can delete only snapshots named `midas-postgres-pre*`. Snapshots with any other name are kept until deleted by hand. This retention is disclosed in the Privacy Policy.
 
 ## 8. Monitoring and risk review
 
@@ -108,7 +115,7 @@ The policy owner is the incident coordinator unless another coordinator is expli
 
 ## 9. Third-party and integration security
 
-- Plaid, AWS, payment providers, email providers, and other vendors are used only for documented features and approved environments.
+- Plaid, AWS, Google (sign-in only), payment providers, email providers, and other vendors are used only for documented features and approved environments.
 - Requested integration products and permissions must be limited to the application's stated use case.
 - Vendor access, security notices, product changes, and incidents are reviewed when they could affect user data or availability.
 - Production integration credentials are separate from development and sandbox credentials.

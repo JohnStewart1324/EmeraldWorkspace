@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from enum import StrEnum
 
 from app.application.chase_csv import detect_chase_csv, extract_chase_date_range, parse_chase_csv
@@ -147,7 +148,7 @@ def parse_csv_import(
     )
 
 
-def parse_file_import(
+def _parse_file_import(
     file_name: str,
     content: bytes,
     fallback_at: datetime | None = None,
@@ -195,3 +196,82 @@ def parse_file_import(
         fallback_at=fallback,
         institution_name=institution_name,
     )
+
+
+# Statements cover real calendar dates and human-scale amounts. Anything else is
+# a corrupted or crafted file: a year-0001 row would make history building walk
+# hundreds of thousands of days, and a 60-digit amount overflows the database.
+EARLIEST_STATEMENT_DATE = date(1970, 1, 1)
+MAX_FUTURE_DAYS = 400
+MAX_ABS_VALUE = Decimal("1000000000000")  # one trillion
+
+
+def _check_value(file_name: str, label: str, value: Decimal | None) -> None:
+    if value is None:
+        return
+    if not value.is_finite() or abs(value) >= MAX_ABS_VALUE:
+        raise ValueError(
+            f"{file_name} has an invalid {label} ({str(value)[:24]}). "
+            "Upload the file exactly as your bank or brokerage exported it."
+        )
+
+
+def _check_date(file_name: str, value: date | None, latest: date) -> None:
+    if value is None:
+        return
+    if isinstance(value, datetime):
+        value = value.date()
+    if not EARLIEST_STATEMENT_DATE <= value <= latest:
+        raise ValueError(
+            f"{file_name} has a date outside the supported range ({value.isoformat()}). "
+            "Upload the file exactly as your bank or brokerage exported it."
+        )
+
+
+def validate_parsed_import(file_name: str, parsed: ParsedCsvImport) -> ParsedCsvImport:
+    latest = datetime.now(UTC).date() + timedelta(days=MAX_FUTURE_DAYS)
+    result = parsed.result
+    for account in result.accounts:
+        _check_value(file_name, "balance", account.balance_current)
+        _check_value(file_name, "credit limit", account.credit_limit)
+    for holding in result.holdings:
+        for label, value in (
+            ("quantity", holding.quantity), ("cost basis", holding.cost_basis),
+            ("market value", holding.market_value), ("price", holding.price),
+            ("daily gain", holding.daily_gain_loss),
+        ):
+            _check_value(file_name, label, value)
+        _check_date(file_name, holding.as_of, latest)
+    for transaction in result.transactions:
+        for label, value in (
+            ("amount", transaction.amount), ("quantity", transaction.quantity),
+            ("price", transaction.price), ("fee", transaction.fees),
+        ):
+            _check_value(file_name, label, value)
+        _check_date(file_name, transaction.trade_date, latest)
+        _check_date(file_name, transaction.settle_date, latest)
+    for statement in result.statements:
+        _check_date(file_name, statement.period_start, latest)
+        _check_date(file_name, statement.period_end, latest)
+        for label, value in (
+            ("beginning balance", statement.beginning_balance),
+            ("ending balance", statement.ending_balance),
+            ("statement total", statement.transaction_net),
+        ):
+            _check_value(file_name, label, value)
+    _check_date(file_name, parsed.sort_at, latest)
+    _check_date(file_name, parsed.imported_at, latest)
+    return parsed
+
+
+def parse_file_import(
+    file_name: str,
+    content: bytes,
+    fallback_at: datetime | None = None,
+    institution_name: str | None = None,
+) -> ParsedCsvImport:
+    """Parse any supported statement file, then reject impossible dates or amounts."""
+    parsed = _parse_file_import(
+        file_name, content, fallback_at=fallback_at, institution_name=institution_name
+    )
+    return validate_parsed_import(file_name, parsed)

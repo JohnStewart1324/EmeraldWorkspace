@@ -1,21 +1,30 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import mimetypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.application.csv_directory_loader import CsvFilePayload
 from app.application.csv_import_service import CsvBatchImportSummary, CsvImportService
 from app.application.csv_parser import parse_file_import
+from app.core.plan_limits import PlanLimitReached, limits_for, plan_name
 from app.domain.imports.entities import ImportSource, ImportStatus
 from app.domain.imports.repositories import ImportSourceRepository, ObjectStorage
 from app.infrastructure.import_source_repository import new_import_source
+from app.infrastructure.plan_usage import (
+    STATEMENT_IMPORTS,
+    add_usage,
+    apply_account_limit,
+    usage_count,
+)
 from app.infrastructure.repositories import SQLAlchemyCsvImportRepository
 
 SUPPORTED_IMPORT_EXTENSIONS = {".csv", ".pdf", ".ofx", ".qfx"}
@@ -23,6 +32,7 @@ MAX_IMPORT_FILES = 10
 MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024
 MAX_IMPORT_BATCH_BYTES = 25 * 1024 * 1024
 _import_lock = Lock()
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -41,11 +51,16 @@ class UploadImportService:
         sources: ImportSourceRepository,
         storage: ObjectStorage,
         owner_id: str,
+        plan_id: str | None = None,
     ) -> None:
         self._session = session
         self._sources = sources
         self._storage = storage
         self._owner_id = owner_id
+        # None (the local desktop app) has no plan limits.
+        self._plan_id = plan_id
+        if plan_id is not None:
+            apply_account_limit(session, plan_id)
         self._importer = CsvImportService(SQLAlchemyCsvImportRepository(session))
 
     def list_library(self, *, watching: bool = False, directory_path: str = "") -> ImportLibrarySnapshot:
@@ -74,12 +89,24 @@ class UploadImportService:
         if total_bytes > MAX_IMPORT_BATCH_BYTES:
             raise ValueError("The selected files exceed the 25 MB total import limit.")
         summaries = []
+        limit_messages: list[str] = []
         with _import_lock:
             for file_name, content in files:
-                summary = self._ingest_one(file_name, content, institution_name=institution_name)
+                try:
+                    summary = self._ingest_one(file_name, content, institution_name=institution_name)
+                except PlanLimitReached as exc:
+                    limit_messages.append(str(exc))
+                    continue
                 if summary is not None:
                     summaries.append(summary)
-        return self._batch(summaries)
+        if limit_messages and not summaries:
+            raise PlanLimitReached(limit_messages[0])
+        batch = self._batch(summaries)
+        if limit_messages:
+            skipped = len(limit_messages)
+            noun = "file was" if skipped == 1 else "files were"
+            batch = replace(batch, warning=f"{skipped} {noun} not imported. {limit_messages[0]}")
+        return batch
 
     def retry(self, import_id: UUID) -> CsvBatchImportSummary:
         source = self._sources.get(import_id)
@@ -108,7 +135,7 @@ class UploadImportService:
             raise FileNotFoundError("The original file is unavailable. Upload it again to reprocess.")
         content = self._storage.get(source.storage_key)
         with _import_lock:
-            summary = self._ingest_one(source.file_name, content, existing=source)
+            summary = self._ingest_one(source.file_name, content, existing=source, reprocessing=True)
         return self._batch([summary] if summary else [])
 
     def remove_library_item(self, import_id: UUID) -> str:
@@ -152,6 +179,7 @@ class UploadImportService:
         content: bytes,
         existing: ImportSource | None = None,
         institution_name: str | None = None,
+        reprocessing: bool = False,
     ):
         safe_name = Path(file_name).name
         if Path(safe_name).suffix.lower() not in SUPPORTED_IMPORT_EXTENSIONS:
@@ -195,6 +223,12 @@ class UploadImportService:
             source.mark_duplicate(imported.file_name)
             self._sources.save(source)
             return None
+
+        # Each new statement uses one of the month's imports (Basic: 5).
+        # Reparsing a file already imported, and exact duplicates above, use none.
+        counts_toward_allowance = not reprocessing
+        if counts_toward_allowance:
+            self._check_import_allowance()
 
         source = known or new_import_source(
             owner_id=self._owner_id,
@@ -244,12 +278,43 @@ class UploadImportService:
                 transactions=file_summary.transactions,
                 imported_at=datetime.now(UTC),
             )
+            if counts_toward_allowance and self._plan_id is not None:
+                add_usage(self._session, self._owner_id, STATEMENT_IMPORTS)
             self._sources.save(source)
             return file_summary
         except Exception as exc:
-            source.mark_error(str(exc))
+            # Parser ValueErrors are written for the user. Anything else (a PDF or
+            # CSV library error, a database error) is internal: log it and show a
+            # plain explanation instead of the raw text.
+            if isinstance(exc, ValueError):
+                message = str(exc)
+            else:
+                logger.warning("import_failed", exc_info=True, extra={"error_type": type(exc).__name__})
+                message = (
+                    f"{safe_name} could not be read. Upload the file exactly as your bank or "
+                    "brokerage exported it."
+                )
+            if isinstance(exc, (SQLAlchemyError, PlanLimitReached)):
+                # Nothing from a failed file (or one that would pass the plan's
+                # account limit) is kept.
+                self._session.rollback()
+            source.mark_error(message)
             self._sources.save(source)
+            if isinstance(exc, PlanLimitReached):
+                raise
             return None
+
+    def _check_import_allowance(self) -> None:
+        if self._plan_id is None:
+            return
+        limit = limits_for(self._plan_id).statement_imports_per_month
+        if limit is None:
+            return
+        if usage_count(self._session, self._owner_id, STATEMENT_IMPORTS) >= limit:
+            raise PlanLimitReached(
+                f"Your {plan_name(self._plan_id)} plan includes {limit} statement imports per month. "
+                "Upgrade to Plus or Pro for unlimited imports, or import again next month."
+            )
 
     def _batch(self, summaries: list) -> CsvBatchImportSummary:
         return CsvBatchImportSummary(

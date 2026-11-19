@@ -14,8 +14,9 @@ import type { MarketRange, SecurityMarketData } from "../types/market";
 import { marketRangeOptions } from "../types/market";
 import { fetchSecurityMarketData, getErrorMessage } from "../lib/api";
 import { formatMoney, formatPercent, signedToneClass } from "../lib/format";
-import { chartValueDomain, formatChartMoneyAxis } from "../lib/chartDomain";
+import { chartMoneyAxisFormatter, chartValueDomain } from "../lib/chartDomain";
 import { chartTheme } from "../lib/theme";
+import { chartAxisProps, useCompactLayout } from "../lib/useCompactLayout";
 
 type SecurityDetailPanelProps = {
   holding: Holding | null;
@@ -29,6 +30,7 @@ function formatSignedMoney(amount: number, currency: string) {
 
 export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelProps) {
   const [range, setRange] = useState<MarketRange>("6mo");
+  const axis = chartAxisProps(useCompactLayout());
   const [marketData, setMarketData] = useState<SecurityMarketData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
   const fillId = isPositive ? "securityGainFill" : "securityLossFill";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="app-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="surface flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden" role="dialog">
         <div className="flex items-start justify-between gap-4 border-b border-ink-200 px-5 py-4">
           <div className="min-w-0">
@@ -177,15 +179,16 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
                     dataKey="date"
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fill: chartTheme.axis, fontSize: 12 }}
+                    minTickGap={axis.xTickGap}
+                    tick={{ fill: chartTheme.axis, fontSize: axis.fontSize }}
                   />
                   <YAxis
-                    width={84}
+                    width={axis.yWidth}
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fill: chartTheme.axis, fontSize: 12 }}
+                    tick={{ fill: chartTheme.axis, fontSize: axis.fontSize }}
                     domain={priceDomain}
-                    tickFormatter={formatChartMoneyAxis}
+                    tickFormatter={chartMoneyAxisFormatter(priceDomain)}
                   />
                   <Tooltip
                     labelFormatter={(_, payload) => {

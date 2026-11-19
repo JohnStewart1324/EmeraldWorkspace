@@ -78,9 +78,10 @@ export function CheckingReconciliationPanel({
   const matches = selectedStatement ? Math.abs(transactionNet - selectedStatement.balance_change) < 0.01 : false;
 
   return (
-    <section className="checking-reconciliation surface p-4">
+    <section className={`checking-reconciliation surface p-4${selectedStatement || (isCreditCard && selectedMonth) ? " has-details" : ""}`}>
       <h2 className="text-base font-semibold text-ink-900">{isCreditCard || isLiability ? "Activity period" : "Statement reconciliation"}</h2>
-      <div className="mt-3 flex flex-col gap-1 text-sm">
+      {/* On stacked layouts this picker shows under the period buttons instead. */}
+      <div className="reconciliation-date-picker mt-3 flex flex-col gap-1 text-sm">
         <span className="font-medium text-ink-700">
           {activityPeriod === "daily" ? "Day" : activityPeriod === "weekly" ? "Week" : activityPeriod === "quarterly" ? "Quarter" : activityPeriod === "yearly" ? "Year" : isCreditCard || isLiability ? "Month" : "Statement period"}
         </span>

@@ -35,11 +35,17 @@ function clampChatSize(size: ChatSize): ChatSize {
   };
 }
 
+/** Daily Emerald AI prompts on paid plans; Basic has a few free prompts in total. */
+const DAILY_PROMPTS: Record<string, number> = { plus: 20, pro: 100 };
+const FREE_PROMPTS = 3;
+
 export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", budgetProvider }: Props) {
+  const dailyLimit = DAILY_PROMPTS[plan] ?? null;
+  const paid = dailyLimit !== null;
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [remaining, setRemaining] = useState(plan === "pro" ? 100 : 3);
+  const [remaining, setRemaining] = useState(dailyLimit ?? FREE_PROMPTS);
   const [loading, setLoading] = useState(false);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +55,7 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
   const [showDisclosure, setShowDisclosure] = useState(true);
 
   useEffect(() => {
-    setRemaining(plan === "pro" ? 100 : 3);
+    setRemaining(dailyLimit ?? FREE_PROMPTS);
     setLocked(false);
     setError(null);
   }, [plan]);
@@ -90,14 +96,14 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
     try {
       const response = await chatWithEmeraldAI(accountId, text, budgetProvider?.());
       setMessages((current) => [...current, { role: "assistant", content: response.reply, visuals: response.visuals, disclaimer: response.disclaimer }]);
-      setRemaining(plan === "pro"
+      setRemaining(paid
         ? response.chat_prompts_remaining_today ?? 0
         : response.free_chat_prompts_remaining);
     } catch (requestError) {
       const responseStatus = (requestError as { response?: { status?: number } })?.response?.status;
-      if (responseStatus === 429 && plan === "pro") {
+      if (responseStatus === 429 && paid) {
         setLocked(true);
-        setError("The Pro plan allows 100 Emerald AI prompts per day. Try again tomorrow.");
+        setError(`Your plan includes ${dailyLimit} Emerald AI prompts per day. Try again tomorrow.`);
       } else if (responseStatus === 402) {
         setLocked(true);
         setError("Your 3 free prompts are used. Upgrade your plan to continue chatting.");
@@ -169,10 +175,15 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
                 <X size={13} aria-hidden="true" />
               </button>
               <strong>Educational information only — not investment advice.</strong>
+              <span className="emerald-chat-disclosure-detail">
+                To answer you, Emerald AI sends your question, a summary of your portfolio, and your last 12
+                months of activity to OpenAI. OpenAI does not keep this information for later use or use it to
+                train its models.
+              </span>
             </div>
           ) : null}
           <div className="emerald-chat-footer">
-            <span className="emerald-chat-quota">{locked ? <LockKeyhole size={13} /> : null}{locked ? (plan === "pro" ? "Daily limit reached" : "Upgrade required") : plan === "pro" ? `${remaining} Emerald AI prompt${remaining === 1 ? "" : "s"} remaining today` : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</span>
+            <span className="emerald-chat-quota">{locked ? <LockKeyhole size={13} /> : null}{locked ? (paid ? "Daily limit reached" : "Upgrade required") : paid ? `${remaining} Emerald AI prompt${remaining === 1 ? "" : "s"} remaining today` : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</span>
             <form className="emerald-chat-composer" onSubmit={submit}>
               <input data-keep-caret value={message} onChange={(event) => setMessage(event.target.value)} disabled={disabled || loading || locked} maxLength={1200} placeholder={disabled ? "Import portfolio data first" : "Ask Emerald AI…"} aria-label="Message Emerald AI" />
               <button className="command-button" type="submit" disabled={disabled || loading || locked || !message.trim()} aria-label="Send message"><Send size={16} /></button>

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.authentication import CurrentUser, get_current_user
@@ -13,6 +13,7 @@ from app.interfaces.api.dependencies import get_db_session
 
 router = APIRouter(prefix="/privacy", tags=["privacy"])
 PRIVACY_REQUEST_RETENTION_DAYS = 365 * 5
+MAX_OPEN_PRIVACY_REQUESTS = 10
 
 
 class PrivacyRequestCreate(BaseModel):
@@ -58,6 +59,19 @@ def create_privacy_request(
         )
         if not original:
             raise HTTPException(404, "The referenced privacy request was not found.")
+    if len(request.details.strip()) < 10:
+        raise HTTPException(422, "Describe your request in at least 10 characters.")
+    open_requests = session.scalar(
+        select(func.count()).select_from(PrivacyRequestModel).where(
+            PrivacyRequestModel.owner_id == user.owner_id,
+            PrivacyRequestModel.status.not_in({"resolved", "denied"}),
+        )
+    ) or 0
+    if open_requests >= MAX_OPEN_PRIVACY_REQUESTS:
+        raise HTTPException(
+            429,
+            f"You already have {open_requests} open privacy requests. We will respond to those before accepting more.",
+        )
     record = PrivacyRequestModel(
         owner_id=user.owner_id,
         requester_email=user.email,

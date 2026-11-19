@@ -31,6 +31,7 @@ from app.domain.portfolio.entities import (
     is_cash_equivalent,
 )
 from app.infrastructure.market_data.historical_valuation import BrokerageHistoryReconstructor
+from app.infrastructure.plan_usage import check_new_accounts
 from app.infrastructure.models import (
     AccountModel,
     CheckingStatementModel,
@@ -39,10 +40,12 @@ from app.infrastructure.models import (
     IntegrationConnectionModel,
     InvestmentTransactionModel,
     MerchantCategoryRuleModel,
+    PlanUsageModel,
     PortfolioAIUsageModel,
     RecurringPaymentPreferenceModel,
     SavingsGoalModel,
     ConsentRecordModel,
+    FireAssumptionsModel,
     SecurityModel,
     SubscriptionModel,
 )
@@ -58,6 +61,12 @@ def _account_number_key(row: AccountModel) -> tuple[str, str] | None:
     if not mask:
         return None
     return row.account_type.lower(), mask
+
+
+# Savings-type accounts plotted as their own history series.
+_SAVINGS_TYPES = frozenset({"savings", "money_market"})
+# Cash accounts included in the portfolio value history (not credit or loans).
+_HISTORY_CASH_TYPES = frozenset({"checking"}) | _SAVINGS_TYPES
 
 
 def _overview_account_ids(session: Session) -> list[UUID]:
@@ -207,8 +216,10 @@ class SQLAlchemyAccountRepository:
             IntegrationConnectionModel,
             ImportFileModel,
             PortfolioAIUsageModel,
+            PlanUsageModel,
             SavingsGoalModel,
             ConsentRecordModel,
+            FireAssumptionsModel,
         ):
             self._session.query(model).filter(model.owner_id == owner_id).delete(
                 synchronize_session=False
@@ -290,7 +301,7 @@ class SQLAlchemyPortfolioReadRepository:
             select(AccountModel.id).where(
                 AccountModel.id.in_(_overview_account_ids(self._session)),
                 or_(
-                    AccountModel.account_type == "checking",
+                    AccountModel.account_type.in_(_HISTORY_CASH_TYPES),
                     AccountModel.account_type.notin_(CASH_ACCOUNT_TYPES),
                 ),
             )
@@ -565,13 +576,18 @@ class SQLAlchemyPortfolioReadRepository:
         return [self._transaction_from_model(row) for row in self._session.scalars(query).all()]
 
     def list_activity_months(self, account_id: UUID | None = None) -> list[ActivityMonth]:
-        month_key = func.to_char(InvestmentTransactionModel.trade_date, "YYYY-MM")
-        query = select(month_key).distinct().order_by(desc(month_key))
+        # Distinct dates, grouped into months in Python: to_char() is Postgres-only
+        # and broke this on SQLite (local and desktop builds).
+        query = select(InvestmentTransactionModel.trade_date).distinct()
         if account_id is not None:
             query = query.where(InvestmentTransactionModel.account_id == account_id)
+        month_keys = sorted(
+            {trade_date.strftime("%Y-%m") for trade_date in self._session.scalars(query).all() if trade_date},
+            reverse=True,
+        )
 
         months: list[ActivityMonth] = []
-        for key in self._session.scalars(query).all():
+        for key in month_keys:
             year, month = map(int, key.split("-"))
             last_day = calendar.monthrange(year, month)[1]
             start = date(year, month, 1)
@@ -624,7 +640,7 @@ class SQLAlchemyPortfolioReadRepository:
         checking_accounts = self._session.scalars(
             select(AccountModel).where(
                 AccountModel.id.in_(account_ids),
-                AccountModel.account_type == "checking",
+                AccountModel.account_type.in_(_HISTORY_CASH_TYPES),
             )
         ).all()
         for account in checking_accounts:
@@ -717,9 +733,11 @@ class SQLAlchemyPortfolioReadRepository:
             total = Decimal("0")
             investments = Decimal("0")
             checking = Decimal("0")
+            savings = Decimal("0")
             included_accounts = 0
             included_investments = 0
             included_checking = 0
+            included_savings = 0
             for account_id, timeline in by_account.items():
                 latest_value: Decimal | None = None
                 for snap_date, snap_value in timeline:
@@ -732,6 +750,9 @@ class SQLAlchemyPortfolioReadRepository:
                     if account_types.get(account_id) == "checking":
                         checking += latest_value
                         included_checking += 1
+                    elif account_types.get(account_id) in _SAVINGS_TYPES:
+                        savings += latest_value
+                        included_savings += 1
                     else:
                         investments += latest_value
                         included_investments += 1
@@ -743,6 +764,7 @@ class SQLAlchemyPortfolioReadRepository:
                         value=Money(total).rounded(),
                         investments=(Money(investments).rounded() if included_investments else None),
                         checking=(Money(checking).rounded() if included_checking else None),
+                        savings=(Money(savings).rounded() if included_savings else None),
                     )
                 )
         if points:
@@ -753,6 +775,7 @@ class SQLAlchemyPortfolioReadRepository:
             # so the chart does not contradict the authoritative snapshot.
             current_investments = Decimal("0")
             current_checking = Decimal("0")
+            current_savings = Decimal("0")
             latest_holdings = self.list_holdings(
                 account_id=account_ids[0] if len(account_ids) == 1 else None
             )
@@ -760,7 +783,7 @@ class SQLAlchemyPortfolioReadRepository:
             for holding in latest_holdings:
                 if holding.account_id not in scoped_account_ids:
                     continue
-                if account_types.get(holding.account_id) == "checking":
+                if account_types.get(holding.account_id) in _HISTORY_CASH_TYPES:
                     continue
                 current_investments += holding.market_value.amount
             for account in self._session.scalars(
@@ -768,7 +791,9 @@ class SQLAlchemyPortfolioReadRepository:
             ).all():
                 if account.account_type == "checking":
                     current_checking += Decimal(str(account.balance_current or 0))
-            current_total = current_investments + current_checking
+                elif account.account_type in _SAVINGS_TYPES:
+                    current_savings += Decimal(str(account.balance_current or 0))
+            current_total = current_investments + current_checking + current_savings
             # The chart plots trading days only. A snapshot taken on a weekend
             # or market holiday represents the preceding session's close, so
             # date the reconciled point to that session; otherwise the chart
@@ -783,6 +808,7 @@ class SQLAlchemyPortfolioReadRepository:
                     value=Money(current_total).rounded(),
                     investments=Money(current_investments).rounded() if current_investments else None,
                     checking=Money(current_checking).rounded() if current_checking else None,
+                    savings=Money(current_savings).rounded() if current_savings else None,
                 )
             )
         return points
@@ -1264,33 +1290,45 @@ class SQLAlchemyInvestmentDataWriter:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def _find_account(self, provider: str, account) -> AccountModel | None:
+        row = self._session.scalar(
+            select(AccountModel).where(
+                AccountModel.provider == provider,
+                AccountModel.provider_account_id == account.provider_account_id,
+            )
+        )
+        if row is None and account.mask:
+            # Provider account ids are not immutable across relinks. Reuse
+            # an existing masked account when Plaid presents a new id so
+            # refreshes cannot create a second visible account.
+            owner_id = self._session.info.get("owner_id")
+            query = select(AccountModel).where(
+                AccountModel.provider == provider,
+                AccountModel.account_type == account.account_type,
+                AccountModel.mask == account.mask,
+            )
+            if owner_id is not None:
+                query = query.where(AccountModel.owner_id == owner_id)
+            row = self._session.scalar(query.order_by(AccountModel.updated_at.desc()))
+        return row
+
     def upsert_accounts(
         self,
         provider: str,
         result: InvestmentSyncResult,
         connection_id: UUID | None,
     ) -> dict[str, UUID]:
+        # Check the plan's account limit before writing anything, so a file or
+        # link that would go over it changes nothing.
+        new_account_ids = {
+            account.provider_account_id
+            for account in result.accounts
+            if self._find_account(provider, account) is None
+        }
+        check_new_accounts(self._session, len(new_account_ids))
         ids: dict[str, UUID] = {}
         for account in result.accounts:
-            row = self._session.scalar(
-                select(AccountModel).where(
-                    AccountModel.provider == provider,
-                    AccountModel.provider_account_id == account.provider_account_id,
-                )
-            )
-            if row is None and account.mask:
-                # Provider account ids are not immutable across relinks. Reuse
-                # an existing masked account when Plaid presents a new id so
-                # refreshes cannot create a second visible account.
-                owner_id = self._session.info.get("owner_id")
-                query = select(AccountModel).where(
-                    AccountModel.provider == provider,
-                    AccountModel.account_type == account.account_type,
-                    AccountModel.mask == account.mask,
-                )
-                if owner_id is not None:
-                    query = query.where(AccountModel.owner_id == owner_id)
-                row = self._session.scalar(query.order_by(AccountModel.updated_at.desc()))
+            row = self._find_account(provider, account)
             if row is None:
                 row = AccountModel(
                     connection_id=connection_id,

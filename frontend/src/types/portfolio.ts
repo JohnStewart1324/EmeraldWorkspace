@@ -56,6 +56,7 @@ export type PerformancePoint = {
   value: Money;
   investments?: Money;
   checking?: Money;
+  savings?: Money;
 };
 
 export type MonthlyIncome = {

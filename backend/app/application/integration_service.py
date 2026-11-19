@@ -166,14 +166,19 @@ class FidelityIntegrationService:
         )
 
     def sync_connection_by_item_id(
-        self, external_item_id: str, full_history: bool = False
+        self,
+        external_item_id: str,
+        full_history: bool = False,
+        max_accounts: int | None = None,
     ) -> SyncSummary:
         connection = self._repository.get_active_connection_by_item_id(
             "fidelity_access", external_item_id
         )
         if connection is None:
             raise FidelityConnectionMissing("No active Fidelity Access connection exists.")
-        return self._sync_connection(connection, full_history=full_history)
+        return self._sync_connection(
+            connection, max_accounts=max_accounts, full_history=full_history
+        )
 
     def _sync_connection(
         self,

@@ -96,6 +96,7 @@ class PerformancePoint:
     value: Money
     investments: Money | None
     checking: Money | None
+    savings: Money | None = None
 
 
 @dataclass(frozen=True)

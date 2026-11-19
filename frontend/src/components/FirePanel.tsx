@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { fetchFireAssumptions, saveFireAssumptions } from "../lib/api";
 
 type Inputs = { age: number; assets: number; savings: number; spending: number; income: number; returnRate: number; inflation: number; withdrawal: number; horizon: number };
 const defaults: Inputs = { age: 35, assets: 0, savings: 1000, spending: 50000, income: 0, returnRate: 7, inflation: 3, withdrawal: 4, horizon: 60 };
@@ -13,6 +14,17 @@ const fields: { key: keyof Inputs; label: string; hint: string; min: number; max
   { key: "withdrawal", label: "Withdrawal rate (%)", hint: "Annual portfolio withdrawal as a share of assets", min: 0.1, max: 10, step: 0.1 },
   { key: "horizon", label: "Years to look ahead", hint: "Projection limit", min: 1, max: 100, step: 1 }
 ];
+/** Copy valid saved values onto `base`, rounded to cents (older saves held float artifacts). */
+function applySaved(base: Inputs, saved: Record<string, unknown>): Inputs {
+  for (const field of fields) {
+    const value = saved[field.key];
+    if (typeof value === "number" && Number.isFinite(value) && value >= field.min && value <= field.max) {
+      base[field.key] = Math.round(value * 100) / 100;
+    }
+  }
+  return base;
+}
+
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 
 export function calculateFire(i: Inputs) {
@@ -29,21 +41,76 @@ export function calculateFire(i: Inputs) {
 
 export function FirePanel({ investmentValue, userScopeId }: { investmentValue: number; userScopeId: string | null }) {
   const storageKey = `emerald-fire-assumptions:${userScopeId ?? "local-user"}`;
+  // Whether this device had saved assumptions before the account copy loaded.
+  const hadLocalCopy = useRef(false);
   const [inputs, setInputs] = useState<Inputs>(() => {
     const initial = { ...defaults, assets: investmentValue };
     try {
       const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
       if (!saved || typeof saved !== "object") return initial;
-      for (const field of fields) {
-        const value = saved[field.key];
-        // Round to cents: earlier versions could save float artifacts like 41631.759999999995.
-        if (typeof value === "number" && Number.isFinite(value) && value >= field.min && value <= field.max) initial[field.key] = Math.round(value * 100) / 100;
-      }
+      hadLocalCopy.current = true;
+      return applySaved(initial, saved);
     } catch { /* Use the initial assumptions if saved data is unavailable. */ }
     return initial;
   });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [syncState, setSyncState] = useState<"loading" | "saving" | "saved" | "device">("loading");
+  const accountLoaded = useRef(false);
+  const skipNextSave = useRef(true);
+  const latestInputs = useRef(inputs);
+  latestInputs.current = inputs;
+
+  // This device keeps a copy so the panel opens instantly and works offline.
   useEffect(() => { try { window.localStorage.setItem(storageKey, JSON.stringify(inputs)); } catch { /* Storage may be unavailable. */ } }, [inputs, storageKey]);
+
+  // The account copy wins; an account without one adopts this device's values.
+  useEffect(() => {
+    let cancelled = false;
+    fetchFireAssumptions()
+      .then((saved) => {
+        if (cancelled) return;
+        accountLoaded.current = true;
+        if (saved) {
+          skipNextSave.current = true;
+          setInputs((current) => applySaved({ ...current }, saved));
+          setSyncState("saved");
+          return;
+        }
+        skipNextSave.current = false;
+        if (hadLocalCopy.current) {
+          setSyncState("saving");
+          saveFireAssumptions(latestInputs.current).then(() => setSyncState("saved")).catch(() => setSyncState("device"));
+        } else {
+          setSyncState("saved");
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        accountLoaded.current = true;
+        skipNextSave.current = false;
+        setSyncState("device");
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Save changes to the account shortly after the user stops typing.
+  useEffect(() => {
+    if (!accountLoaded.current) return;
+    if (skipNextSave.current) { skipNextSave.current = false; return; }
+    setSyncState("saving");
+    const timer = window.setTimeout(() => {
+      saveFireAssumptions(inputs).then(() => setSyncState("saved")).catch(() => setSyncState("device"));
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [inputs]);
+
+  const syncMessage = syncState === "loading"
+    ? "Loading your saved assumptions…"
+    : syncState === "saving"
+      ? "Saving to your account…"
+      : syncState === "saved"
+        ? "Amounts are in today's dollars. Your assumptions are saved to your account and follow you on every device."
+        : "Amounts are in today's dollars. Your account couldn't be reached, so changes are saved on this device for now.";
   const result = useMemo(() => calculateFire(inputs), [inputs]);
   return <div className="flex flex-col gap-5">
     <section className="surface p-6">
@@ -56,7 +123,7 @@ export function FirePanel({ investmentValue, userScopeId }: { investmentValue: n
       </div>
     </section>
     <section className="surface p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-ink-900">Your assumptions</h3><p className="text-sm text-ink-500">Amounts are in today's dollars. Your assumptions are saved on this device.</p></div><button type="button" className="secondary-button" onClick={() => { setInputs({ ...defaults, assets: investmentValue }); setDrafts({}); }}>Reset assumptions</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-ink-900">Your assumptions</h3><p className="text-sm text-ink-500" aria-live="polite">{syncMessage}</p></div><button type="button" className="secondary-button" onClick={() => { setInputs({ ...defaults, assets: investmentValue }); setDrafts({}); }}>Reset assumptions</button></div>
       <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">{fields.map(f => <label key={f.key} className="flex flex-col gap-1 text-sm text-ink-900"><span className="font-semibold">{f.label}</span><input className="w-full rounded border border-emerald-200 bg-transparent px-3 py-2 text-ink-900" type="number" min={f.min} max={f.max} step={f.step} value={drafts[f.key] ?? inputs[f.key]} onChange={e => { const value = e.target.value; setDrafts(d => ({ ...d, [f.key]: value })); const n = Number(value); if (value !== "" && Number.isFinite(n) && n >= f.min && n <= f.max) setInputs(old => ({ ...old, [f.key]: n })); }} onBlur={() => setDrafts(d => { const next = { ...d }; delete next[f.key]; return next; })} /><span className="text-xs text-ink-500">{f.hint}</span></label>)}</div>
       <p className="mt-5 text-sm text-ink-500">The target is annual spending minus other income, divided by the withdrawal rate. The projection assumes steady returns, monthly contributions that keep pace with inflation, and income available throughout retirement. It does not model market swings, changing expenses, or taxes separately. This is an estimate, not a guarantee.</p>
     </section>

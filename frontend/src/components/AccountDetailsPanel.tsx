@@ -3,10 +3,13 @@ import { AlertTriangle, CheckCircle2, Mail, ShieldCheck, Trash2, X } from "lucid
 import { createPrivacyRequest, fetchPrivacyRequests, type PrivacyRequestRecord } from "../lib/api";
 import {
   changeCognitoPassword,
+  getSignedInUserId,
   deleteCognitoUser,
   updateCognitoEmail,
   verifyCognitoEmail
 } from "../lib/auth";
+import { forgetPasskeyEmail } from "../lib/passkeys";
+import { PasskeySettings } from "./PasskeySettings";
 
 type AccountDetailsPanelProps = {
   email: string | null;
@@ -116,6 +119,7 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
     const success = await run(async () => {
       await onBeforeDelete?.();
       await deleteCognitoUser();
+      forgetPasskeyEmail();
     }, "Your Emerald data and Cognito account were deleted.");
     if (success) onDeleted();
   };
@@ -193,6 +197,11 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
           <span>Account status</span>
           <strong className="account-status-text">Active</strong>
         </div>
+        <div className="account-detail-row">
+          <span>Account ID</span>
+          {/* First characters of the Cognito user ID: not secret, helps support find the right account. */}
+          <small>{(getSignedInUserId() ?? "").slice(0, 8) || "Unavailable"}</small>
+        </div>
       </section> : null}
 
       {authEnabled ? <section className="account-detail-section">
@@ -218,6 +227,7 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
           <span>Multi-Factor Authentication</span>
           <strong className="account-status-text"><ShieldCheck size={16} aria-hidden="true" /> Enabled · Authenticator app</strong>
         </div>
+        <PasskeySettings email={email} />
       </section> : null}
 
       {authEnabled ? <section className="account-detail-section">

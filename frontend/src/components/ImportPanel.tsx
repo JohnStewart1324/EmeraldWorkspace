@@ -307,7 +307,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="app-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="import-dialog surface flex w-full max-w-xl flex-col overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="import-title">
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-ink-200 px-5 py-4">
           <div className="flex items-center gap-3">
@@ -427,7 +427,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
                   inbox.items.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center gap-3 border border-ink-200 bg-white px-3 py-2"
+                      className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-ink-200 bg-white px-3 py-2"
                     >
                       {item.status === "imported" ? (
                         <CheckCircle2 size={16} className="shrink-0 text-primary-700" />
@@ -438,7 +438,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
                       ) : (
                         <Upload size={16} className="shrink-0 text-ink-500" />
                       )}
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 basis-40">
                         <p className="truncate text-sm font-medium text-ink-900">{item.file_name}</p>
                         <p className="break-words text-xs text-ink-500">
                           {item.status}
@@ -555,9 +555,9 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
           ) : null}
         </div>
 
-        <div className="import-dialog-footer flex shrink-0 flex-wrap justify-end gap-2 border-t border-ink-200 px-5 py-4">
+        <div className="import-dialog-footer grid shrink-0 grid-cols-2 gap-2 border-t border-ink-200 px-4 py-3 sm:flex sm:flex-wrap sm:justify-end sm:px-5 sm:py-4">
           <button
-            className="secondary-button mr-auto"
+            className="secondary-button sm:mr-auto"
             onClick={() => void handleClearImportedData()}
             disabled={importing}
           >
@@ -567,7 +567,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
             Close
           </button>
           <button
-            className="command-button"
+            className="command-button order-first col-span-2 justify-center sm:order-none"
             onClick={() => void handleImportFiles()}
             disabled={importing || !selectedFiles.length}
           >
