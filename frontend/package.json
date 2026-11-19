@@ -22,7 +22,7 @@
     "release:windows": "npm run build && electron-builder --win nsis portable --publish never"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^6.0.2",
+    "@vitejs/plugin-react": "^6.3.0",
     "aws-amplify": "^6.22.2",
     "axios": "^1.21.0",
     "exceljs": "^4.4.0",
