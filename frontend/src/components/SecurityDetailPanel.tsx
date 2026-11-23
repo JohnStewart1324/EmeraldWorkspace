@@ -154,7 +154,7 @@ export function SecurityDetailPanel({ holding, onClose }: SecurityDetailPanelPro
               className="flex h-80 items-center justify-center border border-dashed border-ink-200 bg-ink-50 text-sm text-ink-500"
               
             >
-              Loading market data from Yahoo Finance...
+              Loading market data...
             </div>
           ) : null}
 

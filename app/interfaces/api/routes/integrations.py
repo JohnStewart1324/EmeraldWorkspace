@@ -325,7 +325,7 @@ def require_plaid_account_capacity(session: Session, user: CurrentUser, settings
 @router.post("/link-token", response_model=LinkTokenResponse)
 def create_link_token(
     request: LinkTokenRequest,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> LinkTokenResponse:
@@ -349,7 +349,7 @@ def create_link_token(
 def exchange_public_token(
     request: PublicTokenExchangeRequest,
     http_request: Request,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> AuthorizationResponse:
@@ -384,7 +384,7 @@ def exchange_public_token(
 @router.post("/update-link-token", response_model=LinkTokenResponse)
 def create_update_link_token(
     request: UpdateLinkTokenRequest,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> LinkTokenResponse:
     service = get_fidelity_integration_service(session)
@@ -408,7 +408,7 @@ def create_update_link_token(
 def sync_fidelity(
     refresh: bool = False,
     full_history: bool = False,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> SyncSummaryResponse:
@@ -485,7 +485,7 @@ def sync_fidelity(
 @router.get("/sync-status/{job_id}", response_model=SyncSummaryResponse)
 def get_sync_status(
     job_id: UUID,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> SyncSummaryResponse:
     job = session.get(PlaidSyncJobModel, job_id)
     if job is None:
@@ -513,7 +513,7 @@ def get_sync_status(
 
 @router.post("/reset")
 def reset_fidelity(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:

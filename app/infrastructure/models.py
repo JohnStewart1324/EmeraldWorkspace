@@ -4,6 +4,7 @@ from uuid import UUID as PyUUID
 from uuid import uuid4
 
 from sqlalchemy import (
+    Index,
     Boolean,
     Date,
     DateTime,
@@ -60,6 +61,52 @@ class PlanUsageModel(UserOwned, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+
+class MarketDailyCloseModel(Base):
+    """A security's closing price for one trading day (public data, shared by all users)."""
+
+    __tablename__ = "market_daily_closes"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    close: Mapped[Decimal] = mapped_column(Numeric(20, 6), nullable=False)
+
+
+class MarketHistoryCoverageModel(Base):
+    """The date range of closes already stored for a symbol, so it is not fetched again."""
+
+    __tablename__ = "market_history_coverage"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    first_day: Mapped[date] = mapped_column(Date, nullable=False)
+    last_day: Mapped[date] = mapped_column(Date, nullable=False)
+    refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class MarketQuoteModel(Base):
+    """The latest known price of a security, renewed on a schedule during market hours."""
+
+    __tablename__ = "market_quotes"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # Mutual funds are priced once a day (NAV), so they are quoted separately.
+    daily_only: Mapped[bool] = mapped_column(Boolean, primary_key=True)
+    current_price: Mapped[Decimal] = mapped_column(Numeric(20, 6), nullable=False)
+    session: Mapped[date] = mapped_column(Date, nullable=False)
+    prior_close: Mapped[Decimal] = mapped_column(Numeric(20, 6), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class UserLoginModel(Base):
+    """When each signed-in user last opened Emerald (one row per user)."""
+
+    __tablename__ = "user_logins"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    first_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    login_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class AnalyticsEventModel(Base):
@@ -318,7 +365,7 @@ class HoldingModel(UserOwned, Base):
 
     id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     account_id: Mapped[PyUUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE")
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE"), index=True
     )
     security_id: Mapped[PyUUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("securities.id", ondelete="CASCADE")
@@ -342,6 +389,7 @@ class InvestmentTransactionModel(UserOwned, Base):
         UniqueConstraint(
             "owner_id", "provider", "provider_transaction_id", name="uq_transactions_provider_id"
         ),
+        Index("ix_investment_transactions_owner_account_date", "owner_id", "account_id", "trade_date"),
     )
 
     id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -406,7 +454,7 @@ class CheckingStatementModel(UserOwned, Base):
 
     id: Mapped[PyUUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     account_id: Mapped[PyUUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE")
+        Uuid(as_uuid=True), ForeignKey("accounts.id", ondelete="CASCADE"), index=True
     )
     provider: Mapped[str] = mapped_column(String(64), index=True)
     source_file_name: Mapped[str] = mapped_column(String(240))

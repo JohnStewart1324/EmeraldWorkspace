@@ -32,6 +32,14 @@
       "port": 5174,
       "cwd": "A:/Github/PortfolioTracker/frontend",
       "env": { "VITE_CUSTOM_SIGN_IN": "true" }
+    },
+    {
+      "name": "ads-preview",
+      "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
+      "runtimeArgs": ["--mode", "production", "--port", "5175", "--strictPort"],
+      "port": 5175,
+      "cwd": "A:/Github/PortfolioTracker/frontend",
+      "env": { "VITE_GOOGLE_ADS_ID": "AW-123456789", "VITE_GOOGLE_ADS_SIGNUP_LABEL": "TestLabel1", "VITE_REDDIT_PIXEL_ID": "a2_test123" }
     }
   ]
 }

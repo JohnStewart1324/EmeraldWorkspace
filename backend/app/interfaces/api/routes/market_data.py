@@ -26,11 +26,12 @@ def get_security_market_data(
     try:
         snapshot = _provider.fetch_security(symbol, range_=range_)
     except MarketDataUnavailableError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        # The provider's own message is not shown: it can name the provider.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No market data is available for this symbol.") from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not load market data from Yahoo Finance.",
+            detail="Market data is temporarily unavailable.",
         ) from exc
 
     return SecurityMarketResponse.from_snapshot(snapshot)

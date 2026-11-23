@@ -20,7 +20,7 @@ router = APIRouter(prefix="/data-export", tags=["data-export"])
 
 @router.post("", response_model=DataExportResponse)
 def request_data_export(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> DataExportResponse:

@@ -17,7 +17,10 @@ config.set_main_option(
 )
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the application's own loggers working: by default fileConfig
+    # disables every logger that already exists, which silenced all of
+    # Emerald's server logs once migrations ran at startup.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

@@ -65,7 +65,7 @@ def _status(session: Session) -> ConsentStatus:
 
 
 @router.get("", response_model=ConsentStatus)
-def get_consents(session: Session = Depends(get_db_session)) -> ConsentStatus:
+def get_consents(session: Session = Depends(get_db_session, scope="function")) -> ConsentStatus:
     return _status(session)
 
 
@@ -73,7 +73,7 @@ def get_consents(session: Session = Depends(get_db_session)) -> ConsentStatus:
 def accept_consents(
     payload: AcceptRequest,
     request: Request,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> ConsentStatus:
     if not payload.consent_types:

@@ -12,11 +12,18 @@ import type { MarketRange, SecurityMarketData } from "../types/market";
 import type { BudgetAIContext } from "../components/BudgetingPanel";
 import { supportsFolderImports, validateApiTransport } from "./workspaceMode";
 import { uploadStatementsSequentially, type UploadProgress } from "./sequentialUploads";
+import { isDemoMode } from "./demoMode";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000",
   timeout: 15000
 });
+
+// The public demo answers every request in the browser from sample data, so
+// it never reaches the portfolio API (loaded only on /demo).
+if (isDemoMode()) {
+  api.defaults.adapter = (config) => import("./demoApi").then(({ demoAdapter }) => demoAdapter(config));
+}
 
 let identityTokenProvider: (() => Promise<string | null>) | null = null;
 
@@ -426,9 +433,11 @@ export async function fetchBillingSubscription() {
 export type AnalyticsSummary = {
   site_id: string;
   period: "7d" | "30d" | "90d";
+  /** Visitor counts only include visits from this time on (bots excluded). */
+  visitor_count_start?: string;
   user_count: number;
-  users: Array<{ username: string | null; email: string | null; sub: string | null; status: string | null; enabled: boolean | null; created_at: string | null; last_modified_at: string | null }>;
-  metrics: { visitors: number; unique_ips: number; pageviews: number; events: number; signups: number; signins: number; imports: number; exports: number };
+  users: Array<{ username: string | null; email: string | null; sub: string | null; status: string | null; enabled: boolean | null; created_at: string | null; last_modified_at: string | null; last_login_at?: string | null; login_count?: number }>;
+  metrics: { visitors: number; unique_ips: number; all_time_visitors: number; logins_today: number; active_users: number; pageviews: number; events: number; signups: number; signins: number; imports: number; exports: number };
   subscriptions: { plus: number; pro: number };
   revenue: { currency: string; monthly_recurring: number; annualized: number; by_plan: { plus: number; pro: number }; basis: string };
   event_counts: Array<{ event: string; count: number }>;
@@ -443,6 +452,11 @@ export async function fetchAnalyticsSummary(period: AnalyticsSummary["period"] =
 
 export async function recordAnalyticsEvent(payload: { event_name: string; path: string; session_id: string }) {
   await api.post("/api/analytics/events", payload, { timeout: 5000 });
+}
+
+/** Records that the signed-in person opened the app (admin "last login"). */
+export async function recordLogin() {
+  await api.post("/api/activity/login", null, { timeout: 10000 });
 }
 
 export async function createBillingPortal() {

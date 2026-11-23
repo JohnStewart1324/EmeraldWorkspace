@@ -4,6 +4,7 @@ import { fetchCheckingStatements, getErrorMessage, sendPortfolioReportEmail } fr
 import {
   buildPortfolioReport,
   addAIAnalysisToReport,
+  currentReportTheme,
   downloadTextFile,
   type CheckingReportAccount
 } from "../lib/portfolioReport";
@@ -80,7 +81,8 @@ export function PortfolioReportButton({
     const checking = await loadCheckingSlices();
       return buildPortfolioReport(dashboard, {
       accountLabel,
-      checkingAccounts: checking
+      checkingAccounts: checking,
+      theme: currentReportTheme()
     });
   }
 

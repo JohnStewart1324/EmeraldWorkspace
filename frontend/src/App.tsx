@@ -69,6 +69,7 @@ import {
   forceRefreshIdentityToken,
   getIdentityToken,
   getSignedInEmail,
+  getSignInSessionKey,
   getSignedInUserId,
   getStoredIdToken,
   logoutWithCognito,
@@ -104,6 +105,7 @@ import {
   requestDataExport,
   createBillingCheckout,
   fetchAdminStatus,
+  recordLogin,
   fetchBillingSubscription,
   syncFidelity,
   getFidelitySyncStatus,
@@ -124,12 +126,19 @@ import {
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
 import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "./lib/plans";
-import { trackPageView } from "./lib/analytics";
+import { trackAnalyticsEvent, trackPageView } from "./lib/analytics";
+import { adScriptsLoaded, queueConversion, rememberCheckoutPlan, WELCOME_PATH } from "./lib/adTracking";
 import { activityWindowStartDate } from "./lib/activityPeriods";
+import { DEMO_EMAIL_LABEL, isDemoMode } from "./lib/demoMode";
 
 type View = "overview" | "budgeting" | "holdings" | "activity" | "fire" | "subscriptions";
 type AccountSection = "details" | "privacy" | "subscription" | "interface";
 const SELECTED_ACCOUNT_STORAGE_KEY = "midas.selectedAccountId";
+// /demo runs the app on sample data with no sign-in (see lib/demoApi.ts).
+const DEMO = isDemoMode();
+const accountEmail = () => (DEMO ? DEMO_EMAIL_LABEL : getSignedInEmail());
+/** Signing out of the demo just returns to the home page. */
+const signOut = () => { if (DEMO) window.location.assign("/"); else logoutWithCognito(); };
 const THEME_MODE_STORAGE_KEY = "midas.themeMode";
 const LIVE_QUOTE_REFRESH_MS = 60_000;
 const PLAID_REFRESH_REQUEST_KEY = "midas.plaid-investments-refresh-requested";
@@ -202,6 +211,14 @@ function easternClock(value = new Date()) {
   };
 }
 
+/** Weekdays 9:25am to 4:30pm Eastern, with a margin around the US trading session. */
+function usMarketMayBeOpen(now = new Date()) {
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" }).format(now);
+  if (weekday === "Sat" || weekday === "Sun") return false;
+  const { minutes } = easternClock(now);
+  return minutes >= 9 * 60 + 25 && minutes <= 16 * 60 + 30;
+}
+
 const views: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "budgeting", label: "Budgeting", icon: PiggyBank },
@@ -213,6 +230,11 @@ const views: { id: View; label: string; icon: LucideIcon }[] = [
 
 export default function App() {
   useEffect(() => { trackPageView(); }, []);
+  useEffect(() => {
+    if (!DEMO) return;
+    document.title = "Live Demo — Emerald Workspace";
+    document.body.classList.add("is-demo");
+  }, []);
   const [dashboard, setDashboard] = useState<PortfolioDashboard>(emptyDashboard);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [activeView, setActiveView] = useState<View>("overview");
@@ -243,7 +265,19 @@ export default function App() {
   const [comparisonMonthsByAccount, setComparisonMonthsByAccount] = useState<Record<string, string[]>>({});
   const [selectedCheckingStatementId, setSelectedCheckingStatementId] = useState<string | null>(null);
   const [portfolioCache, setPortfolioCache] = useState<PortfolioCache | null>(null);
-  const requiresAuth = authRequired();
+  // The minute-by-minute price refresh replaces these objects even when no
+  // account changed. Effects that load months, statements and transactions key
+  // on this summary instead, so they only reload when accounts really change.
+  const portfolioCacheRef = useRef(portfolioCache);
+  portfolioCacheRef.current = portfolioCache;
+  const hasPortfolioCache = portfolioCache !== null;
+  const accountsKey = useMemo(
+    () => (portfolioCache?.accounts ?? dashboard.accounts)
+      .map((account) => `${account.id}:${account.account_type}:${account.updated_at ?? ""}`)
+      .join("|"),
+    [dashboard.accounts, portfolioCache]
+  );
+  const requiresAuth = authRequired() && !DEMO;
   const folderImports = supportsFolderImports();
   const [signedIn, setSignedIn] = useState(() => !requiresAuth || Boolean(getStoredIdToken()));
   const [authChecking, setAuthChecking] = useState(() => requiresAuth);
@@ -256,7 +290,7 @@ export default function App() {
   // Remember the last email that signed in (password, Face ID or Google) so
   // "Sign in with Face ID" works next time without typing it.
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || DEMO) return;
     const email = getSignedInEmail();
     if (email) rememberPasskeyEmail(email);
   }, [signedIn]);
@@ -276,7 +310,13 @@ export default function App() {
     return () => window.removeEventListener("popstate", sync);
   }, []);
   const openAuth = (mode: AuthMode) => {
-    window.history.pushState({}, "", mode === "signIn" ? "/sign-in" : "/sign-up");
+    const path = mode === "signIn" ? "/sign-in" : "/sign-up";
+    // Ad scripts never run on sign-in screens: load them fresh, without the scripts.
+    if (adScriptsLoaded()) {
+      window.location.assign(path);
+      return;
+    }
+    window.history.pushState({}, "", path);
     setAuthMode(mode);
   };
   const [accountWindowOpen, setAccountWindowOpen] = useState(false);
@@ -291,6 +331,20 @@ export default function App() {
     return window.localStorage.getItem(THEME_MODE_STORAGE_KEY) === "dark" ? "dark" : "light";
   });
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  // Record a login once per browser tab, so the admin page can show when each
+  // user last signed in and how many signed in today.
+  useEffect(() => {
+    if (!signedIn || authChecking || !requiresAuth) return;
+    const key = "emerald.login-recorded";
+    const signIn = getSignInSessionKey() ?? "signed-in";
+    try {
+      if (window.sessionStorage.getItem(key) === signIn) return;
+      window.sessionStorage.setItem(key, signIn);
+    } catch {
+      // Storage blocked: record anyway.
+    }
+    void recordLogin().catch(() => undefined);
+  }, [authChecking, requiresAuth, signedIn]);
   // Admin tools follow the server's ANALYTICS_ADMIN_EMAILS setting.
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -327,6 +381,7 @@ export default function App() {
   }, [isPublicSurface, themeMode]);
 
   const handleDataExport = useCallback(async () => {
+    if (DEMO) return;
     setDataExportBusy(true);
     setAccountNotice(null);
     try {
@@ -341,6 +396,7 @@ export default function App() {
       const sourceNote = exportResult.source_files_included === 1
         ? "1 original source file"
         : `${exportResult.source_files_included} original source files`;
+      trackAnalyticsEvent("report_exported");
       setAccountNotice(`Your export is ready. The download link expires in ${Math.round(exportResult.expires_in_seconds / 60)} minutes and includes ${sourceNote}.`);
     } catch (error) {
       setAccountNotice(getErrorMessage(error));
@@ -353,6 +409,7 @@ export default function App() {
     setAccountNotice(null);
     try {
       const checkout = await createBillingCheckout(planId, billingInterval);
+      rememberCheckoutPlan(planId, billingInterval);
       window.location.assign(checkout.url);
     } catch (error) {
       setAccountNotice(getErrorMessage(error));
@@ -456,6 +513,7 @@ export default function App() {
   );
 
   const reloadTransactionsForCurrentView = useCallback(async () => {
+    const portfolioCache = portfolioCacheRef.current;
     if (!portfolioCache) {
       return;
     }
@@ -494,7 +552,7 @@ export default function App() {
     if (!isLatest()) return;
     portfolioCache.transactions.set(selectedAccountId, accountTransactions);
     setTransactions(accountTransactions);
-  }, [activityDateRange, activityPeriod, portfolioCache, selectedAccountId]);
+  }, [activityDateRange, activityPeriod, selectedAccountId]);
 
   const activityPeriodLabel = useMemo(() => {
     if (activityPeriod === "monthly" && selectedActivityMonth) {
@@ -735,6 +793,8 @@ export default function App() {
   // The month list stays loaded whatever period is chosen, so switching back to
   // Monthly opens on a month at once instead of briefly showing every month.
   useEffect(() => {
+    // Signed-out visitors (the home page) have no activity to load.
+    if (!signedIn || authChecking) return;
     let cancelled = false;
     void fetchActivityMonths(selectedAccountId)
       .then((months) => {
@@ -746,7 +806,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [dashboard.accounts, portfolioCache, selectedAccountId]);
+  }, [accountsKey, authChecking, selectedAccountId, signedIn]);
 
   // "Monthly" always means one calendar month: keep a valid choice, otherwise
   // open on the current month (or the latest with activity) rather than
@@ -800,10 +860,11 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [dashboard.accounts, selectedAccountId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when accounts change
+  }, [accountsKey, selectedAccountId]);
 
   useEffect(() => {
-    const accounts = (portfolioCache?.accounts ?? dashboard.accounts).filter((account) => {
+    const accounts = (portfolioCacheRef.current?.accounts ?? dashboard.accounts).filter((account) => {
       const type = account.account_type.trim().toLowerCase().replace(/[ -]+/g, "_");
       return ["checking", "savings", "money_market", "credit", "credit_card"].includes(type);
     });
@@ -826,18 +887,19 @@ export default function App() {
         setComparisonMonthsByAccount(Object.fromEntries(results.map((result) => [result.accountId, result.months])));
       });
     return () => { cancelled = true; };
-  }, [dashboard.accounts, portfolioCache]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when accounts change
+  }, [accountsKey]);
 
   useEffect(() => {
     if (skipInitialActivityRefresh.current) {
       skipInitialActivityRefresh.current = false;
       return;
     }
-    if (!portfolioCache) {
+    if (!hasPortfolioCache) {
       return;
     }
     void reloadTransactionsForCurrentView();
-  }, [activityDateRange, activityPeriod, portfolioCache, reloadTransactionsForCurrentView]);
+  }, [accountsKey, activityDateRange, activityPeriod, hasPortfolioCache, reloadTransactionsForCurrentView]);
 
   useEffect(() => {
     if (bootstrapStarted.current) {
@@ -989,10 +1051,21 @@ export default function App() {
     if (Date.now() - liveQuoteRefreshStartedAt.current >= 30_000) {
       void refreshLiveQuotes();
     }
-    const timer = window.setInterval(() => void refreshLiveQuotes(), LIVE_QUOTE_REFRESH_MS);
+    // Prices only move while the market is open, and nobody sees a hidden tab:
+    // skip those refreshes, then catch up once when the tab is shown again.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && usMarketMayBeOpen()) void refreshLiveQuotes();
+    }, LIVE_QUOTE_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - liveQuoteRefreshStartedAt.current >= LIVE_QUOTE_REFRESH_MS) {
+        void refreshLiveQuotes();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [portfolioCache, selectedAccountId, signedIn]);
 
@@ -1303,9 +1376,10 @@ export default function App() {
           initialMode={mode}
           initialError={authError}
           // Reload so the normal start-up path loads the new session and data.
-          onSignedIn={() => {
+          onSignedIn={({ newAccount }) => {
             markJustSignedIn();
-            window.location.replace("/");
+            // A new account is reported to ad platforms from /welcome (only with consent).
+            window.location.replace(newAccount && queueConversion({ kind: "sign_up" }) ? WELCOME_PATH : "/");
           }}
           onExit={installedApp ? undefined : () => {
             window.history.pushState({}, "", "/");
@@ -1472,7 +1546,18 @@ export default function App() {
   return (
     <div className={`midas-workspace min-h-screen ${themeMode === "light" ? "theme-light" : "theme-dark"}`}>
       <header className="midas-header border-b border-ink-200 bg-ink-50/95 backdrop-blur">
-        <div className="flex w-full items-center justify-between gap-5 px-4 py-4">
+        <div className="relative flex w-full items-center justify-between gap-5 px-4 py-4">
+          {DEMO ? (
+            <div
+              className="demo-header-pill"
+              role="note"
+              title="This demo uses fake sample data. Nothing you change is saved or seen by anyone else, and refreshing restarts it."
+            >
+              <span className="demo-header-pill-dot" aria-hidden="true" />
+              <strong>Demo</strong>
+              <span className="demo-header-pill-text">Fake sample data · resets on refresh</span>
+            </div>
+          ) : null}
           <div className="flex min-w-0 items-center gap-4">
             {!loading ? (
               <button
@@ -1518,6 +1603,7 @@ export default function App() {
               analysis={aiAnalyses[aiScopeKey] ?? null}
               onGenerateAnalysis={generateAIAnalysis}
               plan={subscriptionPlan}
+              demo={DEMO}
               onUpgrade={openPlans}
               disabled={loading || !hasRealAccounts || overviewSelected || !selectedAccountId}
               onNotice={(message) => {
@@ -1654,7 +1740,14 @@ export default function App() {
       {mobileNavOpen ? (
         <div className="mobile-nav-backdrop" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       ) : null}
-      {signedIn ? <ConsentGate onSignOut={() => logoutWithCognito()} /> : null}
+      {signedIn && !DEMO ? <ConsentGate onSignOut={() => logoutWithCognito()} /> : null}
+      {DEMO ? (
+        <div className="demo-banner" role="status">
+          <span><strong>Demo</strong> <span className="demo-banner-detail">Fake sample data · Emerald AI is off · refreshing restarts the demo</span><span className="demo-banner-short">Fake data</span></span>
+          <a className="demo-banner-primary" href="/sign-up"><span className="demo-banner-wide">Create a free account</span><span className="demo-banner-narrow">Sign up free</span></a>
+          <a className="demo-banner-exit" href="/">Exit demo</a>
+        </div>
+      ) : null}
       {updateAvailable ? (
         <div className="update-banner" role="status">
           <span>A new version of Emerald is available.</span>
@@ -1682,7 +1775,7 @@ export default function App() {
               <div className="account-sidebar-profile">
                 <div className="min-w-0">
                   <p>Account</p>
-                  <span>{getSignedInEmail() ?? "Signed-in account"}</span>
+                  <span>{accountEmail() ?? "Signed-in account"}</span>
                 </div>
               </div>
               <nav className="account-sidebar-nav" aria-label="Account settings sections">
@@ -1699,8 +1792,8 @@ export default function App() {
                   {themeMode === "light" ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} User Interface <ChevronRight className="account-nav-chevron" size={17} aria-hidden="true" />
                 </button>
               </nav>
-              <button type="button" className="account-sidebar-signout" onClick={() => logoutWithCognito()}>
-                <ArrowUpRight size={17} aria-hidden="true" /> Sign out
+              <button type="button" className="account-sidebar-signout" onClick={signOut}>
+                <ArrowUpRight size={17} aria-hidden="true" /> {DEMO ? "Exit demo" : "Sign out"}
               </button>
             </aside>
             <div className="account-settings-content">
@@ -1720,9 +1813,24 @@ export default function App() {
               </div>
               {accountNotice ? <div className="account-inline-notice dismissible-notice" role="status"><span>{accountNotice}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setAccountNotice(null)}><X size={16} aria-hidden="true" /></button></div> : null}
 
-              {accountSection === "details" ? (
+              {accountSection === "details" && DEMO ? (
+                <div className="account-details-content">
+                  <section className="account-detail-section">
+                    <h3>Demo account</h3>
+                    <p className="account-section-copy">You're exploring Emerald with fictional sample data: a brokerage, a checking and a savings account. Nothing here is saved, Emerald AI is turned off, and sign-in, Face ID, linking and imports are available once you create a free account.</p>
+                    <div className="account-detail-row">
+                      <span>Data</span>
+                      <strong className="account-status-text">Sample data · resets on reload</strong>
+                    </div>
+                    <div className="account-detail-row">
+                      <span>Your own workspace</span>
+                      <a className="secondary-button" href="/sign-up">Create a free account</a>
+                    </div>
+                  </section>
+                </div>
+              ) : accountSection === "details" ? (
                 <AccountDetailsPanel
-                  email={getSignedInEmail()}
+                  email={accountEmail()}
                   authEnabled={requiresAuth}
                   onBeforeDelete={requiresAuth ? deleteOwnerData : undefined}
                   onDeleted={() => window.location.assign("/")}
@@ -1740,9 +1848,10 @@ export default function App() {
                       <span>Source statements</span>
                       <small>Available in your private import library</small>
                     </div>
-                    <button type="button" className="secondary-button" onClick={handleDataExport} disabled={dataExportBusy}>
+                    <button type="button" className="secondary-button" onClick={handleDataExport} disabled={dataExportBusy || DEMO}>
                       {dataExportBusy ? "Preparing export…" : "Request data export"}
                     </button>
+                    {DEMO ? <p className="account-section-copy">Data exports are turned off in the demo.</p> : null}
                     <div className="consent-history-section">
                       <strong>Consent history</strong>
                       <p>What you have agreed to, which version, and when. Plaid connections record when access was granted or withdrawn.</p>
@@ -2116,7 +2225,7 @@ export default function App() {
         onImported={() => refresh(selectedAccountId)}
       />
 
-      <EmeraldAIChat key={aiScopeKey} accountId={selectedAccountId} plan={subscriptionPlan} budgetProvider={getBudgetForAI} disabled={loading || !hasRealAccounts} />
+      <EmeraldAIChat key={aiScopeKey} accountId={selectedAccountId} plan={subscriptionPlan} budgetProvider={getBudgetForAI} disabled={loading || !hasRealAccounts} demo={DEMO} />
     </div>
   );
 }

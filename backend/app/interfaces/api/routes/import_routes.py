@@ -68,7 +68,7 @@ def get_csv_directory_settings(
 
 @router.get("/inbox", response_model=ImportInboxResponse)
 def get_import_inbox(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> ImportInboxResponse:
@@ -118,7 +118,7 @@ def save_csv_directory_settings(
 
 @router.delete("/data", response_model=ImportDataClearResponse)
 def clear_imported_data(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> ImportDataClearResponse:
     if not is_database_reachable():
         raise HTTPException(
@@ -140,7 +140,7 @@ def clear_imported_data(
 
 @router.post("/directory/run", response_model=CsvBatchImportResponse)
 def import_csv_directory(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(require_local_user),
     settings: Settings = Depends(get_settings),
 ) -> CsvBatchImportResponse:
@@ -175,7 +175,7 @@ def import_csv_directory(
 async def import_csv_files(
     files: list[UploadFile] = File(...),
     institution: str | None = Form(default=None),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> CsvBatchImportResponse:
@@ -245,7 +245,7 @@ async def import_csv_files(
 @router.post("/inbox/{file_id}/retry", response_model=CsvBatchImportResponse)
 def retry_failed_import(
     file_id: UUID,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> CsvBatchImportResponse:
@@ -265,7 +265,7 @@ def retry_failed_import(
 @router.post("/inbox/{file_id}/reprocess", response_model=CsvBatchImportResponse)
 def reprocess_import(
     file_id: UUID,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> CsvBatchImportResponse:
@@ -285,7 +285,7 @@ def reprocess_import(
 @router.delete("/inbox/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_import_library_item(
     file_id: UUID,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> None:

@@ -95,7 +95,7 @@ CREDIT_CARD_PAYMENT_PATTERN = re.compile(
 def analyze_portfolio(
     request: PortfolioAIAnalysisRequest,
     user: CurrentUser = Depends(get_current_user),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> PortfolioAIAnalysisResponse:
     scope_key = str(request.account_id) if request.account_id is not None else "all"
@@ -180,7 +180,7 @@ def analyze_portfolio(
 def chat_with_emerald_ai(
     request: PortfolioAIChatRequest,
     user: CurrentUser = Depends(get_current_user),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> PortfolioAIChatResponse:
     if not is_database_reachable():
@@ -294,7 +294,7 @@ def _list_accounts(session: Session) -> list[AccountResponse]:
 
 @router.get("/dashboard/batch", response_model=PortfolioDashboardBatchResponse)
 def get_dashboard_batch(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> PortfolioDashboardBatchResponse:
     if not is_database_reachable():
         raise HTTPException(
@@ -335,7 +335,7 @@ def get_dashboard_batch(
 @router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_account(
     account_id: UUID,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     _user: CurrentUser = Depends(get_current_user),
 ) -> None:
     deleted = SQLAlchemyAccountRepository(session).delete_account(account_id)
@@ -345,7 +345,7 @@ def delete_account(
 
 @router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
 def delete_owner_data(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> None:
@@ -394,7 +394,7 @@ def delete_owner_data(
 @router.get("/dashboard", response_model=PortfolioDashboardResponse)
 def get_dashboard(
     account_id: UUID | None = Query(default=None),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> PortfolioDashboardResponse:
     if not is_database_reachable():
         raise HTTPException(
@@ -437,7 +437,7 @@ def get_dashboard(
 @router.get("/holdings", response_model=list[HoldingResponse])
 def list_holdings(
     account_id: UUID | None = Query(default=None),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> list[HoldingResponse]:
     if not is_database_reachable():
         raise HTTPException(
@@ -461,7 +461,7 @@ def list_transactions(
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
     limit: int = Query(default=5000, ge=1, le=10000),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> list[TransactionResponse]:
     if not is_database_reachable():
         raise HTTPException(
@@ -506,7 +506,7 @@ def _is_credit_card_payment_stream(stream: dict) -> bool:
 @router.get("/recurring-payments", response_model=RecurringPaymentsResponse)
 def list_recurring_payments(
     account_id: UUID = Query(...),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> RecurringPaymentsResponse:
     """Read Plaid's recurring outflow streams for the selected linked account."""
@@ -569,7 +569,7 @@ def list_recurring_payments(
 @router.get("/recurring-payment-preferences", response_model=list[RecurringPaymentPreferenceResponse])
 def list_recurring_payment_preferences(
     account_id: UUID = Query(...),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> list[RecurringPaymentPreferenceResponse]:
     account = session.get(AccountModel, account_id)
     if account is None:
@@ -588,7 +588,7 @@ def list_recurring_payment_preferences(
 @router.put("/recurring-payment-preferences", response_model=RecurringPaymentPreferenceResponse)
 def save_recurring_payment_preference(
     payload: RecurringPaymentPreferenceUpdateRequest,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> RecurringPaymentPreferenceResponse:
     account = session.get(AccountModel, payload.account_id)
     if account is None:
@@ -631,7 +631,7 @@ def save_recurring_payment_preference(
 def update_transaction_category(
     transaction_id: UUID,
     payload: TransactionCategoryUpdateRequest,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     _user: CurrentUser = Depends(get_current_user),
 ) -> TransactionCategoryUpdateResponse:
     """Apply a user-selected category to matching merchants across the owner's accounts."""
@@ -732,7 +732,7 @@ def update_transaction_category(
 @router.get("/activity-months", response_model=list[ActivityMonthResponse])
 def list_activity_months(
     account_id: UUID | None = Query(default=None),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> list[ActivityMonthResponse]:
     if not is_database_reachable():
         raise HTTPException(
@@ -755,7 +755,7 @@ def list_activity_months(
 @router.get("/checking-statements", response_model=list[CheckingStatementResponse])
 def list_checking_statements(
     account_id: UUID | None = Query(default=None),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
 ) -> list[CheckingStatementResponse]:
     if not is_database_reachable():
         raise HTTPException(
@@ -779,7 +779,7 @@ def list_checking_statements(
 def email_portfolio_report(
     payload: PortfolioReportEmailRequest,
     user: CurrentUser = Depends(get_current_user),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> PortfolioReportEmailResponse:
     if user.local or not user.email:

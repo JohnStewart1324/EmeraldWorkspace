@@ -40,7 +40,7 @@ class FireAssumptionsResponse(BaseModel):
 
 @router.get("", response_model=FireAssumptionsResponse, response_model_by_alias=True)
 def get_fire_assumptions(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> FireAssumptionsResponse:
     row = session.get(FireAssumptionsModel, user.owner_id)
@@ -52,7 +52,7 @@ def get_fire_assumptions(
 @router.put("", response_model=FireAssumptionsResponse, response_model_by_alias=True)
 def save_fire_assumptions(
     payload: FireAssumptions,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> FireAssumptionsResponse:
     try:

@@ -86,7 +86,12 @@ foreach ($kind in @('api', 'analytics', 'webhook', 'plaid-webhook', 'health')) {
         ApiId = $apiId; Description = $description; IntegrationType = 'HTTP_PROXY'
         IntegrationMethod = $(if ($kind -eq 'analytics') { 'POST' } else { 'ANY' }); IntegrationUri = $uri; PayloadFormatVersion = '1.0'
         TimeoutInMillis = 30000; ConnectionType = 'INTERNET'
-        RequestParameters = @{ 'overwrite:header.x-origin-verify' = $originVerify }
+        # x-client-ip carries the caller's real address (visitors cannot set it);
+        # behind the gateway x-forwarded-for only shows the gateway itself.
+        RequestParameters = @{
+            'overwrite:header.x-origin-verify' = $originVerify
+            'overwrite:header.x-client-ip' = '$context.identity.sourceIp'
+        }
     }
     if ($integration) {
         $payload.IntegrationId = $integration.IntegrationId
@@ -131,7 +136,13 @@ $logArn = "arn:aws:logs:$($settings.region):$($identity.Account):log-group:$logN
 $stages = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-stages', '--api-id', $apiId)
 $stagePayload = @{
     ApiId = $apiId; StageName = '$default'; AutoDeploy = $true
-    DefaultRouteSettings = @{ ThrottlingRateLimit = 10; ThrottlingBurstLimit = 20 }
+    # Shared by every visitor, so it must cover busy moments (each app open
+    # sends several requests). The public analytics counter gets its own small
+    # allowance below, so spam there cannot use up everyone else's.
+    DefaultRouteSettings = @{ ThrottlingRateLimit = 50; ThrottlingBurstLimit = 100 }
+    RouteSettings = @{
+        'POST /api/analytics/events' = @{ ThrottlingRateLimit = 5; ThrottlingBurstLimit = 10 }
+    }
     AccessLogSettings = @{
         DestinationArn = $logArn
         Format = '{"requestId":"$context.requestId","routeKey":"$context.routeKey","status":"$context.status","latency":"$context.responseLatency"}'

@@ -9,7 +9,7 @@ const SETTLE = `transform ${SETTLE_MS}ms cubic-bezier(.2, .8, .2, 1)`;
 
 type Options = {
   enabled: boolean;
-  /** Phones only. */
+  /** Phones and tablets (the accounts drawer). */
   query?: string;
   navOpen: boolean;
   setNavOpen: (open: boolean) => void;
@@ -42,7 +42,7 @@ type Drag = {
  */
 export function useEdgeSwipes({
   enabled,
-  query = "(max-width: 700px)",
+  query = "(max-width: 1024px)",
   navOpen,
   setNavOpen,
   settingsCanGoBack,
@@ -57,6 +57,8 @@ export function useEdgeSwipes({
   useEffect(() => {
     if (!enabled) return;
     const phone = window.matchMedia(query);
+    // Settings are full-screen pages only on phones; on tablets they are a centred window.
+    const fullScreenSettings = window.matchMedia("(max-width: 720px)");
     let drag: Drag | null = null;
 
     const sidebar = () => document.querySelector<HTMLElement>(".app-account-sidebar");
@@ -176,7 +178,7 @@ export function useEdgeSwipes({
       const modalOpen = Boolean(document.querySelector('[aria-modal="true"]'));
       let mode: Drag["mode"] | null = null;
       if (modalOpen) {
-        if (touch.clientX <= EDGE) {
+        if (touch.clientX <= EDGE && fullScreenSettings.matches) {
           if (state.current.settingsCanGoBack) mode = "settings";
           else if (state.current.settingsCanClose) mode = "settingsClose";
         }

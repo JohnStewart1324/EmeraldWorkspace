@@ -30,6 +30,38 @@ if ($app.app.repository) {
 }
 $null = Invoke-AwsJson -Arguments @("amplify", "get-branch", "--app-id", $AppId, "--branch-name", $Branch)
 
+# Ad platforms configured in .env.production (see frontend/src/lib/adTracking.ts)
+# get only the CSP sources their tags need. With no ids set, the CSP is unchanged.
+$productionSettings = Get-Content -LiteralPath (Join-Path $frontendDirectory '.env.production')
+function Test-ProductionSetting([string]$Name) {
+    return [bool]($productionSettings | Where-Object { $_ -match "^$Name=\S+" })
+}
+$adScriptSources = @(); $adConnectSources = @(); $adFrameSources = @()
+if (Test-ProductionSetting 'VITE_GOOGLE_ADS_ID') {
+    $adScriptSources += 'https://www.googletagmanager.com', 'https://www.googleadservices.com', 'https://googleads.g.doubleclick.net'
+    $adConnectSources += 'https://www.googletagmanager.com', 'https://www.google.com', 'https://www.googleadservices.com', 'https://googleads.g.doubleclick.net'
+    $adFrameSources += 'https://td.doubleclick.net', 'https://www.googletagmanager.com'
+}
+if (Test-ProductionSetting 'VITE_REDDIT_PIXEL_ID') {
+    $adScriptSources += 'https://www.redditstatic.com'
+    $adConnectSources += 'https://alb.reddit.com', 'https://pixel-config.reddit.com', 'https://conversions-config.reddit.com'
+}
+if (Test-ProductionSetting 'VITE_X_PIXEL_ID') {
+    $adScriptSources += 'https://static.ads-twitter.com'
+    $adConnectSources += 'https://analytics.twitter.com', 'https://ads-twitter.com', 'https://ads-api.twitter.com'
+}
+if (Test-ProductionSetting 'VITE_LINKEDIN_PARTNER_ID') {
+    $adScriptSources += 'https://snap.licdn.com'
+    $adConnectSources += 'https://px.ads.linkedin.com'
+}
+if (Test-ProductionSetting 'VITE_TIKTOK_PIXEL_ID') {
+    $adScriptSources += 'https://analytics.tiktok.com'
+    $adConnectSources += 'https://analytics.tiktok.com', 'https://analytics-ipv6.tiktokw.us'
+}
+$adScript = if ($adScriptSources) { ' ' + ($adScriptSources -join ' ') } else { '' }
+$adConnect = if ($adConnectSources) { ' ' + ($adConnectSources -join ' ') } else { '' }
+$adFrame = if ($adFrameSources) { ' ' + ($adFrameSources -join ' ') } else { '' }
+
 # Keep browser-side protections on the hosted site, including deployments made
 # from this script. The API remains the only place that receives financial data.
 $customHeaders = @"
@@ -39,7 +71,7 @@ customHeaders:
       - key: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
       - key: Content-Security-Policy
-        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://auth.emeraldworkspace.com https://*.auth.us-east-2.amazoncognito.com; script-src 'self' https://cdn.plaid.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://auth.emeraldworkspace.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com; frame-src https://*.plaid.com; worker-src 'self' blob:; upgrade-insecure-requests"
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://auth.emeraldworkspace.com https://*.auth.us-east-2.amazoncognito.com; script-src 'self' https://cdn.plaid.com$adScript; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://n365mkczxj.execute-api.us-east-2.amazonaws.com https://auth.emeraldworkspace.com https://*.auth.us-east-2.amazoncognito.com https://cognito-idp.us-east-2.amazonaws.com https://*.plaid.com$adConnect; frame-src https://*.plaid.com$adFrame; worker-src 'self' blob:; upgrade-insecure-requests"
       - key: X-Content-Type-Options
         value: nosniff
       - key: X-Frame-Options
@@ -62,16 +94,21 @@ try {
 }
 
 # Keep client-side legal and application routes reachable on direct navigation.
-# Preserve the apex-to-www redirect already configured on the Amplify app.
+# Permanently (301) redirect the bare domain to www so search engines rank one address.
 $customRules = @'
 [
   {
     "source": "https://emeraldworkspace.com",
     "target": "https://www.emeraldworkspace.com",
-    "status": "302"
+    "status": "301"
   },
   {
-    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|webmanifest|webp|woff|woff2|ttf)$)([^.]+$)/>",
+    "source": "https://emeraldworkspace.com/<*>",
+    "target": "https://www.emeraldworkspace.com/<*>",
+    "status": "301"
+  },
+  {
+    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|webmanifest|webp|woff|woff2|ttf|xml|json)$)([^.]+$)/>",
     "target": "/index.html",
     "status": "200"
   }
@@ -86,7 +123,6 @@ try {
 }
 
 # Production must never revert to a browser-blocked HTTP backend URL.
-$productionSettings = Get-Content -LiteralPath (Join-Path $frontendDirectory '.env.production')
 $productionApi = ($productionSettings | Where-Object { $_ -match '^VITE_API_BASE_URL=' }) -replace '^VITE_API_BASE_URL=', ''
 if (-not $productionApi.StartsWith('https://')) { throw 'Production requires an HTTPS API endpoint.' }
 & (Join-Path $PSScriptRoot 'test-api-gateway.ps1') -Endpoint $productionApi

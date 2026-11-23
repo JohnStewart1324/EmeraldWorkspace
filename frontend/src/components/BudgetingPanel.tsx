@@ -46,9 +46,10 @@ export type BudgetAIContext = {
 
 const STORAGE_KEY_PREFIX = "emerald.budget.v4";
 const DEFAULT_STATE: BudgetState = {
+  // A new budget starts at $5,000 a month after tax; people change it to their own pay.
   incomeMode: "post_tax",
-  incomeAmount: "",
-  incomeFrequency: "annual",
+  incomeAmount: "5000",
+  incomeFrequency: "monthly",
   hoursPerWeek: "40",
   hourlyRate: "",
   categories: defaultBudgetCategories()
@@ -114,14 +115,18 @@ function readInitialState(transactions: Transaction[] = [], scopeId: string | nu
       incomeMode?: IncomeMode | "salary";
       goals?: unknown;
     };
+    const savedIncome = String(parsed.incomeAmount ?? parsed.annualSalary ?? "").trim();
+    const noSavedIncome = parsed.incomeMode !== "hourly" && savedIncome === "";
     const savedCategories = Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : [];
     const hasOnlySharedCategories = savedCategories.length > 0 && savedCategories.every((category) => SHARED_EXPENSE_CATEGORY_IDS.has(category.id));
     return {
       ...DEFAULT_STATE,
       ...parsed,
       incomeMode: parsed.incomeMode === "hourly" ? "hourly" : "post_tax",
-      incomeAmount: parsed.incomeAmount ?? parsed.annualSalary ?? "",
-      incomeFrequency: parsed.incomeFrequency ?? "annual",
+      // A blank saved income was never set by the person, so it takes the default.
+      ...(noSavedIncome
+        ? { incomeAmount: DEFAULT_STATE.incomeAmount, incomeFrequency: DEFAULT_STATE.incomeFrequency }
+        : { incomeAmount: savedIncome, incomeFrequency: parsed.incomeFrequency ?? "annual" }),
       categories: hasOnlySharedCategories
         ? savedCategories.map((category) => ({ ...category, included: category.included !== false }))
         : defaultBudgetCategories(transactions)

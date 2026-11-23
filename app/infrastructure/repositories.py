@@ -728,6 +728,15 @@ class SQLAlchemyPortfolioReadRepository:
         )
 
         all_dates = sorted({day for timeline in by_account.values() for day, _ in timeline})
+        # Walk each account's (date-ordered) timeline once alongside the chart
+        # dates, carrying the latest value forward. Re-scanning every timeline
+        # for every date was quadratic and made each dashboard load take seconds.
+        ordered = {
+            account_id: sorted(timeline, key=lambda point: point[0])
+            for account_id, timeline in by_account.items()
+        }
+        positions = dict.fromkeys(ordered, 0)
+        carried: dict[UUID, Decimal | None] = dict.fromkeys(ordered)
         points: list[PerformancePoint] = []
         for day in all_dates:
             total = Decimal("0")
@@ -738,13 +747,13 @@ class SQLAlchemyPortfolioReadRepository:
             included_investments = 0
             included_checking = 0
             included_savings = 0
-            for account_id, timeline in by_account.items():
-                latest_value: Decimal | None = None
-                for snap_date, snap_value in timeline:
-                    if snap_date <= day:
-                        latest_value = snap_value
-                    elif is_investment_account(account_types.get(account_id, "")):
-                        break
+            for account_id, timeline in ordered.items():
+                index = positions[account_id]
+                while index < len(timeline) and timeline[index][0] <= day:
+                    carried[account_id] = timeline[index][1]
+                    index += 1
+                positions[account_id] = index
+                latest_value = carried[account_id]
                 if latest_value is not None:
                     total += latest_value
                     if account_types.get(account_id) == "checking":

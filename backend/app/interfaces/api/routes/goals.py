@@ -81,7 +81,7 @@ class SavingsGoal(BaseModel):
 
 
 @router.get("", response_model=list[SavingsGoal])
-def list_goals(session: Session = Depends(get_db_session)) -> list[SavingsGoal]:
+def list_goals(session: Session = Depends(get_db_session, scope="function")) -> list[SavingsGoal]:
     rows = session.scalars(
         select(SavingsGoalModel).order_by(SavingsGoalModel.created_at, SavingsGoalModel.goal_id)
     ).all()
@@ -92,7 +92,7 @@ def list_goals(session: Session = Depends(get_db_session)) -> list[SavingsGoal]:
 def save_goal(
     payload: SavingsGoal,
     goal_id: str = Path(pattern=_ID_PATTERN),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> SavingsGoal:
@@ -130,7 +130,7 @@ def save_goal(
 @router.delete("/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_goal(
     goal_id: str = Path(pattern=_ID_PATTERN),
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> Response:
     row = session.get(SavingsGoalModel, (user.owner_id, goal_id))

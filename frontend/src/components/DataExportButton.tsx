@@ -1,3 +1,5 @@
+import { isDemoMode } from "../lib/demoMode";
+import { trackAnalyticsEvent } from "../lib/analytics";
 import { useEffect, useId, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { fetchCheckingStatements, fetchDashboard, fetchTransactions, sendPortfolioReportEmail } from "../lib/api";
@@ -5,7 +7,7 @@ import { formatAccountLabel } from "../lib/accounts";
 import { formatDate, formatMoney } from "../lib/format";
 import { type PortfolioCache } from "../lib/portfolioCache";
 import { emptyDashboard } from "../lib/emptyState";
-import { addAIAnalysisToReport, buildPortfolioReport, downloadTextFile, type CheckingReportAccount } from "../lib/portfolioReport";
+import { addAIAnalysisToReport, buildPortfolioReport, currentReportTheme, downloadTextFile, type CheckingReportAccount } from "../lib/portfolioReport";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction } from "../types/portfolio";
 
 type ExportFormat = "csv" | "excel" | "json" | "pdf" | "ai-report" | "ai-email";
@@ -32,6 +34,8 @@ type Props = {
   /** The user's current plan; some formats need Plus or Pro. */
   plan?: PlanId;
   onUpgrade?: () => void;
+  /** The public demo shows the export menu but keeps downloads switched off. */
+  demo?: boolean;
   disabled?: boolean;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
@@ -46,6 +50,7 @@ export function DataExportButton({
   onGenerateAnalysis,
   plan = "basic",
   onUpgrade,
+  demo = false,
   disabled = false,
   onNotice,
   onError
@@ -55,6 +60,7 @@ export function DataExportButton({
   const [format, setFormat] = useState<ExportFormat>("csv");
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const demoLocked = demo;
 
   useEffect(() => {
     if (!open) return;
@@ -88,7 +94,7 @@ export function DataExportButton({
   }
 
   async function handleExport() {
-    if (busy || formatLockedFor(format, plan)) return;
+    if (busy || formatLockedFor(format, plan) || demoLocked) return;
     setBusy(true);
     try {
       const data = snapshot();
@@ -98,15 +104,17 @@ export function DataExportButton({
         const checking: CheckingReportAccount[] = data.account.account_type === "checking"
           ? [{
               account: data.account,
-              balance: data.dashboard.cash_value.amount,
-              currency: data.dashboard.cash_value.currency,
+              // The account's own balance: a checking dashboard's cash figure can be 0.
+              balance: data.account.balance_current?.amount ?? data.dashboard.cash_value.amount,
+              currency: data.account.balance_current?.currency ?? data.dashboard.cash_value.currency,
               transactions: data.transactions,
               statements: await fetchCheckingStatements(data.account.id)
             }]
           : [];
         const report = addAIAnalysisToReport(buildPortfolioReport(data.dashboard, {
           accountLabel: formatAccountLabel(data.account),
-          checkingAccounts: checking
+          checkingAccounts: checking,
+          theme: currentReportTheme()
         }), selectedAnalysis);
         if (format === "ai-email") {
           const result = await sendPortfolioReportEmail({ subject: report.emailSubject, htmlBody: report.html, textBody: report.plainText });
@@ -142,6 +150,7 @@ export function DataExportButton({
         }, null, 2), "application/json;charset=utf-8");
         onNotice?.("JSON export downloaded.");
       }
+      trackAnalyticsEvent("report_exported");
       setOpen(false);
     } catch (error) {
       onError?.(error instanceof Error ? error.message : "The export could not be created.");
@@ -173,14 +182,19 @@ export function DataExportButton({
             Format
             <select className="mt-1 w-full border border-ink-200 bg-white px-2 py-2 text-sm font-normal normal-case tracking-normal text-ink-900" value={format} onChange={(event) => setFormat(event.target.value as ExportFormat)}>
               <option value="pdf">PDF (print / save as PDF)</option>
-              <option value="excel">Excel (.xlsx){formatLockedFor("excel", plan) ? " · Pro" : ""}</option>
+              <option value="excel">Excel (.xlsx){!demo && formatLockedFor("excel", plan) ? " · Pro" : ""}</option>
               <option value="ai-report">Emerald AI report (.html)</option>
-              <option value="ai-email">Email Emerald AI report{formatLockedFor("ai-email", plan) ? " · Plus" : ""}</option>
+              <option value="ai-email">Email Emerald AI report{!demo && formatLockedFor("ai-email", plan) ? " · Plus" : ""}</option>
               <option value="csv">CSV</option>
               <option value="json">JSON</option>
             </select>
           </label>
-          {formatLockedFor(format, plan) ? (
+          {demoLocked ? (
+            <div className="export-upgrade border border-ink-200 bg-ink-50 p-3 text-sm text-ink-700">
+              <p>Downloads and emailed reports are turned off in the demo. Create a free account to export your own data in any of these formats.</p>
+              <a className="ui-active mt-2 block w-full px-3 py-2 text-center text-sm font-semibold" href="/sign-up">Create a free account</a>
+            </div>
+          ) : formatLockedFor(format, plan) ? (
             <div className="export-upgrade border border-ink-200 bg-ink-50 p-3 text-sm text-ink-700">
               <p>
                 {format === "excel"
@@ -211,6 +225,7 @@ function download(fileName: string, contents: string, mimeType: string) {
 }
 
 function downloadBlob(fileName: string, blob: Blob) {
+  if (isDemoMode()) return; // Downloads are switched off in the public demo.
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

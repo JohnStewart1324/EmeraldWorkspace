@@ -1,9 +1,13 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 import hashlib
+import ipaddress
+import re
 import hmac
 from typing import Any, Literal
 
 import boto3
+import jwt
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
@@ -13,12 +17,30 @@ from sqlalchemy.orm import Session
 from app.core.authentication import CurrentUser, get_current_user, is_configured_admin, require_admin_user
 from app.core.config import Settings, get_settings
 from app.infrastructure.database import engine
-from app.infrastructure.models import AnalyticsEventModel, SubscriptionModel
+from app.infrastructure.models import AnalyticsEventModel, ImportFileModel, SubscriptionModel, UserLoginModel
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 analytics_router = APIRouter(prefix="/analytics", tags=["analytics"])
-ALLOWED_EVENTS = {"page_view", "sign_in_started", "sign_in_completed", "sign_up_started", "sign_up_completed", "import_completed", "report_exported", "admin_viewed"}
+activity_router = APIRouter(prefix="/activity", tags=["activity"])
+# "Today" on the admin dashboard follows the operator's time zone.
+ADMIN_TIME_ZONE = ZoneInfo("America/Los_Angeles")
+# Events the public endpoint accepts. Sign-ins, sign-ups and imports are counted
+# on the server from authenticated records, so visitors cannot inflate them.
+ALLOWED_EVENTS = {"page_view", "sign_in_started", "sign_up_started", "report_exported", "admin_viewed"}
 ANALYTICS_RETENTION_DAYS = 365 * 5
+# Visitor counts start here: earlier records hashed the gateway's address and
+# included bots, so they cannot tell people apart.
+VISITOR_COUNT_START = datetime(2026, 11, 19, 16, 15, tzinfo=UTC)
+# Search engines, ad reviewers and link previews run the page like a browser.
+BOT_USER_AGENT = re.compile(
+    r"bot|crawl|spider|slurp|preview|scan|monitor|headless|lighthouse|pagespeed|"
+    r"facebookexternalhit|embedly|quora link|whatsapp|telegram|discord|skype|"
+    r"python|curl|wget|httpclient|okhttp|go-http|java/|node-fetch|axios|postman|"
+    r"phantom|selenium|puppeteer|playwright|chrome-lighthouse|google-inspectiontool|"
+    r"adsbot|mediapartners|feedfetcher|apis-google|bingpreview|yandex|baidu|duckduck|petal|"
+    r"semrush|ahrefs|mj12|dotbot|bytespider|gptbot|claude|perplexity|ccbot|amazonbot|applebot",
+    re.IGNORECASE,
+)
 
 
 class AnalyticsEventRequest(BaseModel):
@@ -101,9 +123,38 @@ def _stripe_price_amounts(settings: Settings) -> dict[tuple[str, str], float]:
     return amounts
 
 
-def _visitor_ip_hash(request: Request, settings: Settings) -> str | None:
+def _visitor_ip(request: Request) -> str:
+    # The API gateway overwrites x-client-ip with the caller's real address, so
+    # visitors cannot set it. Behind the gateway, x-forwarded-for holds the
+    # gateway's own address, which made every visitor look the same.
+    client_ip = request.headers.get("x-client-ip", "").strip()
+    if client_ip:
+        return client_ip
     forwarded = request.headers.get("x-forwarded-for", "")
-    ip_address = forwarded.split(",", 1)[0].strip() if forwarded else (request.client.host if request.client else "")
+    return forwarded.split(",", 1)[0].strip() if forwarded else (request.client.host if request.client else "")
+
+
+def is_bot_user_agent(user_agent: str) -> bool:
+    return not user_agent.strip() or bool(BOT_USER_AGENT.search(user_agent))
+
+
+def visitor_network(ip_text: str) -> str:
+    """Phones and home networks rotate IPv6 addresses within one /64 network, so
+    one device would otherwise count as many visitors."""
+    try:
+        address = ipaddress.ip_address(ip_text)
+    except ValueError:
+        return ip_text
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return str(address)
+
+
+def _visitor_ip_hash(request: Request, settings: Settings) -> str | None:
+    raw_ip = _visitor_ip(request)
+    ip_address = visitor_network(raw_ip) if raw_ip else ""
     if not ip_address:
         return None
     return hmac.new(settings.resolved_app_secret_key.encode("utf-8"), ip_address.encode("utf-8"), hashlib.sha256).hexdigest()
@@ -112,12 +163,69 @@ def _visitor_ip_hash(request: Request, settings: Settings) -> str | None:
 @analytics_router.post("/events", status_code=202)
 def record_analytics_event(request: Request, event: AnalyticsEventRequest, settings: Settings = Depends(get_settings)) -> dict[str, bool]:
     # Deliberately unauthenticated: this records public landing-page activity.
+    if is_bot_user_agent(request.headers.get("user-agent", "")):
+        return {"accepted": True}
     with Session(bind=engine, autoflush=False) as session:
         cutoff = datetime.now(UTC) - timedelta(days=ANALYTICS_RETENTION_DAYS)
         session.execute(delete(AnalyticsEventModel).where(AnalyticsEventModel.created_at < cutoff))
         session.add(AnalyticsEventModel(**event.model_dump(), ip_hash=_visitor_ip_hash(request, settings)))
         session.commit()
     return {"accepted": True}
+
+
+def owner_id_for_subject(settings: Settings, subject: str) -> str:
+    """The owner id get_current_user derives from a Cognito user's sub."""
+    return "oidc:" + hashlib.sha256(f"{settings.oidc_issuer}\0{subject}".encode()).hexdigest()
+
+
+def _sign_in_marker(request: Request, owner_id: str) -> str | None:
+    """One id per actual sign-in: the ID token's auth_time stays the same across refreshes."""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return None
+    try:
+        # get_current_user has already verified this token; only read auth_time here.
+        claims = jwt.decode(header[7:].strip(), options={"verify_signature": False})
+    except jwt.PyJWTError:
+        return None
+    auth_time = claims.get("auth_time")
+    if not isinstance(auth_time, int | float):
+        return None
+    digest = hashlib.sha256(f"{owner_id}:{int(auth_time)}".encode()).hexdigest()
+    return f"signin-{digest[:48]}"
+
+
+@activity_router.post("/login", status_code=204)
+def record_login(
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Called once when a signed-in person opens the app; feeds the admin dashboard."""
+    if user.local:
+        return None
+    now = datetime.now(UTC)
+    marker = _sign_in_marker(request, user.owner_id)
+    with Session(bind=engine, autoflush=False) as session:
+        # Count each real sign-in once, however many tabs or reloads follow it.
+        if marker and not session.scalar(
+            select(AnalyticsEventModel.id).where(
+                AnalyticsEventModel.event_name == "sign_in_completed",
+                AnalyticsEventModel.session_id == marker,
+            ).limit(1)
+        ):
+            session.add(AnalyticsEventModel(
+                event_name="sign_in_completed", path="/", session_id=marker,
+                ip_hash=_visitor_ip_hash(request, settings),
+            ))
+        row = session.get(UserLoginModel, user.owner_id)
+        if row is None:
+            session.add(UserLoginModel(owner_id=user.owner_id, first_login_at=now, last_login_at=now, login_count=1))
+        else:
+            row.last_login_at = now
+            row.login_count = (row.login_count or 0) + 1
+        session.commit()
+    return None
 
 
 @router.get("/me")
@@ -146,13 +254,24 @@ def get_analytics_summary(
         page_counts = session.execute(select(AnalyticsEventModel.path, func.count()).where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name == "page_view").group_by(AnalyticsEventModel.path).order_by(func.count().desc()).limit(10)).all()
         daily_counts = session.execute(select(func.date(AnalyticsEventModel.created_at), func.count()).where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name == "page_view").group_by(func.date(AnalyticsEventModel.created_at)).order_by(func.date(AnalyticsEventModel.created_at))).all()
         visitors = session.scalar(select(func.count(distinct(AnalyticsEventModel.session_id))).where(AnalyticsEventModel.created_at >= start)) or 0
-        unique_ips = session.scalar(select(func.count(distinct(AnalyticsEventModel.ip_hash))).where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name == "page_view", AnalyticsEventModel.ip_hash.is_not(None))) or 0
+        unique_ips = session.scalar(select(func.count(distinct(AnalyticsEventModel.ip_hash))).where(AnalyticsEventModel.created_at >= max(start, VISITOR_COUNT_START), AnalyticsEventModel.event_name == "page_view", AnalyticsEventModel.ip_hash.is_not(None))) or 0
+        all_time_visitors = session.scalar(select(func.count(distinct(AnalyticsEventModel.ip_hash))).where(AnalyticsEventModel.created_at >= VISITOR_COUNT_START, AnalyticsEventModel.event_name == "page_view", AnalyticsEventModel.ip_hash.is_not(None))) or 0
+        today_start = datetime.now(ADMIN_TIME_ZONE).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+        imports = session.scalar(select(func.count()).select_from(ImportFileModel).where(ImportFileModel.imported_at >= start, ImportFileModel.status == "imported")) or 0
+        active_users = session.scalar(select(func.count()).select_from(UserLoginModel).where(UserLoginModel.last_login_at >= start)) or 0
+        logins_today = session.scalar(select(func.count()).select_from(UserLoginModel).where(UserLoginModel.last_login_at >= today_start)) or 0
+        last_logins = {owner_id: (last, count) for owner_id, last, count in session.execute(select(UserLoginModel.owner_id, UserLoginModel.last_login_at, UserLoginModel.login_count)).all()}
         subscription_rows = session.execute(
             select(SubscriptionModel.plan_id, SubscriptionModel.interval, func.count())
             .where(SubscriptionModel.status.in_({"active", "trialing"}), SubscriptionModel.plan_id.in_({"plus", "pro"}))
             .group_by(SubscriptionModel.plan_id, SubscriptionModel.interval)
         ).all()
     users = _list_cognito_users(settings)
+    signups = sum(1 for user in users if isinstance(user.get("created_at"), datetime) and user["created_at"] >= start)
+    for user in users:
+        login = last_logins.get(owner_id_for_subject(settings, user["sub"])) if user.get("sub") else None
+        user["last_login_at"] = login[0] if login else None
+        user["login_count"] = login[1] if login else 0
     price_amounts = _stripe_price_amounts(settings)
     plan_counts = {"plus": 0, "pro": 0}
     monthly_revenue = {"plus": 0.0, "pro": 0.0}
@@ -165,7 +284,8 @@ def get_analytics_summary(
     total_monthly_revenue = sum(monthly_revenue.values())
     return {
         "site_id": "emeraldworkspace.com", "period": period, "user_count": len(users), "users": users,
-        "metrics": {"visitors": visitors, "unique_ips": unique_ips, "pageviews": event_counts.get("page_view", 0), "events": len(events), "signups": event_counts.get("sign_up_completed", 0), "signins": event_counts.get("sign_in_completed", 0), "imports": event_counts.get("import_completed", 0), "exports": event_counts.get("report_exported", 0)},
+        "visitor_count_start": VISITOR_COUNT_START.isoformat(),
+        "metrics": {"visitors": visitors, "unique_ips": unique_ips, "all_time_visitors": all_time_visitors, "logins_today": logins_today, "pageviews": event_counts.get("page_view", 0), "events": len(events), "signups": signups, "signins": event_counts.get("sign_in_completed", 0), "active_users": active_users, "imports": imports, "exports": event_counts.get("report_exported", 0)},
         "subscriptions": {"plus": plan_counts["plus"], "pro": plan_counts["pro"]},
         "revenue": {"currency": "USD", "monthly_recurring": round(total_monthly_revenue, 2), "annualized": round(total_monthly_revenue * 12, 2), "by_plan": {"plus": round(monthly_revenue["plus"], 2), "pro": round(monthly_revenue["pro"], 2)}, "basis": "Active Stripe subscriptions; annual plans normalized to a monthly equivalent."},
         "event_counts": [{"event": key, "count": value} for key, value in sorted(event_counts.items(), key=lambda item: item[1], reverse=True)],

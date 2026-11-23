@@ -5,10 +5,55 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#071712" />
     <meta name="color-scheme" content="dark" />
-    <meta name="description" content="Emerald Workspace brings your investment, spending, and cash accounts together in one clear portfolio workspace." />
-    <meta property="og:title" content="Emerald Portfolio Workspace — Portfolio clarity" />
-    <meta property="og:description" content="Bring your investment, spending, and cash accounts together in one clear portfolio workspace." />
+    <meta name="description" content="Emerald Workspace is a private portfolio and budget tracker. See investments, checking, savings and spending in one place, with or without linking your bank. Free to start." />
+    <meta name="application-name" content="Emerald Workspace" />
+    <meta property="og:site_name" content="Emerald Workspace" />
+    <meta property="og:title" content="Emerald Workspace — Private Portfolio and Budget Tracker" />
+    <meta property="og:description" content="See investments, checking, savings and spending in one private workspace. Free to start." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.emeraldworkspace.com/" />
+    <meta property="og:image" content="https://www.emeraldworkspace.com/emerald-favicon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Emerald Workspace — Private Portfolio and Budget Tracker" />
+    <meta name="twitter:description" content="See investments, checking, savings and spending in one private workspace. Free to start." />
+    <!-- Structured data: tells search engines the brand, logo and site name. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://www.emeraldworkspace.com/#organization",
+            "name": "Emerald Workspace",
+            "alternateName": ["Emerald", "emeraldworkspace"],
+            "url": "https://www.emeraldworkspace.com/",
+            "logo": "https://www.emeraldworkspace.com/emerald-favicon-512.png",
+            "email": "emeraldworkspacehelp@gmail.com"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://www.emeraldworkspace.com/#website",
+            "name": "Emerald Workspace",
+            "alternateName": "Emerald",
+            "url": "https://www.emeraldworkspace.com/",
+            "publisher": { "@id": "https://www.emeraldworkspace.com/#organization" }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Emerald Workspace",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Web, iOS, Android",
+            "url": "https://www.emeraldworkspace.com/",
+            "publisher": { "@id": "https://www.emeraldworkspace.com/#organization" },
+            "offers": [
+              { "@type": "Offer", "name": "Basic", "price": "0", "priceCurrency": "USD" },
+              { "@type": "Offer", "name": "Plus", "price": "9.99", "priceCurrency": "USD" },
+              { "@type": "Offer", "name": "Pro", "price": "19.99", "priceCurrency": "USD" }
+            ]
+          }
+        ]
+      }
+    </script>
     <!-- Light-tile icons. Search engines use the PNG/ICO, browsers the SVG.
          Regenerate the raster files with scripts/build-favicons.py. -->
     <link rel="icon" type="image/png" sizes="48x48" href="/emerald-favicon-48.png?v=4" />
@@ -26,7 +71,7 @@
     <link rel="canonical" href="https://www.emeraldworkspace.com/" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <title>Emerald Portfolio Workspace — Portfolio clarity</title>
+    <title>Emerald Workspace — Private Portfolio and Budget Tracker</title>
   </head>
   <body>
     <div id="root"></div>

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -7,8 +8,11 @@ from decimal import Decimal
 from uuid import UUID
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.market_calendar import current_session, is_trading_day
+from app.core.ttl_cache import SingleFlightCache
+from app.infrastructure.market_data.price_store import quote_is_fresh, shared_price_store
 from app.domain.common import Money
 from app.domain.portfolio.entities import Holding, is_cash_equivalent
 from app.infrastructure.market_data.yahoo_finance import (
@@ -20,9 +24,31 @@ from app.infrastructure.market_data.yahoo_finance import (
     normalize_market_symbol,
 )
 
+logger = logging.getLogger(__name__)
 _CENTS = Decimal("0.01")
 # Market data failures that mean "no quote for this symbol right now".
 _QUOTE_ERRORS = (MarketDataUnavailableError, httpx.HTTPError, ValueError, KeyError, TypeError)
+
+
+QUOTE_CACHE_SECONDS = 60.0
+
+
+class QuoteCache(SingleFlightCache):
+    """Keeps each symbol's quote for a minute and lets one request fetch it.
+
+    Prices are public and the same for every user, so one cache serves all of
+    them: without it every dashboard load waited seconds on Yahoo for every
+    holding, and many users at once got Yahoo throttling. A miss is cached too,
+    so an unknown symbol is not retried on every request.
+    """
+
+    def __init__(self, ttl_seconds: float = QUOTE_CACHE_SECONDS) -> None:
+        super().__init__(ttl_seconds, on_error=_QUOTE_ERRORS)
+
+
+# Shared by every request in this server process (live Yahoo prices only;
+# tests that pass their own provider get a private cache).
+_SHARED_QUOTE_CACHE = QuoteCache()
 
 
 @dataclass(frozen=True)
@@ -82,6 +108,10 @@ class DailyGainService:
 
     def __init__(self, provider: YahooFinanceProvider | None = None) -> None:
         self._provider = provider or YahooFinanceProvider()
+        self._quote_cache = _SHARED_QUOTE_CACHE if provider is None else QuoteCache(ttl_seconds=0)
+        # Live prices are read from the database (kept current by the scheduled
+        # refresher); tests that pass their own provider skip the database.
+        self._price_store = shared_price_store() if provider is None else None
 
     def summarize(
         self,
@@ -208,21 +238,65 @@ class DailyGainService:
             return {}
 
         quotes: dict[str, _DailyQuote] = {}
-        with ThreadPoolExecutor(max_workers=min(8, len(symbols))) as executor:
+        missing = dict(symbols)
+        if self._price_store is not None:
+            try:
+                stored = self._price_store.quotes(symbols.items())
+            except SQLAlchemyError:
+                # Stored prices are a speed-up; fetch live if they can't be read.
+                logger.warning("Stored quotes could not be read", exc_info=True)
+                stored = {}
+            for symbol, is_fund in symbols.items():
+                row = stored.get((symbol, is_fund))
+                if row is not None and quote_is_fresh(row.fetched_at):
+                    quotes[symbol] = _DailyQuote(
+                        current_price=row.current_price, session=row.session, prior_close=row.prior_close
+                    )
+                    missing.pop(symbol, None)
+        if not missing:
+            return quotes
+        with ThreadPoolExecutor(max_workers=min(8, len(missing))) as executor:
             futures = {
-                executor.submit(self._fetch_quote, symbol, is_fund): symbol
-                for symbol, is_fund in symbols.items()
+                executor.submit(self._cached_quote, symbol, is_fund): symbol
+                for symbol, is_fund in missing.items()
             }
             for future in as_completed(futures):
                 try:
                     quote = future.result()
                 except _QUOTE_ERRORS:
                     # One unpriceable symbol (delisted, private, unknown to
-                    # Yahoo) must never take down the whole dashboard.
+                    # the provider) must never take down the whole dashboard.
                     continue
                 if quote is not None:
                     quotes[futures[future]] = quote
         return quotes
+
+    def _cached_quote(self, symbol: str, daily_only: bool = False) -> _DailyQuote | None:
+        return self._quote_cache.get_or_fetch(
+            (symbol, daily_only), lambda: self._fetch_and_store_quote(symbol, daily_only)
+        )
+
+    def _fetch_and_store_quote(self, symbol: str, daily_only: bool = False) -> _DailyQuote | None:
+        quote = self._fetch_quote(symbol, daily_only)
+        if quote is not None and self._price_store is not None:
+            try:
+                self._price_store.save_quote(
+                    symbol, daily_only, quote.current_price, quote.session, quote.prior_close
+                )
+            except SQLAlchemyError:
+                logger.warning("A quote could not be stored", exc_info=True)
+        return quote
+
+    def refresh_quotes(self, symbols: dict[str, bool]) -> int:
+        """Fetch and store current quotes for these symbols (used by the scheduler)."""
+        refreshed = 0
+        for symbol, daily_only in symbols.items():
+            try:
+                if self._fetch_and_store_quote(symbol, daily_only) is not None:
+                    refreshed += 1
+            except _QUOTE_ERRORS:
+                continue
+        return refreshed
 
     def _fetch_quote(self, symbol: str, daily_only: bool = False) -> _DailyQuote | None:
         fetch_intraday = getattr(self._provider, "fetch_intraday_security", None)

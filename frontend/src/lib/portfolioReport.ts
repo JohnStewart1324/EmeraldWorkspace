@@ -1,3 +1,4 @@
+import { isDemoMode } from "./demoMode";
 import { formatAccountLabel } from "./accounts";
 import { categorySpending, resolvedCheckingCategory } from "./checkingActivity";
 import { formatDate, formatMoney, formatPercent, formatQuantity } from "./format";
@@ -127,6 +128,8 @@ export function buildPortfolioReport(
     accountLabel?: string | null;
     now?: Date;
     checkingAccounts?: CheckingReportAccount[];
+    /** Matches the app: emerald on white, or emerald on near-black. */
+    theme?: ReportTheme;
   } = {}
 ): PortfolioReport {
   const now = options.now ?? new Date();
@@ -143,7 +146,9 @@ export function buildPortfolioReport(
         : "Checking"
       : null
   ].filter(Boolean);
-  const scope = scopeParts.join(" + ") || "Your accounts";
+  // A checking account can arrive both as the selected account and as the
+  // checking section; name it once.
+  const scope = [...new Set(scopeParts)].join(" + ") || "Your accounts";
   const generatedAt = now.toLocaleString("en-US", {
     dateStyle: "medium",
     timeStyle: "short"
@@ -399,26 +404,34 @@ export function buildPortfolioReport(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(title)}</title>
   <style>
-    :root { color-scheme: light; }
-    body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: #1c160c; background: #f7f1e4; }
+    ${reportThemeCss(options.theme ?? "light")}
+    body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--page); line-height: 1.5; }
     .page { max-width: 960px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
-    header { border-bottom: 1px solid #d4b56a; padding-bottom: 1rem; margin-bottom: 1.5rem; }
-    .brand { letter-spacing: .18em; text-transform: uppercase; font-size: 12px; color: #8a6a2e; }
-    h1 { font-size: 1.85rem; margin: .35rem 0 .25rem; color: #2a210f; }
-    h2 { font-size: 1.15rem; margin: 1.75rem 0 .75rem; color: #2a210f; }
-    h3 { font-size: 1rem; margin: 1.25rem 0 .55rem; color: #5c4824; }
-    .meta { color: #6b5a3a; font-size: .95rem; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    .brand { display: inline-flex; align-items: center; gap: .45rem; letter-spacing: .18em; text-transform: uppercase; font-size: 12px; font-weight: 700; color: var(--accent); }
+    .brand::before { content: ""; width: .55rem; height: .55rem; border-radius: 2px; background: var(--accent); transform: rotate(45deg); }
+    h1, h2 { font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; color: var(--heading); }
+    h1 { font-size: 2rem; line-height: 1.15; margin: .4rem 0 .3rem; }
+    h2 { font-size: 1.35rem; margin: 1.9rem 0 .75rem; }
+    h3 { font-size: 1rem; margin: 1.25rem 0 .55rem; color: var(--subheading); }
+    .meta { color: var(--muted); font-size: .92rem; }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .75rem; margin: 1.25rem 0 1.75rem; }
-    .card { background: #fffaf0; border: 1px solid #e2c888; border-radius: 8px; padding: .85rem 1rem; }
-    .card span { display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #8a6a2e; }
-    .card strong { display: block; margin-top: .35rem; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-    table { width: 100%; border-collapse: collapse; background: #fffaf0; border: 1px solid #e2c888; border-radius: 8px; overflow: hidden; margin-bottom: .35rem; }
-    th, td { padding: .55rem .65rem; border-bottom: 1px solid #efdfb8; text-align: left; font-size: .92rem; }
-    th { background: #f0e2c0; color: #5c4824; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; }
-    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: .85rem 1rem; box-shadow: var(--shadow); }
+    .card span { display: block; font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .card strong { display: block; margin-top: .35rem; font-size: 1.1rem; color: var(--heading); font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: .35rem; }
+    th, td { padding: .55rem .7rem; border-bottom: 1px solid var(--rule); text-align: left; font-size: .9rem; }
+    th { background: var(--table-head); color: var(--subheading); font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     tr:last-child td { border-bottom: 0; }
-    footer { margin-top: 2rem; color: #6b5a3a; font-size: .85rem; }
-    @media print { body { background: white; } .page { padding: 0; } }
+    .ai-insights { margin-top: 2rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; padding: .25rem 1.25rem 1rem; background: var(--surface); }
+    .ai-insights li { margin: .3rem 0; }
+    a { color: var(--accent); }
+    footer { margin-top: 2rem; color: var(--muted); font-size: .85rem; }
+    @media print {
+      ${reportThemeCss("light")}
+      body { background: white; } .page { padding: 0; } .card, table { box-shadow: none; }
+    }
   </style>
 </head>
 <body>
@@ -465,7 +478,26 @@ export function buildPortfolioReport(
   };
 }
 
+export type ReportTheme = "light" | "dark";
+
+// The app's emerald palettes: white surfaces in light mode, deep green-black in dark.
+const REPORT_THEMES: Record<ReportTheme, string> = {
+  light: "color-scheme: light; --page: #f3f8f5; --surface: #ffffff; --table-head: #e6f3ec; --border: #c5ded0; --rule: #e3efe8; --text: #173326; --heading: #0d3b28; --subheading: #2f6f52; --muted: #4c7563; --accent: #13734e; --shadow: 0 1px 2px #164b3214;",
+  dark: "color-scheme: dark; --page: #08130e; --surface: #0f2219; --table-head: #143024; --border: #24473a; --rule: #1b3a2d; --text: #dcefe4; --heading: #effaf4; --subheading: #9fd3b6; --muted: #93b8a5; --accent: #5fd39a; --shadow: 0 1px 2px #0006;"
+};
+
+function reportThemeCss(theme: ReportTheme) {
+  return `:root { ${REPORT_THEMES[theme]} }`;
+}
+
+/** The theme the person is using in the app right now. */
+export function currentReportTheme(): ReportTheme {
+  if (typeof document === "undefined") return "light";
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
 export function downloadTextFile(fileName: string, contents: string, mimeType: string) {
+  if (isDemoMode()) return; // Downloads are switched off in the public demo.
   const blob = new Blob([contents], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");

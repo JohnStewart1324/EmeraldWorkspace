@@ -38,7 +38,7 @@ def _serialize(record: PrivacyRequestModel) -> dict[str, object]:
 @router.post("/requests", status_code=status.HTTP_201_CREATED)
 def create_privacy_request(
     request: PrivacyRequestCreate,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> dict[str, object]:
     cutoff = datetime.now(UTC) - timedelta(days=PRIVACY_REQUEST_RETENTION_DAYS)
@@ -88,7 +88,7 @@ def create_privacy_request(
 
 @router.get("/requests")
 def list_privacy_requests(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
 ) -> dict[str, list[dict[str, object]]]:
     cutoff = datetime.now(UTC) - timedelta(days=PRIVACY_REQUEST_RETENTION_DAYS)

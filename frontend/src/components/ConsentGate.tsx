@@ -65,7 +65,7 @@ export function ConsentGate({ onSignOut }: { onSignOut: () => void }) {
         </ul>
         <label className="consent-gate-check">
           <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
-          <span>I have read and agree to the {documents.map((type) => LABELS[type]).join(" and ")}.</span>
+          <span>I confirm I am 18 or older, and I have read and agree to the {documents.map((type) => LABELS[type]).join(" and ")}.</span>
         </label>
         {error ? <p className="consent-gate-error" role="alert">{error}</p> : null}
         <div className="consent-gate-actions">

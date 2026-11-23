@@ -189,7 +189,7 @@ def _checkout_session_params(
 
 @router.get("/subscription")
 def get_subscription(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
@@ -235,7 +235,7 @@ def _plan_usage(session: Session, user: CurrentUser, plan_id: str) -> dict[str, 
 @router.post("/checkout")
 def create_checkout_session(
     request: CheckoutRequest,
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
@@ -266,7 +266,7 @@ def create_checkout_session(
 
 @router.post("/portal")
 def create_portal_session(
-    session: Session = Depends(get_db_session),
+    session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:

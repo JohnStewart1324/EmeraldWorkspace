@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildPortfolioReport, truncateForMailto } from "./portfolioReport";
 import type { Account, PortfolioDashboard } from "../types/portfolio";
+import { formatAccountLabel } from "./accounts";
 
 const money = (amount: number) => ({ amount, currency: "USD" });
 
@@ -157,5 +158,23 @@ describe("portfolioReport", () => {
     const truncated = truncateForMailto(body, 100);
     expect(truncated.length).toBeLessThanOrEqual(100);
     expect(truncated).toContain("Download in Emerald");
+  });
+
+  it("uses the app's light or dark emerald theme", () => {
+    const light = buildPortfolioReport(sampleDashboard, { theme: "light" }).html;
+    const dark = buildPortfolioReport(sampleDashboard, { theme: "dark" }).html;
+    expect(light).toContain("color-scheme: light; --page: #f3f8f5");
+    expect(dark).toContain("color-scheme: dark; --page: #08130e");
+    // Printing always uses the light theme.
+    expect(dark).toMatch(/@media print \{\s*:root \{ color-scheme: light;/);
+    expect(buildPortfolioReport(sampleDashboard).html).toContain("color-scheme: light;");
+  });
+
+  it("names a checking account once when it is both the selection and the checking section", () => {
+    const report = buildPortfolioReport(sampleDashboard, {
+      accountLabel: formatAccountLabel(checkingAccount),
+      checkingAccounts: [{ account: checkingAccount, balance: 1200, currency: "USD", transactions: [], statements: [] }]
+    });
+    expect(report.title.split(formatAccountLabel(checkingAccount)).length - 1).toBe(1);
   });
 });

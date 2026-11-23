@@ -3,7 +3,14 @@ import { LockKeyhole, MessageCircle, Send, Sparkles, X } from "lucide-react";
 import { chatWithEmeraldAI, fetchBillingSubscription, getErrorMessage } from "../lib/api";
 import type { BudgetAIContext } from "./BudgetingPanel";
 
-type Props = { accountId: string | null; disabled?: boolean; plan?: "basic" | "plus" | "pro"; budgetProvider?: () => BudgetAIContext };
+type Props = {
+  accountId: string | null;
+  disabled?: boolean;
+  plan?: "basic" | "plus" | "pro";
+  budgetProvider?: () => BudgetAIContext;
+  /** The public demo shows the chat but keeps it switched off. */
+  demo?: boolean;
+};
 type Visual = {
   kind: "summary" | "metric" | "bar" | "warning" | "tip";
   title: string;
@@ -39,7 +46,8 @@ function clampChatSize(size: ChatSize): ChatSize {
 const DAILY_PROMPTS: Record<string, number> = { plus: 20, pro: 100 };
 const FREE_PROMPTS = 3;
 
-export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", budgetProvider }: Props) {
+export function EmeraldAIChat({ accountId, disabled: disabledProp = false, plan = "basic", budgetProvider, demo = false }: Props) {
+  const disabled = disabledProp || demo;
   const dailyLimit = DAILY_PROMPTS[plan] ?? null;
   const paid = dailyLimit !== null;
   const [open, setOpen] = useState(false);
@@ -165,7 +173,13 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
             <button className="icon-button" type="button" onClick={() => setOpen(false)} aria-label="Close Emerald AI"><X size={17} /></button>
           </header>
           <div className="emerald-chat-messages" aria-live="polite">
-            {messages.length === 0 ? <p className="emerald-chat-empty">Ask about diversification, concentration, cash exposure, gains, or your imported data.</p> : null}
+            {demo ? (
+              <div className="emerald-chat-demo-note">
+                <LockKeyhole size={16} aria-hidden="true" />
+                <p><strong>Emerald AI is turned off in the demo.</strong> With a free account it answers questions about your own imported portfolio, such as diversification, concentration, cash exposure and gains.</p>
+                <a href="/sign-up">Create a free account</a>
+              </div>
+            ) : messages.length === 0 ? <p className="emerald-chat-empty">Ask about diversification, concentration, cash exposure, gains, or your imported data.</p> : null}
             {messages.map((item, index) => (
               <div className={`emerald-chat-message emerald-chat-message-${item.role}`} key={`${item.role}-${index}`}>
                 <p className="emerald-chat-message-copy">{item.content}</p>
@@ -203,9 +217,9 @@ export function EmeraldAIChat({ accountId, disabled = false, plan = "basic", bud
             </div>
           ) : null}
           <div className="emerald-chat-footer">
-            <span className="emerald-chat-quota">{locked ? <LockKeyhole size={13} /> : null}{locked ? (paid ? "Daily limit reached" : "Upgrade required") : paid ? `${remaining} Emerald AI prompt${remaining === 1 ? "" : "s"} remaining today` : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</span>
+            <span className="emerald-chat-quota">{demo ? <><LockKeyhole size={13} />Off in the demo</> : <>{locked ? <LockKeyhole size={13} /> : null}{locked ? (paid ? "Daily limit reached" : "Upgrade required") : paid ? `${remaining} Emerald AI prompt${remaining === 1 ? "" : "s"} remaining today` : `${remaining} free prompt${remaining === 1 ? "" : "s"} remaining`}</>}</span>
             <form className="emerald-chat-composer" onSubmit={submit}>
-              <input data-keep-caret value={message} onChange={(event) => setMessage(event.target.value)} disabled={disabled || loading || locked} maxLength={1200} placeholder={disabled ? "Import portfolio data first" : "Ask Emerald AI…"} aria-label="Message Emerald AI" />
+              <input data-keep-caret value={message} onChange={(event) => setMessage(event.target.value)} disabled={disabled || loading || locked} maxLength={1200} placeholder={demo ? "Emerald AI is off in the demo" : disabled ? "Import portfolio data first" : "Ask Emerald AI…"} aria-label="Message Emerald AI" />
               <button className="command-button" type="submit" disabled={disabled || loading || locked || !message.trim()} aria-label="Send message"><Send size={16} /></button>
             </form>
           </div>

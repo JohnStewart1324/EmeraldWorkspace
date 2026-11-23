@@ -1,6 +1,7 @@
-import { Mail, MapPin, Phone } from "lucide-react";
+import { Mail, Phone } from "lucide-react";
 import { EmeraldMark } from "./EmeraldMark";
-import { MAILING_ADDRESS, OPERATOR_NAME, SUPPORT_EMAIL, SUPPORT_PHONE } from "../lib/contact";
+import { OPERATOR_NAME, SUPPORT_EMAIL, SUPPORT_PHONE } from "../lib/contact";
+import { openPrivacyChoices } from "../lib/adTracking";
 
 /** The footer at the bottom of every page: links plus how to contact Emerald. */
 export function SiteFooter({ className = "" }: { className?: string }) {
@@ -15,6 +16,15 @@ export function SiteFooter({ className = "" }: { className?: string }) {
         <a href="/terms">Terms</a>
         <a href="/privacy">Privacy</a>
         <a href="/cookies">Cookies</a>
+        <a
+          href="/privacy"
+          onClick={(event) => {
+            event.preventDefault();
+            openPrivacyChoices();
+          }}
+        >
+          Do Not Sell or Share My Personal Information
+        </a>
         <a href="/legal/emerald-workspace-data-retention-and-disposal-policy.pdf">Data Retention</a>
         <a href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
       </nav>
@@ -23,7 +33,6 @@ export function SiteFooter({ className = "" }: { className?: string }) {
         {SUPPORT_PHONE ? (
           <a href={`tel:${SUPPORT_PHONE.replace(/[^\d+]/g, "")}`}><Phone size={13} aria-hidden="true" />{SUPPORT_PHONE}</a>
         ) : null}
-        <span><MapPin size={13} aria-hidden="true" />{MAILING_ADDRESS}</span>
         <small>© 2026 Emerald Workspace · Operated by {OPERATOR_NAME}</small>
       </address>
     </footer>

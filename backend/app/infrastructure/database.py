@@ -1,4 +1,6 @@
 from collections.abc import Generator
+import logging
+import time
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
@@ -7,6 +9,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from app.core.config import get_settings
+
+
+logger = logging.getLogger(__name__)
+# Any constant works: it names the lock every server process takes while
+# migrating, so several processes or machines never migrate at the same time.
+MIGRATION_LOCK_ID = 727_010_031
 
 
 class Base(DeclarativeBase):
@@ -82,22 +90,33 @@ def _run_postgres_migrations() -> None:
         "sqlalchemy.url", DATABASE_URL.replace("%", "%%")
     )
 
-    tables = set(inspect(engine).get_table_names())
-    if "alembic_version" not in tables and "accounts" in tables:
-        # The initial RDS schema predates Alembic and already contains the
-        # application tables. Establish that schema as the migration baseline.
-        command.stamp(config, "head")
-    else:
-        command.upgrade(config, "head")
+    with engine.connect() as lock_connection:
+        lock_connection.execute(text("SELECT pg_advisory_lock(:id)"), {"id": MIGRATION_LOCK_ID})
+        try:
+            tables = set(inspect(engine).get_table_names())
+            if "alembic_version" not in tables and "accounts" in tables:
+                # The initial RDS schema predates Alembic and already contains the
+                # application tables. Establish that schema as the migration baseline.
+                command.stamp(config, "head")
+            else:
+                command.upgrade(config, "head")
+        finally:
+            lock_connection.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": MIGRATION_LOCK_ID})
 
 
 def is_database_reachable() -> bool:
     if not DATABASE_URL.startswith("postgresql"):
         return True
 
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-            return True
-    except SQLAlchemyError:
-        return False
+    # One quick retry: a stale pooled connection or a brief hiccup should not
+    # show the user an error. Log the reason so real outages can be diagnosed.
+    for attempt in range(2):
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+                return True
+        except SQLAlchemyError as exc:
+            logger.warning("Database check failed (attempt %s): %s", attempt + 1, exc.__class__.__name__, exc_info=attempt == 1)
+            if attempt == 0:
+                time.sleep(0.2)
+    return False

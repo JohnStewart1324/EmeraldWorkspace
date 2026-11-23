@@ -26,6 +26,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
           <a href="#features">Features</a>
           <a href="#how-it-works">How It Works</a>
           <a href="#plans">Plans</a>
+          <a href="/demo">Live Demo</a>
           <a href="#get-the-app">Get The App</a>
           <button type="button" className="public-nav-signin" onClick={onSignIn}>Sign In</button>
         </nav>
@@ -48,12 +49,11 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
                   <GoogleLogo /> Continue With Google
                 </button>
               ) : null}
-              <a className="public-secondary-link" href="#how-it-works">See How It Works</a>
             </div>
           </div>
 
           <div className="public-product-preview" aria-label="Emerald Product Preview">
-            <div className="preview-window-bar"><strong>Emerald Workspace</strong><small>Illustrative Preview</small></div>
+            <div className="preview-window-bar"><strong>Emerald Workspace</strong><a href="/demo">Open The Live Demo <ArrowRight size={13} aria-hidden="true" /></a></div>
             <div className="preview-layout">
               <aside className="preview-accounts" aria-label="Example accounts">
                 <div className="preview-account-overview">▦ &nbsp; Overview</div>
@@ -72,6 +72,15 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
             </div>
             </div>
           </div>
+        </section>
+
+        <section className="public-demo-callout" aria-labelledby="demo-callout-title">
+          <div>
+            <p className="public-eyebrow">No Sign Up Needed</p>
+            <h2 id="demo-callout-title">Explore A Sample Workspace</h2>
+            <p>Click Through A Working Example With A Brokerage Checking And Savings Account Holdings Budgets Goals And FIRE Planning All On Sample Data</p>
+          </div>
+          <a className="public-primary-button" href="/demo">Open The Live Demo <ArrowRight size={17} aria-hidden="true" /></a>
         </section>
 
         <section className="public-trust-strip"><span>Built For A Clearer View Of Holdings Spending And Overall Financial Position</span><span>Manual Imports Private By Account Export Anytime</span></section>

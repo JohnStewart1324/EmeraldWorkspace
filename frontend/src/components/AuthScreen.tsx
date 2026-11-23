@@ -32,7 +32,8 @@ type Props = {
   initialMode: AuthMode;
   /** A sign-in problem to show on arrival, such as a Google sign-in that was refused. */
   initialError?: string | null;
-  onSignedIn: () => void;
+  /** newAccount: this sign-in finished creating a new account (used for ad conversion reporting). */
+  onSignedIn: (details: { newAccount: boolean }) => void;
   /** Leaves sign-in for the landing page; omitted in the installed app, which has none. */
   onExit?: () => void;
 };
@@ -43,6 +44,8 @@ const passwordAuth = () => import("../lib/passwordAuth");
 export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExit }: Props) {
   const [screen, setScreen] = useState<Screen>(initialMode);
   const [email, setEmail] = useState("");
+  // Set once this screen creates or confirms a new account, so ad conversions count sign-ups only.
+  const registered = useRef(false);
   // The last email that signed in on this device, used by the Face ID button.
   const [rememberedEmail, setRememberedEmail] = useState<string | null>(() => rememberedPasskeyEmail());
   const [password, setPassword] = useState("");
@@ -81,7 +84,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
     switch (step.kind) {
       case "done":
         setPassword("");
-        onSignedIn();
+        onSignedIn({ newAccount: registered.current });
         return;
       case "totp":
         go("totp");
@@ -158,11 +161,19 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
       const problem = validateNewPassword(password, confirmPassword);
       if (!cleanEmail) return;
       if (problem) return setError(problem);
-      void run(async () => handleStep(await (await passwordAuth()).registerAccount(cleanEmail, password)));
+      void run(async () => {
+        const step = await (await passwordAuth()).registerAccount(cleanEmail, password);
+        registered.current = true;
+        await handleStep(step);
+      });
     } else if (screen === "confirmSignUp") {
       const clean = requireCode();
       if (!clean) return;
-      void run(async () => handleStep(await (await passwordAuth()).confirmRegistration(email, clean)));
+      void run(async () => {
+        const step = await (await passwordAuth()).confirmRegistration(email, clean);
+        registered.current = true;
+        await handleStep(step);
+      });
     } else if (screen === "totp" || screen === "totpSetup") {
       const clean = requireCode();
       if (!clean) return;
@@ -438,7 +449,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
         ) : null}
       </div>
       <p className="auth-legal">
-        By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.
+        Emerald is for adults 18 and older. By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.
       </p>
       <SiteFooter className="auth-site-footer" />
     </div>

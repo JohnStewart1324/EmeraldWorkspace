@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Protocol
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.ttl_cache import SingleFlightCache
+from app.infrastructure.market_data.price_store import shared_price_store
 from app.infrastructure.market_data.yahoo_finance import (
     MarketDataUnavailableError,
     MarketHistoryPoint,
@@ -15,7 +19,11 @@ from app.infrastructure.market_data.yahoo_finance import (
     normalize_market_symbol,
 )
 
+logger = logging.getLogger(__name__)
 HISTORICAL_LOOKBACK_DAYS = 365 * 5
+
+_HISTORY_ERRORS = (MarketDataUnavailableError, httpx.HTTPError, OSError, ValueError)
+_SHARED_HISTORY_CACHE: SingleFlightCache = SingleFlightCache(15 * 60, on_error=_HISTORY_ERRORS)
 
 
 class HistoricalPosition(Protocol):
@@ -45,6 +53,33 @@ class BrokerageHistoryReconstructor:
 
     def __init__(self, provider: YahooFinanceProvider | None = None) -> None:
         self._provider = provider or YahooFinanceProvider()
+        # Past closing prices do not change: share them between requests and
+        # users for a while instead of downloading them on every dashboard load.
+        self._history_cache = _SHARED_HISTORY_CACHE if provider is None else None
+        # Closes are stored in the database: each one is downloaded only once.
+        self._price_store = shared_price_store() if provider is None else None
+
+    def _history(self, symbol: str, start: date, end: date):
+        fetch = lambda: self._provider.fetch_history(symbol, start, end)  # noqa: E731
+        if self._history_cache is None:
+            try:
+                return fetch()
+            except _HISTORY_ERRORS:
+                return None
+        if self._price_store is not None:
+            store = self._price_store
+            live = fetch
+
+            def fetch():
+                try:
+                    return store.history(
+                        symbol, start, end, lambda s, a, b: self._provider.fetch_history(s, a, b)
+                    )
+                except SQLAlchemyError:
+                    # Stored closes are a speed-up; fetch live if the store fails.
+                    logger.warning("Stored closes could not be used for %s", symbol, exc_info=True)
+                    return live()
+        return self._history_cache.get_or_fetch((symbol, start, end), fetch)
 
     def reconstruct(
         self,
@@ -86,9 +121,8 @@ class BrokerageHistoryReconstructor:
             symbol = normalize_market_symbol(holding.symbol)
             if not symbol or not is_market_data_symbol(symbol) or symbol in price_history:
                 continue
-            try:
-                points = self._provider.fetch_history(symbol, start_date, as_of)
-            except (MarketDataUnavailableError, httpx.HTTPError, OSError, ValueError):
+            points = self._history(symbol, start_date, as_of)
+            if points is None:
                 continue
             price_history[symbol] = {point.date: point.close for point in points}
 

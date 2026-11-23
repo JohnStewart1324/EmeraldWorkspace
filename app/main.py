@@ -12,9 +12,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from app.application.import_watcher import import_folder_watcher
+from app.application.market_data_refresher import MarketDataRefresher
 from app.core.authentication import get_current_user, validate_auth_configuration
 from app.core.config import get_settings
-from app.infrastructure.database import init_database
+from app.infrastructure.database import DATABASE_URL, engine, init_database
 from app.interfaces.api.routes import (
     accounts,
     admin,
@@ -56,10 +57,18 @@ async def lifespan(_: FastAPI):
     init_database()
     if app_settings.auth_mode == "local":
         import_folder_watcher.start()
+    # Keep stored security prices current so page loads never wait on the
+    # market-data provider (hosted Postgres only; see market_data_refresher).
+    market_refresher = None
+    if app_settings.app_env == "production" and DATABASE_URL.startswith("postgresql"):
+        market_refresher = MarketDataRefresher(engine)
+        market_refresher.start()
     try:
         yield
     finally:
         import_folder_watcher.stop()
+        if market_refresher is not None:
+            market_refresher.stop()
 
 
 # Interactive API docs publish the full route and schema map. Keep them for
@@ -218,3 +227,4 @@ for api_router in (
     privacy.router,
 ):
     app.include_router(api_router, prefix="/api", dependencies=[Depends(get_current_user)])
+app.include_router(admin.activity_router, prefix="/api", dependencies=[Depends(get_current_user)])

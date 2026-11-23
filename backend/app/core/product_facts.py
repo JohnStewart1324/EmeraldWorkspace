@@ -27,7 +27,8 @@ FEATURES = (
     "an AI report; emailed reports on Plus and Pro; detailed Excel workbooks on Pro. Security: "
     "required multi-factor sign-in, Face ID / Touch ID passkeys, Google sign-in, encrypted "
     "storage, and Emerald never sells personal or financial data. Works on any device and can be "
-    "installed to a phone's home screen like an app."
+    "installed to a phone's home screen like an app. Emerald is for adults: account holders must "
+    "be 18 or older, and it is available to United States users only."
 )
 
 

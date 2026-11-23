@@ -16,9 +16,12 @@ TERMS_OF_SERVICE = "terms_of_service"
 PRIVACY_POLICY = "privacy_policy"
 PLAID_DATA_SHARING = "plaid_data_sharing"
 
+# Must match the version shown on the policy pages (frontend LegalPage.tsx).
+# Raising it asks every signed-in user to accept again; 1.4 also has each
+# account holder confirm they are 18 or older.
 CURRENT_VERSIONS: dict[str, str] = {
-    TERMS_OF_SERVICE: "1.1",
-    PRIVACY_POLICY: "1.1",
+    TERMS_OF_SERVICE: "1.4",
+    PRIVACY_POLICY: "1.4",
 }
 # Plaid's own Link consent screen is the document; record the flow that showed it.
 PLAID_CONSENT_VERSION = "plaid-link"

@@ -489,3 +489,12 @@ export function getSignedInUserId(): string | null {
     return null;
   }
 }
+
+/** Identifies one sign-in (user + Cognito auth_time); token refreshes keep the same value. */
+export function getSignInSessionKey(): string | null {
+  const token = getStoredIdToken();
+  if (!token) return null;
+  const subject = decodeJwtClaim(token, "sub");
+  const authTime = decodeJwtNumberClaim(token, "auth_time");
+  return subject ? `${subject}:${authTime ?? ""}` : null;
+}
