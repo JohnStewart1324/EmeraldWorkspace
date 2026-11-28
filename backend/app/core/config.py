@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-2"
     # Optional SES From override. When empty, reports are sent from the signed-in email.
     report_email_from: str = ""
+    # When set, reports go through Resend instead of SES (REPORT_EMAIL_FROM must
+    # then be an address on the Resend-verified domain).
+    resend_secret_arn: str = ""
     # Contact details Emerald AI shares when asked how to reach Emerald (match the policies).
     support_email: str = "emeraldworkspacehelp@gmail.com"
     support_phone: str = ""
@@ -159,6 +162,21 @@ class Settings(BaseSettings):
         ).get("SecretString", "").strip()
         if not value:
             raise RuntimeError(f"{setting_name} does not contain a secret value")
+        return value
+
+    @property
+    def resolved_resend_api_key(self) -> str:
+        """The Resend key: a plain secret, or a JSON object with one key-named field."""
+        if not self.resend_secret_arn:
+            return ""
+        value = self._resolved_secret(self.resend_secret_arn, "", "RESEND_SECRET_ARN")
+        if value.startswith("{"):
+            import json
+
+            data = json.loads(value)
+            value = next((str(v).strip() for k, v in data.items() if "key" in k.lower() and v), "")
+            if not value:
+                raise RuntimeError("RESEND_SECRET_ARN holds no API key")
         return value
 
     @property

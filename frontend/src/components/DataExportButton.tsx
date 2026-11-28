@@ -7,7 +7,7 @@ import { formatAccountLabel } from "../lib/accounts";
 import { formatDate, formatMoney } from "../lib/format";
 import { type PortfolioCache } from "../lib/portfolioCache";
 import { emptyDashboard } from "../lib/emptyState";
-import { addAIAnalysisToReport, buildPortfolioReport, currentReportTheme, downloadTextFile, type CheckingReportAccount } from "../lib/portfolioReport";
+import { addAIAnalysisToReport, buildPortfolioReport, buildReportSummaryEmail, currentReportTheme, downloadTextFile, type CheckingReportAccount } from "../lib/portfolioReport";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction } from "../types/portfolio";
 
 type ExportFormat = "csv" | "excel" | "json" | "pdf" | "ai-report" | "ai-email";
@@ -99,7 +99,18 @@ export function DataExportButton({
     try {
       const data = snapshot();
       if (!data.account || !selectedAccountId) throw new Error("Select an account before exporting.");
-      if (format === "ai-report" || format === "ai-email") {
+      if (format === "ai-email") {
+        // Totals only: account names, holdings, activity and AI insights stay in the app.
+        const checkingBalances = data.account.account_type === "checking"
+          ? [{
+              balance: data.account.balance_current?.amount ?? data.dashboard.cash_value.amount,
+              currency: data.account.balance_current?.currency ?? data.dashboard.cash_value.currency
+            }]
+          : [];
+        const summary = buildReportSummaryEmail(data.dashboard, { checkingAccounts: checkingBalances });
+        const result = await sendPortfolioReportEmail({ subject: summary.subject, htmlBody: summary.html, textBody: summary.text });
+        onNotice?.(`Sent account summary to ${result.delivered_to}`);
+      } else if (format === "ai-report") {
         const selectedAnalysis = analysis ?? await onGenerateAnalysis();
         const checking: CheckingReportAccount[] = data.account.account_type === "checking"
           ? [{
@@ -116,13 +127,8 @@ export function DataExportButton({
           checkingAccounts: checking,
           theme: currentReportTheme()
         }), selectedAnalysis);
-        if (format === "ai-email") {
-          const result = await sendPortfolioReportEmail({ subject: report.emailSubject, htmlBody: report.html, textBody: report.plainText });
-          onNotice?.(`Sent account-specific AI report to ${result.delivered_to}`);
-        } else {
-          downloadTextFile(report.fileName, report.html, "text/html;charset=utf-8");
-          onNotice?.(`Downloaded ${report.fileName}`);
-        }
+        downloadTextFile(report.fileName, report.html, "text/html;charset=utf-8");
+        onNotice?.(`Downloaded ${report.fileName}`);
       } else if (format === "pdf") {
         openPrintWindow(data.dashboard, data.account, data.transactions);
         onNotice?.("Print dialog opened. Choose Save as PDF to create the PDF export.");
@@ -184,7 +190,7 @@ export function DataExportButton({
               <option value="pdf">PDF (print / save as PDF)</option>
               <option value="excel">Excel (.xlsx){!demo && formatLockedFor("excel", plan) ? " · Pro" : ""}</option>
               <option value="ai-report">Emerald AI report (.html)</option>
-              <option value="ai-email">Email Emerald AI report{!demo && formatLockedFor("ai-email", plan) ? " · Plus" : ""}</option>
+              <option value="ai-email">Email summary (totals only){!demo && formatLockedFor("ai-email", plan) ? " · Plus" : ""}</option>
               <option value="csv">CSV</option>
               <option value="json">JSON</option>
             </select>

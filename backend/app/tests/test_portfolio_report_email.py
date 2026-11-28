@@ -1,4 +1,7 @@
+import json
 from types import SimpleNamespace
+
+import httpx
 from unittest.mock import patch
 
 import pytest
@@ -144,3 +147,67 @@ def test_report_subject_line_breaks_are_removed_and_sends_are_rate_limited():
             assert other.post("/api/portfolio/report/email", json=body).status_code == 200
     finally:
         report_email_limiter.reset()
+
+
+def _resend(handler):
+    from app.infrastructure.email.resend_mailer import ResendMailer
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return ResendMailer(
+        api_key="re_test", from_address="Emerald <reports@emeraldworkspace.com>", reply_to="help@example.com", client=client
+    )
+
+
+def test_resend_mailer_posts_the_report():
+    seen = {}
+
+    def handler(request):
+        seen["auth"] = request.headers["Authorization"]
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"id": "resend-1"})
+
+    message_id = _resend(handler).send_html_email(
+        to_address="owner@example.com", subject="Report", html_body="<p>x</p>", text_body="x"
+    )
+    assert message_id == "resend-1"
+    assert seen["auth"] == "Bearer re_test"
+    assert seen["body"]["to"] == ["owner@example.com"]
+    assert seen["body"]["from"] == "Emerald <reports@emeraldworkspace.com>"
+    assert seen["body"]["reply_to"] == "help@example.com"
+
+
+def test_resend_mailer_reports_rate_limit_plainly():
+    with pytest.raises(RuntimeError, match="limit"):
+        _resend(lambda request: httpx.Response(429, json={"message": "quota"})).send_html_email(
+            to_address="a@example.com", subject="s", html_body="h", text_body="t"
+        )
+
+
+def test_resend_mailer_reports_rejection():
+    with pytest.raises(RuntimeError, match="domain is not verified"):
+        _resend(lambda request: httpx.Response(403, json={"message": "domain is not verified"})).send_html_email(
+            to_address="a@example.com", subject="s", html_body="h", text_body="t"
+        )
+
+
+def test_report_uses_resend_when_a_key_is_configured():
+    with patch("app.infrastructure.email.resend_mailer.ResendMailer.send_html_email", return_value="r-1") as resend, patch(
+        "app.infrastructure.email.ses_mailer.SesMailer.send_html_email"
+    ) as ses:
+        from app.infrastructure.email.ses_mailer import send_portfolio_report_email
+
+        result = send_portfolio_report_email(
+            region="us-east-2", to_address="a@example.com", subject="s", html_body="h", text_body="t",
+            from_address="Emerald <reports@emeraldworkspace.com>", resend_api_key="re_x",
+        )
+    assert result == "r-1"
+    resend.assert_called_once()
+    ses.assert_not_called()
+
+
+def test_resend_secret_accepts_json_or_plain(monkeypatch):
+    for raw in ['{"resend-api-key": "re_abc"}', "re_abc"]:
+        settings = Settings(resend_secret_arn="arn:x")
+        monkeypatch.setattr(Settings, "_resolved_secret", lambda self, arn, fallback, name, raw=raw: raw)
+        assert settings.resolved_resend_api_key == "re_abc"
+    assert Settings(resend_secret_arn="").resolved_resend_api_key == ""

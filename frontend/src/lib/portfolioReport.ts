@@ -74,6 +74,66 @@ export function addAIAnalysisToReport(report: PortfolioReport, analysis: Portfol
   };
 }
 
+export type ReportSummaryEmail = { subject: string; html: string; text: string };
+
+const APP_URL = "https://www.emeraldworkspace.com";
+
+/**
+ * The emailed report is a summary on purpose: totals only, with no account
+ * names or numbers, holdings, transactions, or AI commentary. Email is stored
+ * unencrypted by mail providers and can be forwarded or compromised, so the
+ * full breakdown stays in the app (Download report).
+ */
+export function buildReportSummaryEmail(
+  dashboard: PortfolioDashboard,
+  options: { checkingAccounts?: { balance: number; currency: string }[]; now?: Date } = {}
+): ReportSummaryEmail {
+  const now = options.now ?? new Date();
+  const checkingAccounts = options.checkingAccounts ?? [];
+  const currency = dashboard.total_market_value.currency;
+  const checkingTotal = checkingAccounts.reduce((sum, item) => sum + item.balance, 0);
+  const rows: [string, string][] = [
+    ["Total", formatMoney(dashboard.total_market_value.amount + checkingTotal, currency)],
+    ...(dashboard.total_market_value.amount !== 0 || !checkingAccounts.length
+      ? [["Investments", formatMoney(dashboard.total_market_value)] as [string, string]]
+      : []),
+    ...(checkingAccounts.length ? [["Checking", formatMoney(checkingTotal, currency)] as [string, string]] : []),
+    ["Today", `${formatMoney(dashboard.total_daily_gain_loss)} (${formatPercent(dashboard.total_daily_gain_loss_percent)})`],
+    ["Unrealized gain/loss", `${formatMoney(dashboard.total_unrealized_gain_loss)} (${formatPercent(dashboard.total_unrealized_gain_loss_percent)})`]
+  ];
+  const dateLabel = now.toLocaleDateString("en-US", { dateStyle: "medium" });
+  const asOf = formatDate(dashboard.last_updated_at);
+  const privacyNote = "For your privacy, this email includes totals only. Sign in to Emerald to see accounts, holdings, activity, and Emerald AI insights, or to download the full report.";
+  const tableRows = rows
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding:8px 0;color:#55635b;border-bottom:1px solid #e4ebe7">${escapeHtml(label)}</td><td align="right" style="padding:8px 0;font-weight:600;border-bottom:1px solid #e4ebe7">${escapeHtml(value)}</td></tr>`
+    )
+    .join("");
+  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#17241d;max-width:480px;margin:0 auto">
+<div style="background:#13734e;color:#ffffff;padding:16px 24px;font-size:18px;font-weight:600">Emerald Workspace</div>
+<div style="padding:24px;background:#ffffff">
+<h1 style="margin:0 0 4px;font-size:20px">Your portfolio summary</h1>
+<p style="margin:0 0 16px;color:#55635b;font-size:14px">${escapeHtml(dateLabel)} · data as of ${escapeHtml(asOf)}</p>
+<table width="100%" style="border-collapse:collapse;font-size:15px"><tbody>${tableRows}</tbody></table>
+<p style="margin:20px 0 0;font-size:14px;line-height:1.5;color:#55635b">${escapeHtml(privacyNote)}</p>
+<p style="margin:16px 0 0"><a href="${APP_URL}" style="color:#13734e;font-weight:600">Open Emerald</a></p>
+</div>
+<p style="padding:12px 24px;font-size:12px;color:#7a877f">You asked for this summary from Emerald Workspace. Educational information only, not investment advice.</p>
+</div>`;
+  const text = [
+    `Your portfolio summary — ${dateLabel} (data as of ${asOf})`,
+    "",
+    ...rows.map(([label, value]) => `${label}: ${value}`),
+    "",
+    privacyNote,
+    `Open Emerald: ${APP_URL}`,
+    "",
+    "You asked for this summary from Emerald Workspace. Educational information only, not investment advice."
+  ].join("\n");
+  return { subject: `Your Emerald portfolio summary — ${dateLabel}`, html, text };
+}
+
 const CATEGORY_LABELS: Record<string, string> = {
   groceries: "Groceries",
   gas: "Gas",

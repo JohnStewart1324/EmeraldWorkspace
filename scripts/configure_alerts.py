@@ -24,6 +24,8 @@ EMAIL = "emeraldworkspacehelp@gmail.com"
 EXISTING = ["midas-api-gateway-5xx", "midas-rds-high-cpu", "midas-rds-low-storage"]
 LAMBDA_ALARMS = {
     "midas-cognito-google-link-errors": "midas-cognito-google-link",
+    # Every sign-up and password-reset email goes through this one.
+    "midas-cognito-email-sender-errors": "midas-cognito-email-sender",
     "midas-rds-snapshot-cleanup-errors": "midas-rds-snapshot-cleanup",
 }
 # Fields of describe_alarms output that put_metric_alarm accepts.

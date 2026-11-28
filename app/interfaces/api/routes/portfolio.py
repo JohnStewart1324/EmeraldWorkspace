@@ -804,6 +804,8 @@ def email_portfolio_report(
             html_body=sanitize_email_html(payload.html_body),
             text_body=payload.text_body,
             from_address=settings.report_email_from,
+            resend_api_key=settings.resolved_resend_api_key,
+            reply_to=settings.support_email,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc

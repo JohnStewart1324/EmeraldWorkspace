@@ -4,6 +4,7 @@ import { fetchCheckingStatements, getErrorMessage, sendPortfolioReportEmail } fr
 import {
   buildPortfolioReport,
   addAIAnalysisToReport,
+  buildReportSummaryEmail,
   currentReportTheme,
   downloadTextFile,
   type CheckingReportAccount
@@ -103,14 +104,15 @@ export function PortfolioReportButton({
   async function handleEmail() {
     setBusy(true);
     try {
-      const report = addAIAnalysisToReport(await buildReport(), analysis ?? await onGenerateAnalysis());
+      // Totals only: the full breakdown and AI insights stay in the app.
+      const summary = buildReportSummaryEmail(dashboard, { checkingAccounts });
       const result = await sendPortfolioReportEmail({
-        subject: report.emailSubject,
-        htmlBody: report.html,
-        textBody: report.plainText
+        subject: summary.subject,
+        htmlBody: summary.html,
+        textBody: summary.text
       });
       setOpen(false);
-      onNotice?.(`Sent portfolio report to ${result.delivered_to}`);
+      onNotice?.(`Sent portfolio summary to ${result.delivered_to}`);
     } catch (error) {
       onError?.(getErrorMessage(error));
     } finally {
@@ -158,7 +160,7 @@ export function PortfolioReportButton({
             onClick={() => void handleEmail()}
           >
             <Mail size={16} aria-hidden="true" />
-            {busy ? "Preparing…" : "Email AI report to me"}
+            {busy ? "Preparing…" : "Email summary to me"}
           </button>
         </div>
       ) : null}

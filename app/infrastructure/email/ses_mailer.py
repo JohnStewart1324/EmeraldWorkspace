@@ -62,7 +62,18 @@ def send_portfolio_report_email(
     html_body: str,
     text_body: str,
     from_address: str = "",
+    resend_api_key: str = "",
+    reply_to: str = "",
 ) -> str:
+    if resend_api_key:
+        from app.infrastructure.email.resend_mailer import ResendMailer
+
+        return ResendMailer(api_key=resend_api_key, from_address=from_address, reply_to=reply_to).send_html_email(
+            to_address=to_address,
+            subject=subject,
+            html_body=html_body,
+            text_body=text_body,
+        )
     return SesMailer(region=region, from_address=from_address).send_html_email(
         to_address=to_address,
         subject=subject,

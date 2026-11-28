@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPortfolioReport, truncateForMailto } from "./portfolioReport";
+import { buildPortfolioReport, buildReportSummaryEmail, truncateForMailto } from "./portfolioReport";
 import type { Account, PortfolioDashboard } from "../types/portfolio";
 import { formatAccountLabel } from "./accounts";
 
@@ -176,5 +176,36 @@ describe("portfolioReport", () => {
       checkingAccounts: [{ account: checkingAccount, balance: 1200, currency: "USD", transactions: [], statements: [] }]
     });
     expect(report.title.split(formatAccountLabel(checkingAccount)).length - 1).toBe(1);
+  });
+});
+
+describe("buildReportSummaryEmail", () => {
+  const now = new Date("2026-11-28T12:00:00Z");
+
+  it("includes totals only, never accounts, holdings or activity", () => {
+    const email = buildReportSummaryEmail(sampleDashboard, { now });
+    for (const body of [email.html, email.text]) {
+      expect(body).toContain("$12,500.00");
+      expect(body).toContain("$2,500.00");
+      expect(body).not.toContain("VTI");
+      expect(body).not.toContain("Vanguard");
+      expect(body).not.toContain("Brokerage");
+      expect(body).not.toContain("Equities");
+      expect(body).toContain("totals only");
+    }
+    expect(email.subject).toContain("portfolio summary");
+  });
+
+  it("adds checking balances to the total without naming the account", () => {
+    const email = buildReportSummaryEmail(sampleDashboard, { now, checkingAccounts: [{ balance: 1000, currency: "USD" }] });
+    expect(email.text).toContain("Total: $13,500.00");
+    expect(email.text).toContain("Checking: $1,000.00");
+  });
+
+  it("skips a zero investments row for a checking-only summary", () => {
+    const checkingOnly = { ...sampleDashboard, total_market_value: money(0) };
+    const email = buildReportSummaryEmail(checkingOnly, { now, checkingAccounts: [{ balance: 800, currency: "USD" }] });
+    expect(email.text).not.toContain("Investments:");
+    expect(email.text).toContain("Total: $800.00");
   });
 });
