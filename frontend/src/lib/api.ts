@@ -443,6 +443,7 @@ export type AnalyticsSummary = {
   event_counts: Array<{ event: string; count: number }>;
   top_pages: Array<{ page: string; views: number }>;
   daily_pageviews: Array<{ date: string; views: number }>;
+  traffic_sources: Array<{ source: string; visitors: number; visits: number; sign_ups_started: number; sign_ups: number }>;
 };
 
 export async function fetchAnalyticsSummary(period: AnalyticsSummary["period"] = "30d") {
@@ -450,13 +451,13 @@ export async function fetchAnalyticsSummary(period: AnalyticsSummary["period"] =
   return response.data;
 }
 
-export async function recordAnalyticsEvent(payload: { event_name: string; path: string; session_id: string }) {
+export async function recordAnalyticsEvent(payload: { event_name: string; path: string; session_id: string; source?: string }) {
   await api.post("/api/analytics/events", payload, { timeout: 5000 });
 }
 
 /** Records that the signed-in person opened the app (admin "last login"). */
-export async function recordLogin() {
-  await api.post("/api/activity/login", null, { timeout: 10000 });
+export async function recordLogin(source?: string) {
+  await api.post("/api/activity/login", null, { timeout: 10000, params: source ? { source } : undefined });
 }
 
 export async function createBillingPortal() {

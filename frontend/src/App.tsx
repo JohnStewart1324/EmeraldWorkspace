@@ -36,6 +36,8 @@ import { DataExportButton } from "./components/DataExportButton";
 import { PlanUsageSummary } from "./components/PlanUsageSummary";
 import { SiteFooter } from "./components/SiteFooter";
 import { useEdgeSwipes } from "./lib/useEdgeSwipes";
+import { useMinimumVisibleMessage } from "./lib/minimumVisible";
+import { shouldShowPlaidRefreshStatus } from "./lib/plaidRefreshStatus";
 import { ConsentGate, ConsentHistory } from "./components/ConsentGate";
 import { SavingsPanel } from "./components/SavingsPanel";
 import { EmptyPortfolioState } from "./components/EmptyPortfolioState";
@@ -79,12 +81,14 @@ import {
   loginWithGoogle,
   signupWithCognito
 } from "./lib/auth";
-import { PublicLanding } from "./components/PublicLanding";
+import { LANDING_PATH, PublicLanding } from "./components/PublicLanding";
 import { AuthScreen, type AuthMode } from "./components/AuthScreen";
 import { ActivityDateSelector } from "./components/ActivityDateSelector";
 import { runningAsInstalledApp, watchForNewVersion } from "./lib/installApp";
 import { rememberPasskeyEmail } from "./lib/passkeys";
 import { LegalPage } from "./components/LegalPage";
+import { SeoPage } from "./components/SeoPage";
+import { seoPageFor } from "./lib/seoPages";
 import { SecurityPolicyPage } from "./components/SecurityPolicyPage";
 import { EmeraldMark } from "./components/EmeraldMark";
 import { EmeraldAIChat } from "./components/EmeraldAIChat";
@@ -126,7 +130,7 @@ import {
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
 import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "./lib/plans";
-import { trackAnalyticsEvent, trackPageView } from "./lib/analytics";
+import { sourceForSignUp, trackAnalyticsEvent, trackPageView } from "./lib/analytics";
 import { adScriptsLoaded, queueConversion, rememberCheckoutPlan, WELCOME_PATH } from "./lib/adTracking";
 import { activityWindowStartDate } from "./lib/activityPeriods";
 import { DEMO_EMAIL_LABEL, isDemoMode } from "./lib/demoMode";
@@ -246,6 +250,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [launchNotice, setLaunchNotice] = useState<string | null>(null);
+  // In-progress Plaid refresh status, shown in the header row (no layout shift).
+  const [plaidStatus, setPlaidStatus] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [connectAccountsOpen, setConnectAccountsOpen] = useState(false);
   const [activityPeriod, setActivityPeriod] = useState<ActivityPeriod>("monthly");
@@ -319,6 +325,10 @@ export default function App() {
     window.history.pushState({}, "", path);
     setAuthMode(mode);
   };
+  // Count each time the sign-up screen opens, so the admin panel can show sign-ups started by source.
+  useEffect(() => {
+    if (authMode === "signUp") trackAnalyticsEvent("sign_up_started");
+  }, [authMode]);
   const [accountWindowOpen, setAccountWindowOpen] = useState(false);
   const [accountSidebarOpen, setAccountSidebarOpen] = useState(true);
   // Phones show the account sidebar as a slide-out menu instead of a fixed column.
@@ -343,7 +353,8 @@ export default function App() {
     } catch {
       // Storage blocked: record anyway.
     }
-    void recordLogin().catch(() => undefined);
+    // A first-ever sign-in is a new account; the server credits it to this source.
+    void recordLogin(sourceForSignUp()).catch(() => undefined);
   }, [authChecking, requiresAuth, signedIn]);
   // Admin tools follow the server's ANALYTICS_ADMIN_EMAILS setting.
   const [isAdmin, setIsAdmin] = useState(false);
@@ -596,7 +607,7 @@ export default function App() {
   );
 
   const refreshFromPlaid = useCallback(async (options: { quiet?: boolean } = {}) => {
-    setLaunchNotice("Requesting the latest investment values from Plaid…");
+    setPlaidStatus("Requesting the latest investment values from Plaid…");
     try {
       // A manual refresh satisfies the same daily/post-close refresh window
       // used by the automatic freshness check. Mark it before the portfolio
@@ -609,7 +620,7 @@ export default function App() {
       );
       let summary = await syncFidelity(true);
       if (summary.job_id && summary.status !== "completed") {
-        setLaunchNotice("Plaid is updating your holdings. This can take up to two minutes…");
+        setPlaidStatus("Plaid is updating your holdings. This can take up to two minutes…");
         summary = await waitForFidelitySync(summary.job_id);
       }
       if (summary.consent_required_connections.length > 0) {
@@ -619,13 +630,16 @@ export default function App() {
         return;
       }
       await refresh(selectedAccountId);
-      setLaunchNotice(summary.warning || "Latest holdings loaded from Plaid.");
+      // Automatic refreshes finish silently unless Plaid reported a problem;
+      // the manual refresh button still confirms success.
+      if (summary.warning || !options.quiet) setLaunchNotice(summary.warning || "Latest holdings loaded from Plaid.");
     } catch (refreshError) {
       window.localStorage.removeItem(PLAID_REFRESH_REQUEST_KEY);
-      setLaunchNotice(null);
       // The automatic refresh after sign-in fails quietly (for example on a plan
       // without Plaid); the refresh button still reports problems.
       if (!options.quiet) setError(getErrorMessage(refreshError));
+    } finally {
+      setPlaidStatus(null);
     }
   }, [refresh, selectedAccountId]);
 
@@ -1115,7 +1129,7 @@ export default function App() {
     }
 
     window.localStorage.setItem(PLAID_REFRESH_REQUEST_KEY, refreshWindow);
-    setLaunchNotice("Requesting the latest investment values from Plaid…");
+    setPlaidStatus("Requesting the latest investment values from Plaid…");
     void syncFidelity(true)
       .then(async (summary) => {
         if (summary.job_id && summary.status !== "completed") {
@@ -1128,12 +1142,12 @@ export default function App() {
           return;
         }
         await refresh(selectedAccountId);
-        setLaunchNotice(summary.warning || "Latest holdings loaded from Plaid.");
+        if (summary.warning) setLaunchNotice(summary.warning);
       })
       .catch(() => {
         window.localStorage.removeItem(PLAID_REFRESH_REQUEST_KEY);
-        setLaunchNotice(null);
-      });
+      })
+      .finally(() => setPlaidStatus(null));
   }, [portfolioCache, refresh, selectedAccountId, signedIn]);
 
   useEffect(() => {
@@ -1220,6 +1234,13 @@ export default function App() {
   const selectedAccount = selectedAccountId
     ? dashboard.accounts.find((account) => account.id === selectedAccountId) ?? null
     : null;
+  const plaidStatusAllowed = shouldShowPlaidRefreshStatus({
+    demo: DEMO,
+    plan: subscriptionPlan,
+    accounts: tabAccounts,
+    selectedAccountId
+  });
+  const plaidStatusDisplay = useMinimumVisibleMessage(plaidStatusAllowed ? plaidStatus : null, 1000);
   const handleDeleteAccount = useCallback(async () => {
     if (!selectedAccountId || !selectedAccount) return;
     const accountLabel = selectedAccountLabel ?? selectedAccount.name;
@@ -1345,12 +1366,27 @@ export default function App() {
     return result;
   }, [aiAnalyses, aiScopeKey, selectedAccountId]);
 
-  const publicPath = window.location.pathname.replace(/\/$/, "") as "/terms" | "/privacy" | "/cookies" | "/security" | "/admin/analytics" | "";
+  const publicPath = window.location.pathname.replace(/\/$/, "") as "/terms" | "/privacy" | "/cookies" | "/security" | "/admin/analytics" | typeof LANDING_PATH | "";
+  const seoPage = seoPageFor(publicPath);
+  if (seoPage) {
+    return <SeoPage page={seoPage} />;
+  }
   if (publicPath === "/security") {
     return <SecurityPolicyPage />;
   }
   if (["/terms", "/privacy", "/cookies"].includes(publicPath)) {
     return <LegalPage kind={publicPath.slice(1) as "terms" | "privacy" | "cookies"} />;
+  }
+
+  // The brand link in the workspace header leads here, so signed-in users can see the landing page.
+  if (publicPath === LANDING_PATH && !authChecking) {
+    return (
+      <PublicLanding
+        onSignIn={() => { window.location.assign("/"); }}
+        onSignUp={() => { window.location.assign("/"); }}
+        onOpenApp={signedIn && !DEMO ? () => { window.location.assign("/"); } : undefined}
+      />
+    );
   }
 
   if (publicPath === "/admin/analytics" && !authChecking && signedIn) {
@@ -1571,6 +1607,11 @@ export default function App() {
                 <Menu size={20} aria-hidden="true" />
               </button>
             ) : null}
+            <a
+              className="app-brand-link flex min-w-0 items-center gap-4"
+              href={DEMO ? "/" : LANDING_PATH}
+              aria-label="Emerald home page"
+            >
             <EmeraldMark compact />
             <div className="min-w-0">
               <h1 className="midas-header-wordmark truncate text-ink-900">
@@ -1584,6 +1625,7 @@ export default function App() {
               </h1>
               <p className="midas-header-caption truncate text-ink-500">Your personal portfolio workspace</p>
             </div>
+            </a>
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -1935,18 +1977,27 @@ export default function App() {
       ) : null}
 
       <main className={`app-main px-3 py-6 ${isCheckingView ? "checking-page-main" : ""} ${isCreditCardView ? "credit-card-page-main" : ""} ${accountSidebarOpen ? "account-sidebar-open" : "account-sidebar-collapsed"}`}>
-        <div className="mb-3 flex justify-end text-sm text-ink-500">
-          <span>{loading ? "Loading..." : lastUpdated === "Pending" ? "Update pending" : `Updated ${lastUpdated}`}</span>
+        <div className={`account-status-row mb-3 text-sm text-ink-500 ${plaidStatusDisplay.visible ? "has-sync-status" : ""}`}>
+          <span className="account-status-updated">{loading ? "Loading..." : lastUpdated === "Pending" ? "Update pending" : `Updated ${lastUpdated}`}</span>
+          <span
+            className={`account-sync-status ${plaidStatusDisplay.visible ? "is-visible" : ""}`}
+            role="status"
+            aria-live="polite"
+            aria-hidden={plaidStatusDisplay.visible ? undefined : true}
+          >
+            <span className="account-sync-spinner" aria-hidden="true" />
+            <span className="account-sync-text">{plaidStatusDisplay.message}</span>
+          </span>
         </div>
 
         {launchNotice && !loading ? (
-          <div className="dismissible-notice mb-5 border border-primary-500/25 bg-primary-50 px-4 py-3 text-sm text-primary-800" role="status">
+          <div className="dismissible-notice workspace-notice mb-5" role="status">
             <span>{launchNotice}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setLaunchNotice(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         ) : null}
 
         {error && !loading && hasRealAccounts ? (
-          <div className="dismissible-notice mb-5 border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300" role="alert">
+          <div className="dismissible-notice workspace-notice workspace-notice-alert mb-5" role="alert">
             <span>{error}</span><button type="button" className="notice-dismiss" aria-label="Dismiss alert" onClick={() => setError(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         ) : null}

@@ -17,7 +17,7 @@ PAYMENT_GRACE_PERIOD = timedelta(days=7)
 
 @dataclass(frozen=True)
 class PlanLimits:
-    total_accounts: int
+    total_accounts: int | None
     plaid_accounts: int
     statement_imports_per_month: int | None
     # Paid plans get a monthly allowance; Basic gets one free breakdown per account.
@@ -51,8 +51,8 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         excel_export=False,
     ),
     "pro": PlanLimits(
-        total_accounts=15,
-        plaid_accounts=6,
+        total_accounts=None,
+        plaid_accounts=8,
         statement_imports_per_month=None,
         ai_analyses_per_month=30,
         chat_prompts_per_day=100,

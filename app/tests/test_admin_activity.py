@@ -120,3 +120,42 @@ def test_visits_before_the_counting_start_are_ignored(authenticated_api, engine,
     )
     data = _summary(client, token, settings, monkeypatch, [])
     assert data["metrics"]["all_time_visitors"] == 0
+
+
+def test_traffic_sources_count_visitors_and_credit_new_accounts(authenticated_api, engine, monkeypatch):  # noqa: F811
+    client, token, settings = authenticated_api
+    monkeypatch.setattr(admin, "engine", engine)
+    visits = [
+        ("203.0.113.5", "session-reddit-0001", "reddit"),
+        ("203.0.113.5", "session-reddit-0002", "reddit"),
+        ("198.51.100.7", "session-hn-00000001", "hackernews"),
+        ("198.51.100.9", "session-direct-0001", None),
+    ]
+    for client_ip, session_id, source in visits:
+        event = {"event_name": "page_view", "path": "/", "session_id": session_id}
+        if source:
+            event["source"] = source
+        response = client.post("/api/analytics/events", json=event, headers={"x-client-ip": client_ip, "user-agent": BROWSER})
+        assert response.status_code == 202
+    started = {"event_name": "sign_up_started", "path": "/sign-up", "session_id": "session-reddit-0002", "source": "reddit"}
+    assert client.post("/api/analytics/events", json=started, headers={"user-agent": BROWSER}).status_code == 202
+
+    # Alice's first time in the app is her sign-up; later visits are not counted again.
+    assert client.post("/api/activity/login?source=reddit", headers=_bearer(token, "alice")).status_code == 204
+    assert client.post("/api/activity/login?source=reddit", headers=_bearer(token, "alice")).status_code == 204
+    assert client.post("/api/activity/login", headers=_bearer(token, "bob")).status_code == 204
+
+    sources = {row["source"]: row for row in _summary(client, token, settings, monkeypatch, [])["traffic_sources"]}
+    assert sources["reddit"] == {"source": "reddit", "visitors": 1, "visits": 2, "sign_ups_started": 1, "sign_ups": 1}
+    assert sources["hackernews"]["visitors"] == 1 and sources["hackernews"]["sign_ups"] == 0
+    assert sources["direct"]["sign_ups"] == 1
+    assert sources["not recorded"]["visits"] == 1
+
+
+def test_traffic_source_accepts_only_short_lowercase_labels(authenticated_api, engine, monkeypatch):  # noqa: F811
+    client, token, _settings = authenticated_api
+    monkeypatch.setattr(admin, "engine", engine)
+    for bad in ["Reddit", "https://evil.example/x", "<b>x</b>", "a" * 81]:
+        event = {"event_name": "page_view", "path": "/", "session_id": "session-0000000001", "source": bad}
+        assert client.post("/api/analytics/events", json=event, headers={"user-agent": BROWSER}).status_code == 422
+    assert client.post("/api/activity/login?source=Not%20Valid", headers=_bearer(token, "alice")).status_code == 422

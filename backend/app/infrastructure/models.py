@@ -119,6 +119,8 @@ class AnalyticsEventModel(Base):
     path: Mapped[str] = mapped_column(String(512), index=True)
     session_id: Mapped[str] = mapped_column(String(128), index=True)
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # Where the visit came from: a ?ref= tag or the referring site's name (never a full URL).
+    source: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 

@@ -109,7 +109,7 @@ function demoSubscription() {
     current_period_end: null,
     cancel_at_period_end: false,
     usage: {
-      accounts: { used: 3, limit: 15 },
+      accounts: { used: 3, limit: null },
       statement_imports: { used: 0, limit: null },
       ai_analyses: { used: 0, limit: 30 },
       chat_prompts: { used: 0, limit: 100, period: "day" }

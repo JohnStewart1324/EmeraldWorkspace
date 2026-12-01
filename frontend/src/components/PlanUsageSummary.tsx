@@ -5,7 +5,7 @@ type Row = { label: string; used: number; limit: number | null; unlimitedText: s
 /** "2 of 2 accounts", "3 of 5 imports this month" for the user's current plan. */
 export function PlanUsageSummary({ usage }: { usage: PlanUsage }) {
   const rows: Row[] = [
-    { label: "Accounts", used: usage.accounts.used, limit: usage.accounts.limit, unlimitedText: "" },
+    { label: "Accounts", used: usage.accounts.used, limit: usage.accounts.limit, unlimitedText: "Unlimited" },
     {
       label: "Statement imports this month",
       used: usage.statement_imports.used,

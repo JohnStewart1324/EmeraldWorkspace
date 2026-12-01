@@ -65,8 +65,8 @@ export const subscriptionPlans: SubscriptionPlan[] = [
     description: "The Complete Workspace For Deeper Portfolio Visibility",
     features: [
       "Everything In Plus",
-      "Up To 15 Total Accounts",
-      "Up To 6 Plaid Linked Accounts",
+      "Unlimited Total Accounts",
+      "Up To 8 Plaid Linked Accounts",
       "100 Emerald AI Prompts Per Day",
       "30 AI Portfolio Analyses Per Month",
       "Detailed Excel Exports"

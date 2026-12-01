@@ -125,8 +125,20 @@ def test_basic_plan_holds_two_accounts_and_a_third_changes_nothing(tmp_path: Pat
         assert usage_count(session, "oidc:alice", STATEMENT_IMPORTS) == 3
 
 
-@pytest.mark.parametrize("plan_id,limit", [("plus", 10), ("pro", 15)])
-def test_paid_plans_hold_their_total_account_limit(tmp_path: Path, plan_id: str, limit: int) -> None:
+def test_plus_holds_its_total_account_limit(tmp_path: Path) -> None:
+    plan_id, limit = "plus", 10
+    _assert_total_account_limit(tmp_path, plan_id, limit)
+
+
+def test_pro_has_no_total_account_limit(tmp_path: Path) -> None:
+    with _session(tmp_path) as session:
+        service = _service(session, tmp_path, "pro")
+        for index in range(16):
+            service.upload_and_import([(f"a{index}.ofx", _ofx(f"9{index:08d}"))])
+        assert _accounts(session) == 16
+
+
+def _assert_total_account_limit(tmp_path: Path, plan_id: str, limit: int) -> None:
     with _session(tmp_path) as session:
         service = _service(session, tmp_path, plan_id)
         for index in range(limit):

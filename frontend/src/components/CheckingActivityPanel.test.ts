@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildMonthlyActivity } from "./CheckingActivityPanel";
 import type { CheckingStatement, Transaction } from "../types/portfolio";
 
@@ -42,6 +42,9 @@ describe("buildMonthlyActivity", () => {
   });
 
   it("fills the monthly chart to a twelve-month window when requested", () => {
+    // The window ends at the current month, so pin "today" to keep the test date-independent.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 15));
     const activity = buildMonthlyActivity([
       transaction("paycheck", "2026-10-03", 4200)
     ], [], null, false, 12);
@@ -49,6 +52,7 @@ describe("buildMonthlyActivity", () => {
     expect(activity).toHaveLength(12);
     expect(activity[activity.length - 1]?.id).toBe("2026-11");
     expect(activity.find((entry) => entry.id === "2026-10")?.amount).toBe(4200);
+    vi.useRealTimers();
   });
 });
 

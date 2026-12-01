@@ -239,7 +239,7 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
             {privacyType === "appeal" ? <label>Original request<select className="settings-input" value={privacyAppealOf} onChange={(event) => setPrivacyAppealOf(event.target.value)} disabled={busy} required><option value="">Select a request</option>{privacyRequests.filter((request) => request.request_type !== "appeal").map((request) => <option key={request.id} value={request.id}>{request.request_type} · {new Date(request.created_at).toLocaleDateString()}</option>)}</select></label> : null}
           </div>
           <label>Details<textarea className="settings-input" value={privacyDetails} onChange={(event) => setPrivacyDetails(event.target.value)} disabled={busy} rows={4} minLength={10} maxLength={4000} placeholder="Tell us what you need." required /></label>
-          <button type="submit" className="command-button" disabled={busy}>{busy ? "Submitting…" : "Submit privacy request"}</button>
+          <button type="submit" className="command-button privacy-request-submit" disabled={busy}>{busy ? "Submitting…" : "Submit privacy request"}</button>
         </form>
         {privacyRequests.length ? <div className="account-request-list">{privacyRequests.map((request) => <div className="account-request-row" key={request.id}><strong>{request.request_type}</strong><span>{request.status}</span><small>{new Date(request.created_at).toLocaleDateString()}</small></div>)}</div> : <p className="account-form-help">No privacy requests have been submitted from this account.</p>}
       </section> : null}

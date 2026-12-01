@@ -68,6 +68,19 @@ def ensure_import_storage_key(connection) -> None:
     )
 
 
+def ensure_analytics_source(connection) -> None:
+    """Local SQLite copy of Alembic 20261130_0032: where a visit came from."""
+    inspector = inspect(connection)
+    if "analytics_events" not in inspector.get_table_names():
+        return
+    if "source" in {column["name"] for column in inspector.get_columns("analytics_events")}:
+        return
+    connection.execute(text("ALTER TABLE analytics_events ADD COLUMN source VARCHAR(80)"))
+    connection.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_analytics_events_source ON analytics_events (source)")
+    )
+
+
 def migrate_local_sqlite(engine) -> Path | None:
     """Preserve pre-user data as local-only; never assign it to a hosted identity."""
     inspector = inspect(engine)
@@ -98,4 +111,5 @@ def migrate_local_sqlite(engine) -> Path | None:
     with engine.begin() as connection:
         if engine.dialect.name == "sqlite":
             ensure_import_storage_key(connection)
+            ensure_analytics_source(connection)
     return backup_path

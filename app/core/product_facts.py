@@ -33,7 +33,7 @@ FEATURES = (
 
 
 def _limits_line(limits: PlanLimits) -> str:
-    parts = [f"up to {limits.total_accounts} accounts"]
+    parts = ["unlimited accounts" if limits.total_accounts is None else f"up to {limits.total_accounts} accounts"]
     parts.append(
         f"up to {limits.plaid_accounts} linked through Plaid" if limits.plaid_accounts else "statement uploads (no Plaid linking)"
     )

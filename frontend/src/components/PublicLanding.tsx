@@ -3,32 +3,45 @@ import { ArrowRight, BarChart3, Check, FileText, Flame, Landmark, Link2, LockKey
 import { EmeraldMark } from "./EmeraldMark";
 import { GoogleLogo } from "./GoogleLogo";
 import { InstallAppButton } from "./InstallAppButton";
+import { ScreenshotCarousel } from "./ScreenshotCarousel";
+import "./PublicLanding.css";
 import { SiteFooter } from "./SiteFooter";
 import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "../lib/plans";
+
+/** The landing page for signed-in users; "/" opens their workspace. */
+export const LANDING_PATH = "/home";
 
 type PublicLandingProps = {
   onSignIn: () => void;
   onSignUp: () => void;
   /** Present only when Google sign-in is enabled in Cognito. */
   onGoogle?: () => void;
+  /** Present when the visitor is already signed in: the page offers the workspace instead of sign-in. */
+  onOpenApp?: () => void;
 };
 
-export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingProps) {
+export function PublicLanding({ onSignIn, onSignUp, onGoogle, onOpenApp }: PublicLandingProps) {
   const [billing, setBilling] = useState<"month" | "year">("month");
   return (
     <div className="public-site">
       <header className="public-nav">
-        <a className="public-brand" href="/" aria-label="Emerald Home">
+        <a className="public-brand" href={onOpenApp ? LANDING_PATH : "/"} aria-label="Emerald Home">
           <EmeraldMark compact />
           <span>Emerald</span>
         </a>
         <nav className="public-nav-links" aria-label="Main Navigation">
-          <a href="#features">Features</a>
-          <a href="#how-it-works">How It Works</a>
-          <a href="#plans">Plans</a>
-          <a href="/demo">Live Demo</a>
-          <a href="#get-the-app">Get The App</a>
-          <button type="button" className="public-nav-signin" onClick={onSignIn}>Sign In</button>
+          <span className="public-nav-center">
+            <a href="#features">Features</a>
+            <a href="#how-it-works">How It Works</a>
+            <a href="#plans">Plans</a>
+            <a href="/demo">Live Demo</a>
+            <a href="#get-the-app">Get The App</a>
+          </span>
+          {onOpenApp ? (
+            <button type="button" className="public-nav-signin" onClick={onOpenApp}>Open Workspace</button>
+          ) : (
+            <button type="button" className="public-nav-signin" onClick={onSignIn}>Sign In</button>
+          )}
         </nav>
       </header>
 
@@ -41,10 +54,16 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
               Emerald Brings Investment Holdings Account Activity And Imported Statements Into One Calm Private Workspace
             </p>
             <div className="public-hero-actions">
-              <button type="button" className="public-primary-button" onClick={onSignUp}>
-                Create An Account <ArrowRight size={17} aria-hidden="true" />
-              </button>
-              {onGoogle ? (
+              {onOpenApp ? (
+                <button type="button" className="public-primary-button" onClick={onOpenApp}>
+                  Open Your Workspace <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              ) : (
+                <button type="button" className="public-primary-button" onClick={onSignUp}>
+                  Create An Account <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              )}
+              {onGoogle && !onOpenApp ? (
                 <button type="button" className="public-google-button" onClick={onGoogle}>
                   <GoogleLogo /> Continue With Google
                 </button>
@@ -52,26 +71,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
             </div>
           </div>
 
-          <div className="public-product-preview" aria-label="Emerald Product Preview">
-            <div className="preview-window-bar"><strong>Emerald Workspace</strong><a href="/demo">Open The Live Demo <ArrowRight size={13} aria-hidden="true" /></a></div>
-            <div className="preview-layout">
-              <aside className="preview-accounts" aria-label="Example accounts">
-                <div className="preview-account-overview">▦ &nbsp; Overview</div>
-                <div className="preview-account-heading"><span>Accounts</span><span>＋</span></div>
-                <div className="preview-account-item"><strong>Investments</strong></div>
-                <div className="preview-account-item"><strong>Checking</strong></div>
-                <div className="preview-account-item"><strong>Savings</strong></div>
-              </aside>
-            <div className="preview-dashboard preview-modern">
-              <div className="preview-dashboard-heading"><div><small>YOUR WORKSPACE</small><h2>Portfolio Overview</h2></div><span>Example data</span></div>
-              <div className="preview-tabs" aria-hidden="true"><span className="active">Overview</span><span>Budgeting</span><span>Holdings</span><span>Activity</span><span>FIRE</span></div>
-              <div className="preview-metrics"><div><small>Total Balance</small><strong>$128,430</strong><em>Investments and cash</em></div><div><small>Investments</small><strong>$104,210</strong><em>Across accounts</em></div><div><small>Cash Accounts</small><strong>$24,220</strong><em>Available balances</em></div></div>
-              <div className="preview-chart-title"><strong>Portfolio performance</strong><span>1M &nbsp; 3M &nbsp; 1Y</span></div>
-              <div className="preview-chart"><div className="preview-chart-line" /><span className="preview-chart-label label-one">$128k</span><span className="preview-chart-label label-two">$112k</span><span className="preview-chart-label label-three">$96k</span></div>
-              <div className="preview-lower-grid"><div><small>ALLOCATION</small><div className="preview-bars"><i /><i /><i /><i /></div></div><div><small>RECENT ACTIVITY</small><p>Dividend received <b>+$42.50</b></p><p>Monthly contribution <b>+$500.00</b></p></div></div>
-            </div>
-            </div>
-          </div>
+          <ScreenshotCarousel />
         </section>
 
         <section className="public-demo-callout" aria-labelledby="demo-callout-title">
@@ -83,7 +83,6 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
           <a className="public-primary-button" href="/demo">Open The Live Demo <ArrowRight size={17} aria-hidden="true" /></a>
         </section>
 
-        <section className="public-trust-strip"><span>Built For A Clearer View Of Holdings Spending And Overall Financial Position</span><span>Manual Imports Private By Account Export Anytime</span></section>
 
         <section id="features" className="public-section public-features-section">
           <div className="public-section-heading"><p className="public-eyebrow">A Better Financial View</p><h2>Everything Important In One Place</h2><p>Emerald Turns Scattered Statements And Account Activity Into A Clear Structured View</p></div>
@@ -123,7 +122,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
         </section>
 
         <section id="plans" className="public-section public-plans-section">
-          <div className="public-section-heading"><p className="public-eyebrow">Simple Plans</p><h2>Start Small Go Deeper When Needed</h2><p>Basic Keeps The Essentials Free Plus And Pro Add Room For More Accounts Imports And Insight</p></div>
+          <div className="public-section-heading"><p className="public-eyebrow">Simple Plans</p><h2>Start For Free, Invest Later</h2><p>Basic Keeps The Essentials Free Plus And Pro Add Room For More Accounts Imports And Insight</p></div>
           <div className="billing-interval-toggle public-billing-toggle" role="group" aria-label="Billing interval">
             <button type="button" className={billing === "month" ? "active" : ""} aria-pressed={billing === "month"} onClick={() => setBilling("month")}>Monthly</button>
             <button type="button" className={billing === "year" ? "active" : ""} aria-pressed={billing === "year"} onClick={() => setBilling("year")}>Annual <span>Save {bestAnnualDiscountPercent()}%</span></button>
@@ -151,6 +150,11 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle }: PublicLandingPro
             })}
           </div>
           <p className="public-plan-footnote">Basic is free with no card required. Annual savings compare one annual payment with 12 monthly payments.</p>
+          <div className="public-plans-cta">
+            <button type="button" className="public-primary-button" onClick={onOpenApp ?? onSignUp}>
+              {onOpenApp ? "Open Your Workspace" : "Sign Up"} <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          </div>
         </section>
 
         <section className="public-disclaimer"><p><strong>Emerald Is A Tracking And Educational Tool</strong> It Is Not A Registered Investment Adviser Broker Dealer Financial Planner Tax Adviser Or Fiduciary Emerald AI Does Not Provide Personalized Recommendations To Buy Sell Or Hold Securities</p></section>

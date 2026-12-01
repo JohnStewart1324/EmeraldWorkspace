@@ -132,8 +132,8 @@ def test_webhook_sync_runs_in_the_connection_owners_scoped_session(monkeypatch) 
 
     assert sessions == ["owner-123"]
     assert calls == [("owner-123", "item-1", False)]
-    # Pro: up to 6 Plaid accounts and 15 accounts in total.
-    assert _fake_sync_environment.limits == [(6, 15)]
+    # Pro: up to 8 Plaid accounts and no limit on total accounts.
+    assert _fake_sync_environment.limits == [(8, None)]
 
 
 def test_webhook_sync_is_skipped_once_the_plan_is_no_longer_paid(monkeypatch) -> None:

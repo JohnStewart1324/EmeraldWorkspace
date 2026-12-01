@@ -716,6 +716,15 @@ html[data-theme="dark"] .loading-status { color: #b9ddca; }
 .account-settings-window button { cursor: pointer; }
 .account-inline-notice { margin: 1rem 1.5rem 0; border: 1px solid #5a9c7a77; border-radius: var(--radius); background: #245d4430; padding: .7rem .85rem; color: #b9ddca; font-size: .78rem; line-height: 1.45; }
 .dismissible-notice { display: flex; align-items: flex-start; gap: .75rem; }
+/* Compact emerald notices: only as wide as their text, wrapping inside the page. */
+.dismissible-notice { box-sizing: border-box; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.account-inline-notice.dismissible-notice { max-width: calc(100% - 3rem); }
+.workspace-notice { border: 1px solid #3f9a6f88; border-radius: var(--radius); background: #0f3a28e6; padding: .65rem .75rem .65rem 1rem; color: #c8f2dc; font-size: .875rem; line-height: 1.45; box-shadow: 0 6px 18px #0004; }
+.workspace-notice-alert { border-left: 3px solid #5bd39b; }
+.workspace-notice .notice-dismiss { margin-top: -.05rem; }
+.midas-workspace.theme-light .workspace-notice { border-color: #5aa879 !important; background: #e2f6e9 !important; box-shadow: 0 4px 12px #064d3014; }
+.midas-workspace.theme-light .workspace-notice-alert { border-left-color: #087a49 !important; }
+.midas-workspace.theme-light .account-inline-notice { border-color: #5aa879; background: #e2f6e9; }
 .notice-dismiss { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-left: auto; padding: .2rem; color: inherit; border-radius: 4px; }
 .notice-dismiss:hover { background: #80808024; }
 .notice-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
@@ -733,6 +742,7 @@ html[data-theme="dark"] .loading-status { color: #b9ddca; }
 .account-action-notice svg { flex: 0 0 auto; margin-top: .1rem; color: #75dca9; }
 .account-action-notice.error { border-color: #d77d7088; background: #ff8b8014; color: #ffd1cb; }
 .account-action-notice.error svg { color: #ff9e93; }
+.account-action-notice { box-sizing: border-box; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
 .account-inline-form { display: grid; gap: .75rem; margin: .35rem 0 1rem; border-left: 2px solid #5a9c7a77; background: #0e1914b8; padding: .9rem 1rem; }
 .account-inline-form form { display: grid; gap: .45rem; }
 .account-inline-form label { display: grid; gap: .35rem; color: #b9ddca; font-size: .76rem; font-weight: 600; }
@@ -1516,7 +1526,7 @@ html[data-theme="light"] .public-nav-links a:focus-visible { color: #03452b; tex
 .public-feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin-top: 3rem; }.public-feature-grid article { border: 1px solid #4f806744; border-radius: 9px; padding: 1.25rem; background: #0b1a12aa; }.public-feature-grid svg { color: #71dfa7; }.public-feature-grid h3 { margin-top: 1rem; color: #d9f7e4; font-size: .98rem; }.public-feature-grid p { margin-top: .55rem; color: #8eaf9a; font-size: .78rem; line-height: 1.65; }
 .public-how-section { border-top: 1px solid #4f806733; border-bottom: 1px solid #4f806733; }.public-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin-top: 3rem; }.public-steps div { border-top: 1px solid #65c89266; padding-top: 1rem; }.public-steps span { color: #71dfa7; font-size: .7rem; font-weight: 700; letter-spacing: .15em; }.public-steps h3 { margin-top: 1rem; color: #d9f7e4; font-size: 1.1rem; }.public-steps p { margin-top: .5rem; color: #8eaf9a; font-size: .82rem; line-height: 1.65; }
 .public-plans-section { padding-bottom: 4rem; }.public-plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin-top: 3rem; }.public-plan-card { display: flex; min-height: 18rem; flex-direction: column; justify-content: space-between; border: 1px solid #4f806744; border-radius: 9px; padding: 1.2rem; background: #0b1a12aa; }.public-plan-card.featured { border-color: #6cd49b99; background: linear-gradient(145deg, #173b28aa, #0b1a12dd); }.public-plan-label { color: #71dfa7; font-size: .68rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }.public-plan-card strong { display: inline-block; margin-top: .4rem; color: #e4fff0; font-size: 1.7rem; }.public-plan-card > div > small { color: #8eaf9a; font-size: .7rem; }.public-plan-card > div > p:last-child { min-height: 2.7rem; margin-top: .45rem; color: #90b39e; font-size: .76rem; line-height: 1.5; }.public-plan-card ul { display: grid; gap: .45rem; margin-top: 1rem; color: #b8ddc7; font-size: .73rem; }.public-plan-card li { display: flex; align-items: flex-start; gap: .4rem; }.public-plan-card li svg { flex: 0 0 auto; color: #71dfa7; }
-.public-disclaimer { max-width: 1200px; margin: 0 auto; padding: 0 1.5rem 5rem; }.public-disclaimer p { border: 1px solid #9a7a3b77; border-radius: 8px; padding: 1rem 1.1rem; color: #cdbb8c; font-size: .75rem; line-height: 1.6; }.public-disclaimer strong { color: #efdcaa; }
+.public-disclaimer { max-width: 1200px; margin: 0 auto; padding: 0 1.5rem 5rem; }.public-disclaimer p { border: 1px solid #2f9f6c66; border-radius: 8px; padding: 1rem 1.1rem; background: #0d2a1f; color: #a9d3bd; font-size: .75rem; line-height: 1.6; }.public-disclaimer strong { color: inherit; font-weight: 700; }
 .public-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; max-width: 1200px; margin: 0 auto; border-top: 1px solid #4f806733; padding: 2rem 1.5rem 2.5rem; }.public-footer p { margin-top: .55rem; color: #779986; font-size: .72rem; }.public-footer nav { display: flex; flex-wrap: wrap; gap: 1rem; }.public-footer nav a, .public-footer small, .legal-footer a { color: #8bad98; font-size: .7rem; text-decoration: none; }.public-footer nav a:hover, .legal-footer a:hover { color: #d9f7e4; }
 .legal-header { display: flex; align-items: center; justify-content: space-between; max-width: 920px; margin: 0 auto; border-bottom: 1px solid #4f806733; padding: 1.25rem 1.5rem; }.legal-header > a:last-child { color: #9fc2ae; font-size: .75rem; text-decoration: none; }.legal-mark { display: grid; width: 2rem; height: 2rem; place-items: center; border: 1px solid #65c89277; border-radius: 7px; color: #71dfa7; }.legal-content { max-width: 920px; margin: 0 auto; padding: 5rem 1.5rem 6rem; }.legal-content h1 { margin-top: .75rem; color: #e4fff0; font-size: clamp(2.8rem, 6vw, 4.8rem); line-height: .95; }.legal-meta { margin-top: 1rem; color: #9fc2ae; font-size: .8rem; line-height: 1.6; }.legal-meta a { color: #71dfa7; }.legal-draft-notice { margin-top: 1.5rem; border: 1px solid #9a7a3b77; border-radius: 7px; background: #9a7a3b12; padding: .85rem 1rem; color: #dbc997; font-size: .78rem; line-height: 1.6; }.legal-content section { max-width: 48rem; margin-top: 2.5rem; }.legal-content h2 { color: #c6edcf; font-size: 1.08rem; }.legal-content section p { margin-top: .65rem; color: #99baa5; font-size: .87rem; line-height: 1.75; }.legal-content section ul { margin: .75rem 0 0; padding-left: 1.25rem; color: #99baa5; font-size: .87rem; line-height: 1.75; }.legal-content section li + li { margin-top: .45rem; }.legal-table-wrap { margin-top: 1rem; overflow-x: auto; border: 1px solid #4f806755; border-radius: 8px; }.legal-table { width: 100%; min-width: 36rem; border-collapse: collapse; color: #99baa5; font-size: .78rem; line-height: 1.5; }.legal-table th, .legal-table td { border-bottom: 1px solid #4f806733; padding: .7rem .8rem; text-align: left; vertical-align: top; }.legal-table th { background: #0b2119; color: #c6edcf; font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }.legal-table tr:last-child td { border-bottom: 0; }.legal-footer { max-width: 920px; }
 @media print { .legal-page { background: #fff; color: #111; } .legal-header, .legal-footer { display: none; } .legal-content { max-width: none; padding: 0; } .legal-content h1, .legal-content h2, .legal-meta, .legal-content section p, .legal-content section ul, .legal-table { color: #111; } .legal-draft-notice { border-color: #777; background: #f5f5f5; color: #111; } .legal-content section { break-inside: avoid; } a { color: #111; text-decoration: underline; } }
@@ -1578,6 +1588,7 @@ html[data-theme="light"] .public-plan-card ul,
 html[data-theme="light"] .public-disclaimer p,
 html[data-theme="light"] .legal-content section p,
 html[data-theme="light"] .legal-content section ul { color: #527261; }
+html[data-theme="light"] .public-disclaimer p { border-color: #82c5a2; background: #effcf5; color: #2f5f4a; }
 html[data-theme="light"] .public-plan-card ul,
 html[data-theme="light"] .public-plan-card li { color: #2f5f4a; }
 html[data-theme="light"] .public-plan-card.featured { background: linear-gradient(145deg, #e5fff0, #ffffff); border-color: #82c5a2; }
@@ -3401,3 +3412,156 @@ html[data-theme="dark"] .cc-button-quiet { background: #163a2a; color: #9fe0bd; 
 html[data-theme="dark"] .cc-button-outline { border-color: #4fbf88; background: transparent; color: #9fe0bd; }
 html[data-theme="dark"] .cc-links a { color: #a9c9b8; border-color: #2c5a44; }
 html[data-theme="dark"] .cc-seal { background: radial-gradient(circle, #133627 55%, #0c2419); box-shadow: 0 0 0 1px #2c5a44; }
+/* Privacy request submit: size to its label (not the form grid's full width) and keep the white label readable in light mode. */
+.account-inline-form .privacy-request-submit { justify-self: start; width: auto; max-width: 100%; }
+.midas-workspace.theme-light .account-inline-form .privacy-request-submit {
+  background: linear-gradient(145deg, #23885a, #146b45 55%, #0d5236) !important;
+  border-color: #0f6a44 !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 1px #05261880;
+}
+.midas-workspace.theme-light .account-inline-form .privacy-request-submit:hover:not(:disabled) {
+  background: linear-gradient(145deg, #2a9866, #17774d 55%, #0f5c3d) !important;
+}
+/* Plaid refresh status: shares the "Updated <date>" row via one grid cell so it never shifts the layout. */
+.account-status-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 1.25rem; }
+.account-status-row > * { grid-area: 1 / 1; min-width: 0; }
+.account-status-updated { justify-self: end; white-space: nowrap; transition: opacity .25s ease; }
+.account-sync-status {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  max-width: calc(100% - 12rem);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .3s ease, visibility 0s linear .3s;
+  color: #9fe0bd;
+}
+.account-sync-status.is-visible { opacity: 1; visibility: visible; transition: opacity .2s ease, visibility 0s; }
+.account-sync-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-sync-spinner {
+  flex: 0 0 auto;
+  width: .9rem;
+  height: .9rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  opacity: .85;
+  animation: account-sync-spin .8s linear infinite;
+}
+.midas-workspace.theme-light .account-sync-status { color: #146b45; }
+@keyframes account-sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .account-sync-spinner { animation-duration: 2.4s; } }
+/* Narrow screens: the status takes the whole row and the date fades out while it shows. */
+@media (max-width: 640px) {
+  .account-sync-status { justify-self: end; max-width: 100%; }
+  .account-status-row.has-sync-status .account-status-updated { opacity: 0; }
+}
+.app-brand-link { color: inherit; text-decoration: none; border-radius: 8px; }
+.app-brand-link:hover .midas-header-wordmark { opacity: .85; }
+.app-brand-link:focus-visible { outline: 2px solid #2f9f6c; outline-offset: 4px; }
+
+/* Wide screens: the landing page fills the window instead of a centered 1200px column.
+   Tablet and phone layouts (below 1100px) are unchanged. */
+@media (min-width: 1100px) {
+  .public-site { --public-max: 1760px; --public-gutter: clamp(2rem, 5vw, 6rem); }
+  .public-site .public-nav { padding-inline: max(var(--public-gutter), calc((100% - var(--public-max)) / 2 + var(--public-gutter))); }
+  .public-site .public-hero,
+  .public-site .public-section,
+  .public-site .public-disclaimer,
+  .public-site .public-footer { max-width: var(--public-max); padding-inline: var(--public-gutter); }
+  /* Same equal side margins as the other sections, so the box stays centred at any width. */
+  .public-site .public-demo-callout { max-width: none; margin-inline: max(var(--public-gutter), calc((100% - var(--public-max)) / 2 + var(--public-gutter))); }
+
+  /* Hero fills the first screen; the product carousel gets the larger share. */
+  .public-site .public-hero { grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr); gap: clamp(3rem, 5vw, 6rem); min-height: calc(100vh - 5rem); padding-top: 4rem; padding-bottom: 4rem; }
+  .public-site .public-hero-copy,
+  .public-site .public-hero h1 { max-width: 40rem; }
+  .public-site .public-hero h1 { font-size: clamp(3.75rem, 5.2vw, 6.25rem); }
+  .public-site .public-hero-description { max-width: 36rem; font-size: 1.15rem; }
+
+  /* Sections: headings beside room to breathe, and more columns. */
+  .public-site .public-section-heading { max-width: 48rem; }
+  .public-site .public-feature-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+  .public-site .public-feature-grid article { padding: 1.5rem; }
+  .public-site .public-steps { gap: clamp(2rem, 4vw, 5rem); }
+  .public-site .public-plan-grid { gap: 1.25rem; }
+  .public-site .public-plan-card { padding: 1.6rem; }
+
+  /* Alternate sections get a full-width band of colour so the page spans edge to edge. */
+  .public-site .public-how-section,
+  .public-site .public-app-section { position: relative; isolation: isolate; }
+  .public-site .public-how-section::before,
+  .public-site .public-app-section::before { content: ""; position: absolute; inset: 0 50%; z-index: -1; width: 100vw; margin-left: -50vw; background: #0b1a12; }
+  html[data-theme="light"] .public-site .public-how-section::before,
+  html[data-theme="light"] .public-site .public-app-section::before { background: #eaf6ef; }
+  .public-site { overflow-x: clip; }
+}
+
+/* One sign-up button under the plans footnote. */
+.public-plans-cta { display: flex; justify-content: center; margin-top: 1.5rem; }
+.public-plans-cta .public-primary-button { cursor: pointer; }
+
+/* Page links sit in the middle of the top bar on wide screens; smaller screens are unchanged. */
+.public-nav-center { display: contents; }
+@media (min-width: 1100px) {
+  .public-site .public-nav { position: sticky; }
+  .public-site .public-nav-center { position: absolute; left: 50%; display: flex; align-items: center; gap: 1.25rem; transform: translateX(-50%); }
+}
+
+/* Slightly larger top bar text and logo on wide screens. */
+@media (min-width: 1100px) {
+  .public-site .public-brand { font-size: 1.1rem; gap: .75rem; }
+  .public-site .public-brand .emerald-mark-compact { width: 2.4rem; height: 2.4rem; }
+  .public-site .public-nav-links,
+  .public-site .public-nav-center { font-size: .9rem; gap: 1.5rem; }
+  .public-site .public-nav-signin { font-size: .9rem; padding: .6rem 1.05rem; }
+}
+
+/* The landing page "Emerald" matches the workspace header wordmark. */
+.public-site .public-brand span:not(.emerald-mark) { color: #c8ffe1; font-family: "Cormorant Garamond", Georgia, serif; font-size: 1.6rem; font-weight: 400; line-height: 1; letter-spacing: .025em; text-shadow: 0 0 24px #5bd39b55; }
+html[data-theme="light"] .public-site .public-brand span:not(.emerald-mark) { color: #075d3a; text-shadow: 0 0 24px #5bd39b55; }
+@media (min-width: 1100px) { .public-site .public-nav .public-brand span:not(.emerald-mark) { font-size: 1.95rem; } }
+
+/* "Get The App" card: logo on top, centred text, and only as wide as its content. */
+@media (min-width: 651px) {
+  .public-site .public-app-card { flex-direction: column; align-items: center; gap: 1.25rem; width: fit-content; max-width: 44rem; margin-inline: auto; padding: 2.5rem 3rem; text-align: center; }
+  .public-site .public-app-card p:not(.public-eyebrow) { margin-inline: auto; }
+  .public-site .public-app-card .public-eyebrow { justify-content: center; }
+  .public-site .public-app-card ul { justify-items: center; }
+  .public-site .public-app-card .install-backdrop { text-align: left; }
+}
+
+/* Search landing pages (/mint-alternative, /compare/*, ...): legal-page layout plus calls to action. */
+.seo-page .public-brand span:not(.emerald-mark) { color: #c8ffe1; font-family: "Cormorant Garamond", Georgia, serif; font-size: 1.6rem; font-weight: 400; line-height: 1; letter-spacing: .025em; }
+.seo-intro { max-width: 46rem; margin-top: 1.5rem; color: #b5d6c2; font-size: 1.05rem; line-height: 1.7; }
+.seo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 1.75rem; }
+.seo-actions .public-primary-button { text-decoration: none; }
+.seo-secondary-link { color: #71dfa7; font-size: .9rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.seo-table th[scope="row"] { color: #c6edcf; font-weight: 600; white-space: nowrap; }
+.seo-table thead th:nth-child(2) { color: #71dfa7; }
+.seo-note { margin-top: .85rem; color: #7fa08c; font-size: .75rem; line-height: 1.6; }
+.legal-content .seo-bullets { list-style: none; padding-left: 0; }
+.seo-bullets li { display: flex; gap: .6rem; align-items: flex-start; }
+.seo-bullets svg { flex: none; margin-top: .3rem; color: #71dfa7; }
+.legal-content .seo-cta { margin-top: 3.5rem; border: 1px solid #2f9f6c66; border-radius: 8px; background: #0d2a1f; padding: 1.75rem; }
+.seo-related { margin-top: 3rem; }
+.seo-related h2 { color: #c6edcf; font-size: 1.08rem; }
+.seo-related ul { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; margin: .85rem 0 0; padding: 0; list-style: none; }
+.seo-related a { color: #8bad98; font-size: .8rem; text-decoration: none; }
+.seo-related a:hover { color: #d9f7e4; }
+html[data-theme="light"] .seo-page .public-brand span:not(.emerald-mark) { color: #075d3a; }
+html[data-theme="light"] .seo-intro { color: #35584a; }
+html[data-theme="light"] .seo-secondary-link { color: #08754a; }
+html[data-theme="light"] .seo-table th[scope="row"] { color: #173326; }
+html[data-theme="light"] .seo-table thead th:nth-child(2) { color: #08754a; }
+html[data-theme="light"] .seo-note { color: #5f7d6d; }
+html[data-theme="light"] .seo-bullets svg { color: #0b8a56; }
+html[data-theme="light"] .legal-content .seo-cta { border-color: #82c5a2; background: #effcf5; }
+html[data-theme="light"] .seo-related h2 { color: #173326; }
+html[data-theme="light"] .seo-related a { color: #8bad98; }
+html[data-theme="light"] .seo-related a:hover { color: #123326; }
+.site-footer-guides { max-width: 26rem; }
+.midas-workspace .workspace-footer .site-footer-guides, .auth-site-footer .site-footer-guides { display: none; }

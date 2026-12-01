@@ -313,7 +313,7 @@ def require_plaid_account_capacity(session: Session, user: CurrentUser, settings
         )
     plan_id = effective_plan(record)
     total_limit = limits_for(plan_id).total_accounts
-    if account_count(session) >= total_limit:
+    if total_limit is not None and account_count(session) >= total_limit:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail=account_limit_message(plan_id, total_limit),

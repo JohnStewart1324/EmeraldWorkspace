@@ -28,6 +28,8 @@ ADMIN_TIME_ZONE = ZoneInfo("America/Los_Angeles")
 # on the server from authenticated records, so visitors cannot inflate them.
 ALLOWED_EVENTS = {"page_view", "sign_in_started", "sign_up_started", "report_exported", "admin_viewed"}
 ANALYTICS_RETENTION_DAYS = 365 * 5
+# A traffic source is a short lowercase label such as "reddit", "hackernews" or "google".
+SOURCE_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,79}$"
 # Visitor counts start here: earlier records hashed the gateway's address and
 # included bots, so they cannot tell people apart.
 VISITOR_COUNT_START = datetime(2026, 11, 19, 16, 15, tzinfo=UTC)
@@ -49,6 +51,7 @@ class AnalyticsEventRequest(BaseModel):
     # so the admin dashboard cannot be filled with arbitrary text.
     path: str = Field(min_length=1, max_length=200, pattern=r"^/[A-Za-z0-9/_.~%-]*$")
     session_id: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    source: str | None = Field(default=None, max_length=80, pattern=SOURCE_PATTERN)
 
     @field_validator("event_name")
     @classmethod
@@ -198,6 +201,7 @@ def _sign_in_marker(request: Request, owner_id: str) -> str | None:
 @activity_router.post("/login", status_code=204)
 def record_login(
     request: Request,
+    source: str | None = Query(None, max_length=80, pattern=SOURCE_PATTERN),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> None:
@@ -221,6 +225,12 @@ def record_login(
         row = session.get(UserLoginModel, user.owner_id)
         if row is None:
             session.add(UserLoginModel(owner_id=user.owner_id, first_login_at=now, last_login_at=now, login_count=1))
+            # A person's first time in the app is a new account: credit it to where they came from.
+            session.add(AnalyticsEventModel(
+                event_name="sign_up_completed", path="/",
+                session_id=f"signup-{hashlib.sha256(user.owner_id.encode()).hexdigest()[:48]}",
+                ip_hash=_visitor_ip_hash(request, settings), source=source or "direct",
+            ))
         else:
             row.last_login_at = now
             row.login_count = (row.login_count or 0) + 1
@@ -261,6 +271,17 @@ def get_analytics_summary(
         active_users = session.scalar(select(func.count()).select_from(UserLoginModel).where(UserLoginModel.last_login_at >= start)) or 0
         logins_today = session.scalar(select(func.count()).select_from(UserLoginModel).where(UserLoginModel.last_login_at >= today_start)) or 0
         last_logins = {owner_id: (last, count) for owner_id, last, count in session.execute(select(UserLoginModel.owner_id, UserLoginModel.last_login_at, UserLoginModel.login_count)).all()}
+        source_rows = session.execute(
+            select(
+                AnalyticsEventModel.source,
+                func.count(distinct(AnalyticsEventModel.ip_hash)).filter(AnalyticsEventModel.event_name == "page_view"),
+                func.count(distinct(AnalyticsEventModel.session_id)).filter(AnalyticsEventModel.event_name == "page_view"),
+                func.count(distinct(AnalyticsEventModel.session_id)).filter(AnalyticsEventModel.event_name == "sign_up_started"),
+                func.count().filter(AnalyticsEventModel.event_name == "sign_up_completed"),
+            )
+            .where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name.in_({"page_view", "sign_up_started", "sign_up_completed"}))
+            .group_by(AnalyticsEventModel.source)
+        ).all()
         subscription_rows = session.execute(
             select(SubscriptionModel.plan_id, SubscriptionModel.interval, func.count())
             .where(SubscriptionModel.status.in_({"active", "trialing"}), SubscriptionModel.plan_id.in_({"plus", "pro"}))
@@ -290,5 +311,13 @@ def get_analytics_summary(
         "revenue": {"currency": "USD", "monthly_recurring": round(total_monthly_revenue, 2), "annualized": round(total_monthly_revenue * 12, 2), "by_plan": {"plus": round(monthly_revenue["plus"], 2), "pro": round(monthly_revenue["pro"], 2)}, "basis": "Active Stripe subscriptions; annual plans normalized to a monthly equivalent."},
         "event_counts": [{"event": key, "count": value} for key, value in sorted(event_counts.items(), key=lambda item: item[1], reverse=True)],
         "top_pages": [{"page": path, "views": count} for path, count in page_counts],
+        "traffic_sources": sorted(
+            (
+                {"source": source or "not recorded", "visitors": visitors, "visits": visits, "sign_ups_started": started, "sign_ups": completed}
+                for source, visitors, visits, started, completed in source_rows
+            ),
+            key=lambda row: (row["sign_ups"], row["visitors"], row["visits"]),
+            reverse=True,
+        ),
         "daily_pageviews": [{"date": str(day), "views": count} for day, count in daily_counts],
     }

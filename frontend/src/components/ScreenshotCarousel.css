@@ -1,0 +1,23 @@
+/* Landing hero: real product screenshots in the preview frame, cycled with arrows. */
+.public-product-preview.screenshot-carousel { margin: 0; transform: none; }
+.screenshot-carousel-stage { position: relative; aspect-ratio: 5 / 3; overflow: hidden; background: #f9fcfa; }
+.screenshot-carousel-stage img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; animation: screenshot-carousel-in .18s ease-out; }
+@keyframes screenshot-carousel-in { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .screenshot-carousel-stage img { animation: none; } }
+.screenshot-carousel-arrow {
+  position: absolute; top: 50%; z-index: 1;
+  display: grid; width: 2.5rem; height: 2.5rem; place-items: center; transform: translateY(-50%);
+  border: 1px solid #b9d3c5; border-radius: 999px; background: #ffffffeb; color: #0d5c3b;
+  box-shadow: 0 4px 14px #0d2a1c2e; cursor: pointer;
+}
+.screenshot-carousel-arrow:hover { background: #ffffff; border-color: #6fb38f; color: #063d27; }
+.screenshot-carousel-arrow:focus-visible { outline: 2px solid #1f9f6c; outline-offset: 2px; }
+.screenshot-carousel-arrow.prev { left: .65rem; }
+.screenshot-carousel-arrow.next { right: .65rem; }
+.screenshot-carousel figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; border-top: 1px solid #c5ded0; padding: .65rem 1rem; background: #ffffff; color: #4c7563; font-size: .74rem; }
+.screenshot-carousel figcaption strong { color: #173326; font-size: .82rem; font-weight: 700; }
+@media (max-width: 650px) {
+  .screenshot-carousel-arrow { width: 2.25rem; height: 2.25rem; }
+  .screenshot-carousel-arrow.prev { left: .4rem; }
+  .screenshot-carousel-arrow.next { right: .4rem; }
+}

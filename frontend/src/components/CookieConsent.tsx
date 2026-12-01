@@ -43,6 +43,7 @@ function categories(): Category[] {
       details: [
         "A random session identifier, cleared when you close the tab",
         "Pages visited and events such as sign-ups and report exports",
+        "The name of the site or tagged link that brought you here, remembered for 30 days",
         "No third-party analytics. Your IP address is stored only as a one-way hash",
       ],
     },

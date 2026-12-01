@@ -2,6 +2,7 @@ import { Mail, Phone } from "lucide-react";
 import { EmeraldMark } from "./EmeraldMark";
 import { OPERATOR_NAME, SUPPORT_EMAIL, SUPPORT_PHONE } from "../lib/contact";
 import { openPrivacyChoices } from "../lib/adTracking";
+import { seoPages } from "../lib/seoPages";
 
 /** The footer at the bottom of every page: links plus how to contact Emerald. */
 export function SiteFooter({ className = "" }: { className?: string }) {
@@ -11,6 +12,9 @@ export function SiteFooter({ className = "" }: { className?: string }) {
         <a className="public-brand" href="/"><EmeraldMark compact /><span>Emerald</span></a>
         <p>See The Whole Picture</p>
       </div>
+      <nav aria-label="Guides and comparisons" className="site-footer-guides">
+        {seoPages.map((page) => <a key={page.path} href={page.path}>{page.linkLabel}</a>)}
+      </nav>
       <nav aria-label="Legal">
         <a href="/security">Information Security</a>
         <a href="/terms">Terms</a>

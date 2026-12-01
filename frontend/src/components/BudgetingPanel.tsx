@@ -141,6 +141,27 @@ function numberValue(value: string) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/** This month's spending (negative amounts) by category, newest first. */
+export function groupCurrentMonthSpending(transactions: Transaction[], currentMonth: string) {
+  const spending = new Map<string, number>();
+  const byCategory = new Map<string, Transaction[]>();
+  transactions.forEach((transaction) => {
+    if (transaction.amount.amount >= 0 || !transaction.trade_date.startsWith(currentMonth)) return;
+    const category = resolvedCheckingCategory(transaction);
+    spending.set(category, (spending.get(category) ?? 0) + Math.abs(transaction.amount.amount));
+    byCategory.set(category, [...(byCategory.get(category) ?? []), transaction]);
+  });
+  byCategory.forEach((items) => items.sort((left, right) => right.trade_date.localeCompare(left.trade_date)));
+  return { spending, transactions: byCategory };
+}
+
+/** Keep only digits and one decimal point, so the box always holds a plain amount. */
+export function sanitizeBudgetAmount(value: string) {
+  const cleaned = value.replace(/[^\d.]/g, "");
+  const dot = cleaned.indexOf(".");
+  return dot === -1 ? cleaned : cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replace(/\./g, "");
+}
+
 function formatBudgetAmount(amount: number) {
   return formatMoney({ amount, currency: "USD" }).replace(/\.00$/, "");
 }
@@ -242,16 +263,12 @@ export function BudgetingPanel({
   );
   const remainingPercent = 100 - totalPercent;
   const allocationsComplete = Math.abs(remainingPercent) < 0.05;
-  const currentMonthSpending = useMemo(() => {
-    const currentMonth = todayDateKey().slice(0, 7);
-    const spending = new Map<string, number>();
-    comparisonTransactions.forEach((transaction) => {
-      if (transaction.amount.amount >= 0 || !transaction.trade_date.startsWith(currentMonth)) return;
-      const category = resolvedCheckingCategory(transaction);
-      spending.set(category, (spending.get(category) ?? 0) + Math.abs(transaction.amount.amount));
-    });
-    return spending;
-  }, [comparisonTransactions]);
+  // Categorizing a transaction is slow, so it happens once per transaction
+  // list, not once per category on every keystroke.
+  const { spending: currentMonthSpending, transactions: currentMonthTransactionsByCategory } = useMemo(
+    () => groupCurrentMonthSpending(comparisonTransactions, todayDateKey().slice(0, 7)),
+    [comparisonTransactions]
+  );
   const totalCurrentMonthSpending = useMemo(
     () => state.categories.reduce(
       (sum, category) => category.included
@@ -492,11 +509,7 @@ export function BudgetingPanel({
               <span />
             </div>
             {state.categories.map((category, index) => {
-              const categoryTransactions = comparisonTransactions
-                .filter((transaction) => transaction.amount.amount < 0)
-                .filter((transaction) => transaction.trade_date.startsWith(todayDateKey().slice(0, 7)))
-                .filter((transaction) => resolvedCheckingCategory(transaction) === category.id)
-                .sort((left, right) => right.trade_date.localeCompare(left.trade_date));
+              const categoryTransactions = currentMonthTransactionsByCategory.get(category.id) ?? [];
               return (
               <div key={category.id} className={`budget-allocation-row grid grid-cols-[minmax(0,1fr)_4.5rem_2rem] items-start gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_7rem_6rem_2rem] sm:gap-2 ${category.included ? "" : "opacity-60"}`}>
                 <div className="col-span-2 flex min-w-0 items-start gap-2 sm:col-span-1">
@@ -677,27 +690,38 @@ export function BudgetingPanel({
  * so the shown value is recalculated (and rounded) from that share. While the
  * person is typing, show exactly what they typed instead, so the field never
  * fights the keyboard; it tidies up when they leave the field.
+ *
+ * This is a text box, not type="number": a number box's spin arrows repeat
+ * while held, and if the browser misses the release (touch long-press,
+ * pointer let go outside the window) the amount keeps counting up by itself.
+ * Arrow keys still step by $1, one step per key press.
  */
-function BudgetAmountInput({ label, amount, disabled, onAmountChange }: {
+export function BudgetAmountInput({ label, amount, disabled, onAmountChange }: {
   label: string;
   amount: number;
   disabled: boolean;
   onAmountChange: (value: string) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  function commit(value: string) {
+    setDraft(value);
+    onAmountChange(value);
+  }
   return (
     <input
       aria-label={label}
-      type="number"
+      type="text"
       inputMode="decimal"
-      min="0"
-      step="1"
+      autoComplete="off"
       disabled={disabled}
       placeholder={disabled ? "Add income first" : undefined}
       value={disabled ? "" : draft ?? String(amount)}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        onAmountChange(event.target.value);
+      onChange={(event) => commit(sanitizeBudgetAmount(event.target.value))}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        const current = Number(draft ?? amount) || 0;
+        commit(String(Math.max(0, Math.round(current) + (event.key === "ArrowUp" ? 1 : -1))));
       }}
       onFocus={(event) => event.currentTarget.select()}
       onBlur={() => setDraft(null)}

@@ -1,0 +1,7 @@
+/* Public site buttons: the shared jewel gradient minus its light-green top-left facet. */
+.public-site .public-primary-button {
+  background: linear-gradient(145deg, #227b59 0%, #0e4935 58%, #183f68 100%) !important;
+}
+.public-site .public-primary-button:hover {
+  background: linear-gradient(145deg, #2e9b70 0%, #145c43 58%, #245989 100%) !important;
+}
