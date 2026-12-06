@@ -178,6 +178,40 @@ class FireAssumptionsModel(UserOwned, Base):
     )
 
 
+class OnboardingResponseModel(UserOwned, Base):
+    """A user's answers to the welcome questions: one row per user.
+
+    ``answers`` maps a question id to a list of option ids (see routes/onboarding.py).
+    ``status`` is "completed" or "skipped".
+    """
+
+    __tablename__ = "onboarding_responses"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    answers: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class UpgradeReminderModel(UserOwned, Base):
+    """When a user was last emailed about reaching a plan limit, and whether they opted out.
+
+    One row per user; see app/application/upgrade_reminders.py.
+    """
+
+    __tablename__ = "upgrade_reminders"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    opted_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
 class ConsentRecordModel(UserOwned, Base):
     """Append-only log of a user's consent decisions (terms, privacy, Plaid data sharing).
 

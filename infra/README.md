@@ -111,8 +111,40 @@ rate-limit controls through `api.emeraldworkspace.com` or the Beanstalk hostname
 `scripts/deploy-api-gateway.ps1` reapplies the header on every reconcile; to
 rotate, update the secret, rerun that script, then restart the environment.
 
-The gateway-to-origin hop now uses HTTPS with the `api.emeraldworkspace.com`
-certificate. The Classic Load Balancer terminates TLS and forwards to the
+### Private origin (since 2026-12-02, no load balancer)
+
+To cut about $23 a month (load balancer plus two public IPv4 addresses), the API
+runs on the single-instance environment `midas-api-private` and the gateway
+reaches it privately:
+
+    browser → HTTPS gateway n365mkczxj → VPC link midas-api-private
+            → Cloud Map service midas-api → instance port 80 (nginx → app)
+
+- `scripts/configure_private_origin.py --apply` creates the security groups
+  (`midas-api-vpclink`, `midas-api-instance` with port 80 from the link only, and
+  PostgreSQL access on `midas-rds-production`), the Cloud Map HTTP namespace
+  `midas` and service `midas-api`, the instance-role policy
+  `MidasCloudMapRegister`, and the VPC link. It writes the IDs to
+  `infra/private-origin.json`.
+- The instance registers itself (and removes stale entries) after every deploy
+  and configuration change: `.platform/hooks/postdeploy/20_register_cloud_map.sh`
+  and its `confighooks` twin, active only when the environment variable
+  `CLOUD_MAP_SERVICE_ID` is set.
+- The instance has an Elastic IP for outbound calls (Plaid, Stripe, OpenAI,
+  Resend) but accepts no inbound internet traffic. The `x-origin-verify` header
+  check stays in place.
+- Inside the VPC the gateway-to-instance hop is plain HTTP over the VPC link.
+- If the instance fails, Auto Scaling replaces it and the new instance registers
+  itself. Deploys were already all-at-once, so the brief restart is unchanged.
+- The old load-balanced environment `midas-api` and the `api.emeraldworkspace.com`
+  CNAME were removed on 2026-12-02. `-Connection public` in
+  `scripts/deploy-api-gateway.ps1` only works again if a public HTTPS origin is
+  recreated at `backendOrigin`.
+
+### Old load-balanced origin (removed 2026-12-02, kept for reference)
+
+The old gateway-to-origin hop used HTTPS with the `api.emeraldworkspace.com`
+certificate. The Classic Load Balancer terminated TLS and forwarded to the
 application instance over its private HTTP listener.
 
 Since 2026-11-15 the load balancer accepts **HTTPS only**. Both listeners are

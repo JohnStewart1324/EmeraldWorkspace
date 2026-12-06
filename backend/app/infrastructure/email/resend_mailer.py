@@ -18,14 +18,24 @@ class ResendMailer:
         self._reply_to = reply_to.strip()
         self._client = client
 
-    def send_html_email(self, *, to_address: str, subject: str, html_body: str, text_body: str) -> str:
-        payload = {
+    def send_html_email(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        extra_headers: dict[str, str] | None = None,
+    ) -> str:
+        payload: dict[str, object] = {
             "from": self._from_address,
             "to": [to_address],
             "subject": subject,
             "html": html_body,
             "text": text_body,
         }
+        if extra_headers:
+            payload["headers"] = dict(extra_headers)
         if self._reply_to:
             payload["reply_to"] = self._reply_to
         headers = {"Authorization": f"Bearer {self._api_key}", "User-Agent": "emerald-workspace-api/1.0"}

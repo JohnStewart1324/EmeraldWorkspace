@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     stripe_price_pro_monthly: str = ""
     stripe_price_pro_annual: str = ""
     stripe_billing_return_url: str = "http://127.0.0.1:5173/"
+    # The public HTTPS gateway, for links in emails that call the API directly
+    # (the one-click unsubscribe header).
+    public_api_url: str = "https://n365mkczxj.execute-api.us-east-2.amazonaws.com"
     promotional_pro_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
     promotional_plus_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, BarChart3, Check, FileText, Flame, Landmark, Link2, LockKeyhole, MessageSquareText, PiggyBank, Repeat, Sparkles, Target, Upload, WalletCards } from "lucide-react";
+import { ArrowRight, BarChart3, Check, FileText, Flame, Landmark, Link2, LockKeyhole, MessageSquareText, PiggyBank, Repeat, Target, Upload, WalletCards } from "lucide-react";
 import { EmeraldMark } from "./EmeraldMark";
 import { GoogleLogo } from "./GoogleLogo";
 import { InstallAppButton } from "./InstallAppButton";
@@ -34,7 +34,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle, onOpenApp }: Publi
             <a href="#features">Features</a>
             <a href="#how-it-works">How It Works</a>
             <a href="#plans">Plans</a>
-            <a href="/demo">Live Demo</a>
+            <a className="public-nav-demo" href="/demo">Live Demo</a>
             <a href="#get-the-app">Get The App</a>
           </span>
           {onOpenApp ? (
@@ -48,8 +48,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle, onOpenApp }: Publi
       <main>
         <section className="public-hero">
           <div className="public-hero-copy">
-            <p className="public-eyebrow"><Sparkles size={14} aria-hidden="true" /> Portfolio Clarity Without The Noise</p>
-            <h1>See The Complete Financial Picture Clearly</h1>
+            <h1>Manage Your Finances For Free With Emerald</h1>
             <p className="public-hero-description">
               Emerald Brings Investment Holdings Account Activity And Imported Statements Into One Calm Private Workspace
             </p>
@@ -60,7 +59,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle, onOpenApp }: Publi
                 </button>
               ) : (
                 <button type="button" className="public-primary-button" onClick={onSignUp}>
-                  Create An Account <ArrowRight size={17} aria-hidden="true" />
+                  Create A Free Account <ArrowRight size={17} aria-hidden="true" />
                 </button>
               )}
               {onGoogle && !onOpenApp ? (

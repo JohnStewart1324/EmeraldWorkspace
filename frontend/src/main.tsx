@@ -6,6 +6,8 @@ import App from "./App";
 import "./styles.css";
 import { installSelectOnFocus } from "./lib/selectOnFocus";
 import { setUpInstallableApp } from "./lib/installApp";
+import { rememberAndroidApp } from "./lib/androidApp";
+import { rememberPlansRequest } from "./lib/plansLink";
 import { handleBillingReturn, WELCOME_PATH } from "./lib/adTracking";
 import { ConversionHandoff, CookieConsent } from "./components/CookieConsent";
 
@@ -27,6 +29,11 @@ if (desktop?.platform) {
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) window.location.reload();
 });
+
+// Inside the Google Play app, upgrades work differently (see lib/androidApp.ts).
+rememberAndroidApp();
+// "Compare plans" links in emails open the plans screen after sign-in.
+rememberPlansRequest();
 
 // Focusing a field selects its value so typing replaces it.
 installSelectOnFocus();

@@ -54,6 +54,10 @@ if (Test-ProductionSetting 'VITE_LINKEDIN_PARTNER_ID') {
     $adScriptSources += 'https://snap.licdn.com'
     $adConnectSources += 'https://px.ads.linkedin.com'
 }
+if (Test-ProductionSetting 'VITE_MICROSOFT_UET_ID') {
+    $adScriptSources += 'https://bat.bing.net', 'https://bat.bing.com'
+    $adConnectSources += 'https://bat.bing.net', 'https://bat.bing.com'
+}
 if (Test-ProductionSetting 'VITE_TIKTOK_PIXEL_ID') {
     $adScriptSources += 'https://analytics.tiktok.com'
     $adConnectSources += 'https://analytics.tiktok.com', 'https://analytics-ipv6.tiktokw.us'

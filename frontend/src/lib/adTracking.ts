@@ -1,5 +1,5 @@
 /**
- * Advertising conversion tracking: Google Ads, Reddit, X, LinkedIn and TikTok.
+ * Advertising conversion tracking: Google Ads, Microsoft Advertising, Reddit, X, LinkedIn and TikTok.
  *
  * Privacy rules enforced here (the Privacy Policy and Cookie Notice describe them):
  * - Nothing loads unless the visitor opted in, and never while the browser sends
@@ -29,6 +29,7 @@ export type AdConfig = {
   linkedInSignUpConversionId: string;
   linkedInPurchaseConversionId: string;
   tiktokPixelId: string;
+  microsoftUetId: string;
 };
 
 export type Conversion =
@@ -44,7 +45,7 @@ export const WELCOME_PATH = "/welcome";
 /** Public pages where ad scripts may run. "" is the signed-out home page. */
 const TRACKED_PATHS = new Set(["", "/terms", "/privacy", "/cookies", "/security", WELCOME_PATH]);
 /** Query parameters ad links add. Anything else (such as a sign-in code) keeps ads off. */
-const CLICK_PARAM = /^(utm_[a-z_]+|gclid|gbraid|wbraid|rdt_cid|twclid|li_fat_id|ttclid)$/;
+const CLICK_PARAM = /^(utm_[a-z_]+|gclid|gbraid|wbraid|rdt_cid|twclid|li_fat_id|ttclid|msclkid)$/;
 
 // Ids are placed into script URLs, so each must match its platform's format exactly.
 const formats: Record<keyof AdConfig, RegExp> = {
@@ -59,6 +60,7 @@ const formats: Record<keyof AdConfig, RegExp> = {
   linkedInSignUpConversionId: /^\d{4,12}$/,
   linkedInPurchaseConversionId: /^\d{4,12}$/,
   tiktokPixelId: /^[A-Z0-9]{10,30}$/,
+  microsoftUetId: /^\d{6,12}$/,
 };
 
 /** Keeps only well-formed ids; anything else is treated as not configured. */
@@ -84,6 +86,7 @@ export const adConfig = parseAdConfig({
   linkedInSignUpConversionId: env.VITE_LINKEDIN_SIGNUP_CONVERSION_ID,
   linkedInPurchaseConversionId: env.VITE_LINKEDIN_PURCHASE_CONVERSION_ID,
   tiktokPixelId: env.VITE_TIKTOK_PIXEL_ID,
+  microsoftUetId: env.VITE_MICROSOFT_UET_ID,
 });
 
 /** Names of the ad platforms switched on in this build. */
@@ -94,6 +97,7 @@ export function activeAdPlatforms(config: AdConfig = adConfig): string[] {
     config.xPixelId && "X",
     config.linkedInPartnerId && "LinkedIn",
     config.tiktokPixelId && "TikTok",
+    config.microsoftUetId && "Microsoft Advertising",
   ].filter(Boolean) as string[];
 }
 
@@ -180,7 +184,7 @@ export function openPrivacyChoices() {
 }
 
 /** First-party cookies the ad platforms set on Emerald's own domain. */
-const AD_COOKIE = /^(_gcl_|_rdt_|_ttp$|ttcsid|_tt_enable_cookie|_twpid|_twclid|li_fat_id|li_sugr)/;
+const AD_COOKIE = /^(_gcl_|_rdt_|_ttp$|ttcsid|_tt_enable_cookie|_twpid|_twclid|li_fat_id|li_sugr|_uet)/;
 
 export function clearAdCookies() {
   if (typeof document === "undefined") return;
@@ -252,7 +256,7 @@ function loadReddit(w: AnyWindow, id: string) {
   }
   w.rdt("init", id, { optOut: false, useDecimalCurrencyValues: true });
   w.rdt("track", "PageVisit");
-  return addScript("https://www.redditstatic.com/ads/pixel.js");
+  return addScript(`https://www.redditstatic.com/ads/pixel.js?pixel_id=${encodeURIComponent(id)}`);
 }
 
 function loadX(w: AnyWindow, id: string) {
@@ -306,6 +310,19 @@ function loadTikTok(w: AnyWindow, id: string) {
   return addScript(`${src}?sdkid=${encodeURIComponent(id)}&lib=${name}`);
 }
 
+function loadMicrosoft(w: AnyWindow, id: string) {
+  // Microsoft's UET base code. Automatic SPA page tracking stays off so the tag
+  // never reports pages beyond the public one it was loaded on.
+  w.uetq = w.uetq || [];
+  return addScript(`https://bat.bing.net/bat.js?ti=${encodeURIComponent(id)}`).then(() => {
+    const UET = w.UET;
+    if (typeof UET !== "function" || !Array.isArray(w.uetq)) return;
+    const queued = w.uetq;
+    w.uetq = new UET({ ti: id, enableAutoSpaTracking: false, q: queued });
+    w.uetq.push("pageLoad");
+  });
+}
+
 /**
  * Loads the configured ad platforms when consent and the page allow it.
  * Resolves once their scripts have loaded (or failed), so callers can fire events.
@@ -324,6 +341,7 @@ export async function startAdTracking(config: AdConfig = adConfig): Promise<bool
   start("x", config.xPixelId, loadX);
   start("linkedin", config.linkedInPartnerId, loadLinkedIn);
   start("tiktok", config.tiktokPixelId, loadTikTok);
+  start("microsoft", config.microsoftUetId, loadMicrosoft);
   await Promise.race([Promise.all(loads), new Promise((resolve) => setTimeout(resolve, 4000))]);
   return loadedPlatforms.size > 0;
 }
@@ -351,6 +369,9 @@ export function sendConversion(conversion: Conversion, config: AdConfig = adConf
   }
   if (loadedPlatforms.has("tiktok")) {
     w.ttq.track(purchase ? "CompletePayment" : "CompleteRegistration", purchase ? { ...money, content_type: "product", content_id: purchase.plan } : {});
+  }
+  if (loadedPlatforms.has("microsoft") && w.uetq) {
+    w.uetq.push("event", purchase ? "purchase" : "sign_up", purchase ? { revenue_value: purchase.value, currency: purchase.currency } : {});
   }
 }
 

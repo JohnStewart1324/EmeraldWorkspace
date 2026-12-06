@@ -1,0 +1,14 @@
+{
+  "vpcId": "vpc-0ad09fb84aa421f49",
+  "subnets": [
+    "subnet-01a7c3fc6005664b3",
+    "subnet-0737ec0a16dca3838",
+    "subnet-0dd2c39e2af6c3e6f"
+  ],
+  "vpcLinkSecurityGroup": "sg-0b1b1cb14e7400dc5",
+  "instanceSecurityGroup": "sg-039e3949ec255571a",
+  "cloudMapNamespaceId": "ns-agitovp67ti55ho3",
+  "cloudMapServiceId": "srv-vbkedo3dctgwrvad",
+  "cloudMapServiceArn": "arn:aws:servicediscovery:us-east-2:213851291197:service/srv-vbkedo3dctgwrvad",
+  "vpcLinkId": "tvwaxr"
+}

@@ -39,6 +39,9 @@ import { useEdgeSwipes } from "./lib/useEdgeSwipes";
 import { useMinimumVisibleMessage } from "./lib/minimumVisible";
 import { shouldShowPlaidRefreshStatus } from "./lib/plaidRefreshStatus";
 import { ConsentGate, ConsentHistory } from "./components/ConsentGate";
+import { WelcomeSurvey } from "./components/WelcomeSurvey";
+// The welcome questions after sign-up are paused; set to true to show them again.
+const SHOW_WELCOME_QUESTIONS = false;
 import { SavingsPanel } from "./components/SavingsPanel";
 import { EmptyPortfolioState } from "./components/EmptyPortfolioState";
 import { FidelityAccessPanel } from "./components/FidelityAccessPanel";
@@ -130,6 +133,11 @@ import {
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
 import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "./lib/plans";
+import { ANDROID_EXTERNAL_PAYMENTS, inAndroidApp } from "./lib/androidApp";
+import { takePlansRequest } from "./lib/plansLink";
+import { ExternalPaymentNotice } from "./components/ExternalPaymentNotice";
+import { UnsubscribePage } from "./components/UnsubscribePage";
+import { DELETE_ACCOUNT_PATH, DeleteAccountPage } from "./components/DeleteAccountPage";
 import { sourceForSignUp, trackAnalyticsEvent, trackPageView } from "./lib/analytics";
 import { adScriptsLoaded, queueConversion, rememberCheckoutPlan, WELCOME_PATH } from "./lib/adTracking";
 import { activityWindowStartDate } from "./lib/activityPeriods";
@@ -419,7 +427,7 @@ export default function App() {
   const handleBillingCheckout = useCallback(async (planId: "plus" | "pro") => {
     setAccountNotice(null);
     try {
-      const checkout = await createBillingCheckout(planId, billingInterval);
+      const checkout = await createBillingCheckout(planId, billingInterval, inAndroidApp() ? "android_app" : "web");
       rememberCheckoutPlan(planId, billingInterval);
       window.location.assign(checkout.url);
     } catch (error) {
@@ -1202,6 +1210,14 @@ export default function App() {
     setAccountShowMenu(false);
     setAccountWindowOpen(true);
   };
+  // A "Compare plans" link from a plan-limit email opens the plans screen once signed in.
+  useEffect(() => {
+    if (signedIn && !DEMO && takePlansRequest()) openPlans();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn]);
+  // In the Google Play app, payment happens on the website (see lib/androidApp.ts).
+  const androidApp = inAndroidApp();
+  const [externalPaymentPlan, setExternalPaymentPlan] = useState<"plus" | "pro" | null>(null);
   const overviewAccountList = overviewAccounts(tabAccounts);
   const investmentAccountIds = useMemo(
     () => new Set(investmentAccounts(overviewAccountList).map((account) => account.id)),
@@ -1373,6 +1389,12 @@ export default function App() {
   }
   if (publicPath === "/security") {
     return <SecurityPolicyPage />;
+  }
+  if ((publicPath as string) === "/unsubscribe") {
+    return <UnsubscribePage />;
+  }
+  if ((publicPath as string) === DELETE_ACCOUNT_PATH) {
+    return <DeleteAccountPage />;
   }
   if (["/terms", "/privacy", "/cookies"].includes(publicPath)) {
     return <LegalPage kind={publicPath.slice(1) as "terms" | "privacy" | "cookies"} />;
@@ -1637,7 +1659,8 @@ export default function App() {
               <WalletCards size={17} aria-hidden="true" />
               <span>View plans</span>
             </button>
-            <DataExportButton
+            {/* Exports are per account, so the button only appears on an individual account. */}
+            {!overviewSelected ? <DataExportButton
               accounts={tabAccounts}
               selectedAccountId={selectedAccountId}
               dashboard={dashboard}
@@ -1647,7 +1670,7 @@ export default function App() {
               plan={subscriptionPlan}
               demo={DEMO}
               onUpgrade={openPlans}
-              disabled={loading || !hasRealAccounts || overviewSelected || !selectedAccountId}
+              disabled={loading || !hasRealAccounts || !selectedAccountId}
               onNotice={(message) => {
                 setError(null);
                 setLaunchNotice(message);
@@ -1656,7 +1679,7 @@ export default function App() {
                 setLaunchNotice(null);
                 setError(message);
               }}
-            />
+            /> : null}
             <button
               className="icon-button"
               onClick={() => void refreshFromPlaid()}
@@ -1783,6 +1806,7 @@ export default function App() {
         <div className="mobile-nav-backdrop" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       ) : null}
       {signedIn && !DEMO ? <ConsentGate onSignOut={() => logoutWithCognito()} /> : null}
+      {SHOW_WELCOME_QUESTIONS && signedIn && !DEMO ? <WelcomeSurvey /> : null}
       {DEMO ? (
         <div className="demo-banner" role="status">
           <span><strong>Demo</strong> <span className="demo-banner-detail">Fake sample data · Emerald AI is off · refreshing restarts the demo</span><span className="demo-banner-short">Fake data</span></span>
@@ -1908,6 +1932,9 @@ export default function App() {
               ) : accountSection === "subscription" ? (
                 <div className="subscription-content">
                   <p className="account-section-copy subscription-intro-copy">Start with the essentials, then add more room for accounts, imports, and insight as your financial picture grows.</p>
+                  {androidApp && !ANDROID_EXTERNAL_PAYMENTS ? (
+                    <p className="subscription-web-note" role="note">Plans can't be bought in the Android app yet. To upgrade, sign in at emeraldworkspace.com in your web browser. Your plan then applies here too.</p>
+                  ) : null}
                   {planUsage ? <PlanUsageSummary usage={planUsage} /> : null}
                   <div className="billing-interval-toggle" role="group" aria-label="Billing interval">
                     <button type="button" className={billingInterval === "month" ? "active" : ""} onClick={() => setBillingInterval("month")}>Monthly</button>
@@ -1936,8 +1963,18 @@ export default function App() {
                           <span className="subscription-current">Current plan</span>
                         ) : plan.id === "basic" ? (
                           <span className="subscription-current">Included</span>
+                        ) : androidApp && !ANDROID_EXTERNAL_PAYMENTS ? (
+                          <span className="subscription-current">Available at emeraldworkspace.com</span>
                         ) : (
-                          <button type="button" className={`${plan.featured ? "secondary-button" : "command-button"} subscription-action`} onClick={() => { if (plan.id !== "basic") void handleBillingCheckout(plan.id); }}>
+                          <button
+                            type="button"
+                            className={`${plan.featured ? "secondary-button" : "command-button"} subscription-action`}
+                            onClick={() => {
+                              if (plan.id === "basic") return;
+                              if (androidApp) setExternalPaymentPlan(plan.id);
+                              else void handleBillingCheckout(plan.id);
+                            }}
+                          >
                             Choose {plan.name}
                           </button>
                         )}
@@ -1945,6 +1982,17 @@ export default function App() {
                     ))}
                   </div>
                   <p className="subscription-footnote">Annual savings compare one annual payment with 12 monthly payments. Plaid account linking is available on Plus and Pro plans.</p>
+                  {externalPaymentPlan ? (
+                    <ExternalPaymentNotice
+                      planName={subscriptionPlans.find((plan) => plan.id === externalPaymentPlan)?.name ?? "Plus"}
+                      onCancel={() => setExternalPaymentPlan(null)}
+                      onContinue={() => {
+                        const planId = externalPaymentPlan;
+                        setExternalPaymentPlan(null);
+                        void handleBillingCheckout(planId);
+                      }}
+                    />
+                  ) : null}
                 </div>
               ) : (
                 <div className="account-details-content">
@@ -2182,7 +2230,6 @@ export default function App() {
                           <MetricCard
                             label="Cost Basis"
                             value={formatMoney(dashboard.total_cost_basis)}
-                            detail="Open positions"
                             icon={Banknote}
                             tone="slate"
                           />
@@ -2267,6 +2314,8 @@ export default function App() {
             </button>
           </div>
         ) : null}
+        {/* Grows on short pages so the footer sits at the bottom of the screen. */}
+        <div className="workspace-footer-spacer" aria-hidden="true" />
         <SiteFooter className="workspace-footer" />
       </main>
 

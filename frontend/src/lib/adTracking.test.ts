@@ -64,6 +64,12 @@ describe("parseAdConfig", () => {
     expect(activeAdPlatforms(config)).toEqual(["Google Ads", "Reddit", "X", "LinkedIn"]);
   });
 
+  it("accepts a numeric Microsoft UET tag id only", () => {
+    expect(parseAdConfig({ microsoftUetId: "187302945" }).microsoftUetId).toBe("187302945");
+    expect(activeAdPlatforms(parseAdConfig({ microsoftUetId: "187302945" }))).toEqual(["Microsoft Advertising"]);
+    expect(parseAdConfig({ microsoftUetId: "18730x945" }).microsoftUetId).toBe("");
+  });
+
   it("treats an empty configuration as tracking off", () => {
     expect(trackingConfigured(parseAdConfig({}))).toBe(false);
   });
@@ -75,6 +81,7 @@ describe("urlAllowsAds", () => {
     expect(urlAllowsAds(new URL("https://www.emeraldworkspace.com/?utm_source=reddit&gclid=x1"))).toBe(true);
     expect(urlAllowsAds(new URL("https://www.emeraldworkspace.com/privacy"))).toBe(true);
     expect(urlAllowsAds(new URL("https://www.emeraldworkspace.com/welcome"))).toBe(true);
+    expect(urlAllowsAds(new URL("https://www.emeraldworkspace.com/?utm_source=bing-ads&msclkid=abc123"))).toBe(true);
   });
 
   it("blocks sign-in, demo, admin, and URLs carrying anything else", () => {

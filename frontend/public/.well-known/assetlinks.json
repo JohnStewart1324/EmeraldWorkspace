@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.emeraldworkspace.app",
+      "sha256_cert_fingerprints": [
+        "5B:DD:0B:9B:39:78:E0:C9:05:FF:1F:24:9F:84:E9:9D:13:01:15:ED:AF:28:E5:7F:D0:03:C0:80:52:56:C0:E1"
+      ]
+    }
+  }
+]

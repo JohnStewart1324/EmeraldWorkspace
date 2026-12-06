@@ -1,6 +1,22 @@
+param(
+    # Configure a separately named gateway (for example 'midas-https-test') to try
+    # an origin change before applying it to the live gateway.
+    [string]$Name = '',
+    # Override backendConnection from the config file ('private' or 'public').
+    [string]$Connection = ''
+)
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path -Parent $PSScriptRoot
 $settings = Get-Content -LiteralPath (Join-Path $projectDirectory 'infra/api-gateway-config.json') -Raw | ConvertFrom-Json
+if ($Name) { $settings.name = $Name }
+$connection = if ($Connection) { $Connection } else { [string]$settings.backendConnection }
+# 'private': reach the single API instance through the VPC link and Cloud Map
+# (infra/private-origin.json, scripts/configure_private_origin.py).
+# 'public': the old HTTPS load-balancer origin in backendOrigin (rollback only).
+$usePrivateOrigin = $connection -eq 'private'
+if ($usePrivateOrigin) {
+    $privateOrigin = Get-Content -LiteralPath (Join-Path $projectDirectory 'infra/private-origin.json') -Raw | ConvertFrom-Json
+}
 $awsCommand = Get-Command aws -ErrorAction SilentlyContinue
 $awsExecutable = if ($awsCommand) { $awsCommand.Source } else {
     Join-Path $env:LOCALAPPDATA 'Programs/Amazon/AWSCLIV2/aws.exe'
@@ -68,7 +84,7 @@ if ($authorizer) {
 
 $integrations = Invoke-AwsJson -Arguments @('apigatewayv2', 'get-integrations', '--api-id', $apiId)
 $integrationIds = @{}
-foreach ($kind in @('api', 'analytics', 'webhook', 'plaid-webhook', 'health')) {
+foreach ($kind in @('api', 'analytics', 'webhook', 'plaid-webhook', 'email-unsubscribe', 'health')) {
     $description = "midas-$kind-proxy"
     $integration = @($integrations.Items | Where-Object { $_.Description -eq $description }) | Select-Object -First 1
     $uri = if ($kind -eq 'api') {
@@ -79,12 +95,14 @@ foreach ($kind in @('api', 'analytics', 'webhook', 'plaid-webhook', 'health')) {
         "$($settings.backendOrigin)/api/billing/webhook"
     } elseif ($kind -eq 'plaid-webhook') {
         "$($settings.backendOrigin)/api/integrations/fidelity/webhook"
+    } elseif ($kind -eq 'email-unsubscribe') {
+        "$($settings.backendOrigin)/api/email/unsubscribe"
     } else {
         "$($settings.backendOrigin)/health"
     }
     $payload = @{
         ApiId = $apiId; Description = $description; IntegrationType = 'HTTP_PROXY'
-        IntegrationMethod = $(if ($kind -eq 'analytics') { 'POST' } else { 'ANY' }); IntegrationUri = $uri; PayloadFormatVersion = '1.0'
+        IntegrationMethod = $(if ($kind -in @('analytics', 'email-unsubscribe')) { 'POST' } else { 'ANY' }); IntegrationUri = $uri; PayloadFormatVersion = '1.0'
         TimeoutInMillis = 30000; ConnectionType = 'INTERNET'
         # x-client-ip carries the caller's real address (visitors cannot set it);
         # behind the gateway x-forwarded-for only shows the gateway itself.
@@ -92,6 +110,12 @@ foreach ($kind in @('api', 'analytics', 'webhook', 'plaid-webhook', 'health')) {
             'overwrite:header.x-origin-verify' = $originVerify
             'overwrite:header.x-client-ip' = '$context.identity.sourceIp'
         }
+    }
+    if ($usePrivateOrigin) {
+        # Private integrations forward the original request path to the instance.
+        $payload.IntegrationUri = $privateOrigin.cloudMapServiceArn
+        $payload.ConnectionType = 'VPC_LINK'
+        $payload.ConnectionId = $privateOrigin.vpcLinkId
     }
     if ($integration) {
         $payload.IntegrationId = $integration.IntegrationId
@@ -109,6 +133,8 @@ foreach ($routeDefinition in @(
     @{ Key = 'OPTIONS /api/{proxy+}'; Kind = 'api'; Auth = 'NONE' },
     @{ Key = 'POST /api/billing/webhook'; Kind = 'webhook'; Auth = 'NONE' },
     @{ Key = 'POST /api/integrations/fidelity/webhook'; Kind = 'plaid-webhook'; Auth = 'NONE' },
+    # Unsubscribe links in emails work without signing in; a signed token in the URL names the user.
+    @{ Key = 'POST /api/email/unsubscribe'; Kind = 'email-unsubscribe'; Auth = 'NONE' },
     @{ Key = 'GET /health'; Kind = 'health'; Auth = 'NONE' }
 )) {
     $payload = @{
@@ -142,6 +168,7 @@ $stagePayload = @{
     DefaultRouteSettings = @{ ThrottlingRateLimit = 50; ThrottlingBurstLimit = 100 }
     RouteSettings = @{
         'POST /api/analytics/events' = @{ ThrottlingRateLimit = 5; ThrottlingBurstLimit = 10 }
+        'POST /api/email/unsubscribe' = @{ ThrottlingRateLimit = 2; ThrottlingBurstLimit = 5 }
     }
     AccessLogSettings = @{
         DestinationArn = $logArn
@@ -156,7 +183,11 @@ if (@($stages.Items | Where-Object { $_.StageName -eq '$default' }).Count -gt 0)
 & (Join-Path $PSScriptRoot 'test-api-gateway.ps1') -Endpoint $api.ApiEndpoint -WebsiteOrigin $settings.websiteOrigin -Attempts 12
 Write-Host "HTTPS gateway ready: $($api.ApiEndpoint)"
 Write-Host 'Private API routes require Cognito JWTs. Health and CORS preflight are intentionally public.'
-Write-Host 'The gateway-to-backend hop uses the HTTPS api.emeraldworkspace.com origin.'
+if ($usePrivateOrigin) {
+    Write-Host 'The gateway reaches the API instance privately through VPC link and Cloud Map.'
+} else {
+    Write-Host "The gateway-to-backend hop uses the HTTPS origin $($settings.backendOrigin)."
+}
 } finally {
     # Request payloads include the origin-verify secret; never leave them on disk.
     Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force -ErrorAction SilentlyContinue

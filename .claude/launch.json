@@ -4,7 +4,15 @@
     {
       "name": "demo-backend",
       "runtimeExecutable": "A:/Github/PortfolioTracker/backend/.venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
       "port": 8000,
       "cwd": "A:/Github/PortfolioTracker/backend",
       "env": {
@@ -21,25 +29,61 @@
     {
       "name": "demo-frontend",
       "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
-      "runtimeArgs": ["--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173,
       "cwd": "A:/Github/PortfolioTracker/frontend"
     },
     {
       "name": "auth-preview",
       "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
-      "runtimeArgs": ["--mode", "production", "--port", "5174", "--strictPort"],
+      "runtimeArgs": [
+        "--mode",
+        "production",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
       "port": 5174,
       "cwd": "A:/Github/PortfolioTracker/frontend",
-      "env": { "VITE_CUSTOM_SIGN_IN": "true" }
+      "env": {
+        "VITE_CUSTOM_SIGN_IN": "true"
+      }
     },
     {
       "name": "ads-preview",
       "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
-      "runtimeArgs": ["--mode", "production", "--port", "5175", "--strictPort"],
+      "runtimeArgs": [
+        "--mode",
+        "production",
+        "--port",
+        "5175",
+        "--strictPort"
+      ],
       "port": 5175,
       "cwd": "A:/Github/PortfolioTracker/frontend",
-      "env": { "VITE_GOOGLE_ADS_ID": "AW-123456789", "VITE_GOOGLE_ADS_SIGNUP_LABEL": "TestLabel1", "VITE_REDDIT_PIXEL_ID": "a2_test123" }
+      "env": {
+        "VITE_GOOGLE_ADS_ID": "AW-123456789",
+        "VITE_GOOGLE_ADS_SIGNUP_LABEL": "TestLabel1",
+        "VITE_REDDIT_PIXEL_ID": "a2_test123"
+      }
+    },
+    {
+      "name": "android-payments-preview",
+      "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
+      "runtimeArgs": [
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173,
+      "cwd": "A:/Github/PortfolioTracker/frontend",
+      "env": {
+        "VITE_ANDROID_EXTERNAL_PAYMENTS": "true"
+      }
     }
   ]
 }

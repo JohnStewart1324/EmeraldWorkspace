@@ -90,13 +90,16 @@ def get_current_user(request: Request, settings: Settings = Depends(get_settings
             401, "Sign in to access your portfolio.", headers={"WWW-Authenticate": "Bearer"}
         )
     try:
-        return verify_identity_token(token, settings)
+        user = verify_identity_token(token, settings)
     except (jwt.PyJWTError, ValueError) as exc:
         raise HTTPException(
             401,
             "Your session is invalid or expired. Sign in again.",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+    # Lets middleware see who made the request (for example, the plan-limit email).
+    request.state.current_user = user
+    return user
 
 
 def require_local_user(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:

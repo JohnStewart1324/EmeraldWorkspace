@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { BarChart3, ChevronDown, LockKeyhole, Megaphone, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { BarChart3, Check, ChevronDown, LockKeyhole, Megaphone, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import {
   activeAdPlatforms,
   CONSENT_EVENT,
@@ -65,8 +65,10 @@ function categories(): Category[] {
 const focusableSelector = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Site-wide cookie consent. Until a visitor chooses, a dialog that can't be dismissed
- * asks them to Accept all, Reject all, or Customize by category. The footer's
+ * Site-wide cookie consent. Until a visitor chooses, a small card at the bottom of the
+ * page asks them to Accept or Reject non-essential cookies (equal buttons), or Customize
+ * by category. The page stays usable meanwhile; nothing optional runs before a choice.
+ * Customize opens a full preferences dialog. The footer's
  * "Do Not Sell or Share" link reopens the preferences later, and then they can be closed.
  * Also starts Analytics and ad tracking once (and whenever) they're allowed.
  */
@@ -78,6 +80,8 @@ export function CookieConsent() {
   const [expanded, setExpanded] = useState<CategoryId | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const gpc = gpcEnabled();
+  // The first prompt is a non-blocking bottom card; Customize is a modal dialog.
+  const modal = view === "customize";
 
   // Start whatever the saved choice allows, now and after every change.
   useEffect(() => {
@@ -104,9 +108,9 @@ export function CookieConsent() {
     return () => window.removeEventListener(PRIVACY_CHOICES_EVENT, onOpen);
   }, []);
 
-  // While open: the page behind can't be scrolled, clicked, or tabbed into.
+  // While the preferences dialog is open: the page behind can't be scrolled, clicked, or tabbed into.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !modal) return;
     const root = document.getElementById("root");
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -119,7 +123,7 @@ export function CookieConsent() {
       root?.removeAttribute("inert");
       root?.removeAttribute("aria-hidden");
     };
-  }, [open]);
+  }, [open, modal]);
 
   useEffect(() => {
     dialogRef.current?.scrollTo({ top: 0 });
@@ -140,7 +144,7 @@ export function CookieConsent() {
       if (!required) setOpen(false);
       return;
     }
-    if (event.key !== "Tab" || !dialogRef.current) return;
+    if (!modal || event.key !== "Tab" || !dialogRef.current) return;
     // Keep keyboard focus inside the dialog.
     const items = [...dialogRef.current.querySelectorAll<HTMLElement>(focusableSelector)];
     if (!items.length) return;
@@ -155,22 +159,46 @@ export function CookieConsent() {
     }
   };
 
-  const actions = (
-    <div className="cc-actions">
-      {view === "prompt" ? (
-        <button type="button" className="cc-button cc-button-quiet" onClick={() => setView("customize")}>Customize</button>
-      ) : (
-        <button type="button" className="cc-button cc-button-quiet" onClick={() => finish(choices)}>Save my choices</button>
-      )}
-      <button type="button" className="cc-button cc-button-outline" onClick={() => finish({ analytics: false, advertising: false })}>Reject all</button>
-      <button type="button" className="cc-button cc-button-primary" onClick={() => finish({ analytics: true, advertising: !gpc })}>Accept all</button>
-    </div>
+  const links = (
+    <span className="cc-links">
+      <a href="/cookies" target="_blank" rel="noopener">Cookie Notice</a>
+      <span aria-hidden="true">·</span>
+      <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+    </span>
   );
+
+  const reject = () => finish({ analytics: false, advertising: false });
+  const accept = () => finish({ analytics: true, advertising: !gpc });
+
+  if (!modal) {
+    return createPortal(
+      <div
+        className="cc-bar"
+        role="dialog"
+        aria-modal="false"
+        aria-label="Cookie choices"
+        aria-describedby="cc-description"
+        ref={dialogRef}
+        onKeyDown={onKeyDown}
+      >
+        <p id="cc-description" className="cc-bar-text">
+          Emerald uses essential cookies to keep you signed in and secure. With your OK, we'd also count visits and
+          see which ads bring people here. Cookies never touch your financial data. {links}
+        </p>
+        <div className="cc-bar-actions">
+          <button type="button" className="cc-bar-button" onClick={accept}><Check size={17} aria-hidden="true" />Accept</button>
+          <button type="button" className="cc-bar-button" onClick={reject}><X size={17} aria-hidden="true" />Reject non-essential</button>
+        </div>
+        <button type="button" className="cc-bar-customize" onClick={() => setView("customize")}>Customize</button>
+      </div>,
+      document.body
+    );
+  }
 
   return createPortal(
     <div className="cc-backdrop">
       <div
-        className={`cc-dialog cc-${view}`}
+        className="cc-dialog cc-customize"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cc-title"
@@ -179,88 +207,78 @@ export function CookieConsent() {
         ref={dialogRef}
         onKeyDown={onKeyDown}
       >
-        {view === "prompt" ? (
-          <>
-            <div className="cc-hero">
-              <span className="cc-seal"><EmeraldMark compact /></span>
-              <p className="cc-eyebrow">Privacy at Emerald</p>
-            </div>
-            <h2 id="cc-title" className="cc-title">Your data, your choice</h2>
-            <p id="cc-description" className="cc-lede">
-              Emerald uses a few essential cookies to keep you signed in and secure. With your permission, we'd also like to
-              count visits and see which ads bring people here. Cookies never touch your financial data.
-            </p>
-            {actions}
-          </>
-        ) : (
-          <>
-            <div className="cc-customize-head">
-              <div>
-                <p className="cc-eyebrow"><ShieldCheck size={13} aria-hidden="true" />Privacy at Emerald</p>
-                <h2 id="cc-title" className="cc-title">Cookie preferences</h2>
-              </div>
-              {required ? null : (
-                <button type="button" className="cc-close" aria-label="Close without changes" onClick={() => setOpen(false)}>
-                  <X size={18} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            <p id="cc-description" className="cc-lede">
-              Choose what Emerald may use. Necessary cookies are always on. Everything else stays off unless you switch it on.
-            </p>
-            <div className="cc-categories">
-              {categories().map((category) => {
-                const Icon = category.icon;
-                const locked = category.id === "necessary" || (category.id === "advertising" && gpc);
-                const on = category.id === "necessary" ? true : category.id === "analytics" ? choices.analytics : choices.advertising && !gpc;
-                const isOpen = expanded === category.id;
-                return (
-                  <section key={category.id} className={`cc-category${on ? " is-on" : ""}`}>
-                    <div className="cc-category-row">
-                      <button
-                        type="button"
-                        className="cc-category-toggle"
-                        aria-expanded={isOpen}
-                        aria-controls={`cc-details-${category.id}`}
-                        onClick={() => setExpanded(isOpen ? null : category.id)}
-                      >
-                        <span className="cc-category-icon"><Icon size={16} aria-hidden="true" /></span>
-                        <span className="cc-category-name">{category.name}</span>
-                        <ChevronDown size={15} aria-hidden="true" className={`cc-chevron${isOpen ? " is-open" : ""}`} />
-                      </button>
-                      {category.id === "necessary" ? (
-                        <span className="cc-always">Always on</span>
-                      ) : (
-                        <button
-                          type="button"
-                          role="switch"
-                          className="cc-switch"
-                          aria-checked={on}
-                          aria-label={`${category.name} cookies`}
-                          disabled={locked}
-                          onClick={() => setChoices((current) => ({ ...current, [category.id]: !on }))}
-                        >
-                          <span className="cc-switch-thumb" />
-                        </button>
-                      )}
-                    </div>
-                    <p className="cc-category-summary">{category.summary}</p>
-                    {category.id === "advertising" && gpc ? (
-                      <p className="cc-gpc">Your browser sends a Global Privacy Control signal, so advertising stays off.</p>
-                    ) : null}
-                    {isOpen ? (
-                      <ul id={`cc-details-${category.id}`} className="cc-details">
-                        {category.details.map((item) => <li key={item}>{item}</li>)}
-                      </ul>
-                    ) : null}
-                  </section>
-                );
-              })}
-            </div>
-            {actions}
-          </>
-        )}
-        <p className="cc-links">
+        <div className="cc-customize-head">
+          <div>
+            <p className="cc-eyebrow"><ShieldCheck size={13} aria-hidden="true" />Privacy at Emerald</p>
+            <h2 id="cc-title" className="cc-title">Cookie preferences</h2>
+          </div>
+          <button
+            type="button"
+            className="cc-close"
+            aria-label={required ? "Back" : "Close without changes"}
+            onClick={() => (required ? setView("prompt") : setOpen(false))}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <p id="cc-description" className="cc-lede">
+          Choose what Emerald may use. Necessary cookies are always on. Everything else stays off unless you switch it on.
+        </p>
+        <div className="cc-categories">
+          {categories().map((category) => {
+            const Icon = category.icon;
+            const locked = category.id === "necessary" || (category.id === "advertising" && gpc);
+            const on = category.id === "necessary" ? true : category.id === "analytics" ? choices.analytics : choices.advertising && !gpc;
+            const isOpen = expanded === category.id;
+            return (
+              <section key={category.id} className={`cc-category${on ? " is-on" : ""}`}>
+                <div className="cc-category-row">
+                  <button
+                    type="button"
+                    className="cc-category-toggle"
+                    aria-expanded={isOpen}
+                    aria-controls={`cc-details-${category.id}`}
+                    onClick={() => setExpanded(isOpen ? null : category.id)}
+                  >
+                    <span className="cc-category-icon"><Icon size={16} aria-hidden="true" /></span>
+                    <span className="cc-category-name">{category.name}</span>
+                    <ChevronDown size={15} aria-hidden="true" className={`cc-chevron${isOpen ? " is-open" : ""}`} />
+                  </button>
+                  {category.id === "necessary" ? (
+                    <span className="cc-always">Always on</span>
+                  ) : (
+                    <button
+                      type="button"
+                      role="switch"
+                      className="cc-switch"
+                      aria-checked={on}
+                      aria-label={`${category.name} cookies`}
+                      disabled={locked}
+                      onClick={() => setChoices((current) => ({ ...current, [category.id]: !on }))}
+                    >
+                      <span className="cc-switch-thumb" />
+                    </button>
+                  )}
+                </div>
+                <p className="cc-category-summary">{category.summary}</p>
+                {category.id === "advertising" && gpc ? (
+                  <p className="cc-gpc">Your browser sends a Global Privacy Control signal, so advertising stays off.</p>
+                ) : null}
+                {isOpen ? (
+                  <ul id={`cc-details-${category.id}`} className="cc-details">
+                    {category.details.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                ) : null}
+              </section>
+            );
+          })}
+        </div>
+        <div className="cc-actions">
+          <button type="button" className="cc-button cc-button-quiet" onClick={() => finish(choices)}>Save my choices</button>
+          <button type="button" className="cc-button cc-button-outline" onClick={reject}>Reject all</button>
+          <button type="button" className="cc-button cc-button-primary" onClick={accept}>Accept all</button>
+        </div>
+        <p className="cc-links cc-links-center">
           <a href="/cookies" target="_blank" rel="noopener">Cookie Notice</a>
           <span aria-hidden="true">·</span>
           <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>

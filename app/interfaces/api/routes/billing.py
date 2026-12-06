@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from secrets import choice
 from string import ascii_lowercase
-from typing import Any
+from typing import Any, Literal
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -41,6 +41,9 @@ PLAID_ACCOUNT_LIMITS = {plan: limits_for(plan).plaid_accounts for plan in PAID_P
 class CheckoutRequest(BaseModel):
     plan_id: str
     interval: str = "month"
+    # Where the upgrade started. Purchases begun in the Google Play app are
+    # tagged so they can be reported to Google (external content links program).
+    channel: Literal["web", "android_app"] = "web"
 
 
 def _configured_price(settings: Settings, plan_id: str, interval: str) -> str:
@@ -174,9 +177,11 @@ def _checkout_session_params(
         "mode": "subscription",
         "customer": customer_id,
         "client_reference_id": user.owner_id,
-        "metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id},
+        "metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id, "channel": request.channel},
         "line_items": [{"price": price_id, "quantity": 1}],
-        "subscription_data": {"metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id}},
+        "subscription_data": {
+            "metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id, "channel": request.channel}
+        },
         "success_url": f"{settings.stripe_billing_return_url.rstrip('/')}/?billing=success",
         "cancel_url": f"{settings.stripe_billing_return_url.rstrip('/')}/?billing=cancelled",
         # Standard Checkout is the intended payment path for Emerald. Managed

@@ -22,6 +22,7 @@ from app.infrastructure.models import (
     CheckingStatementModel,
     ConsentRecordModel,
     FireAssumptionsModel,
+    OnboardingResponseModel,
     HoldingModel,
     ImportFileModel,
     IntegrationConnectionModel,
@@ -30,6 +31,7 @@ from app.infrastructure.models import (
     PortfolioAIUsageModel,
     SavingsGoalModel,
     SecurityModel,
+    UpgradeReminderModel,
 )
 from app.infrastructure.storage import build_object_storage
 from app.infrastructure.storage.local_object_store import LocalObjectStore
@@ -45,6 +47,7 @@ _EXPORT_MODELS = (
     ConsentRecordModel,
     FireAssumptionsModel,
     HoldingModel,
+    OnboardingResponseModel,
     ImportFileModel,
     IntegrationConnectionModel,
     InvestmentTransactionModel,
@@ -52,6 +55,7 @@ _EXPORT_MODELS = (
     PortfolioAIUsageModel,
     SavingsGoalModel,
     SecurityModel,
+    UpgradeReminderModel,
 )
 _SENSITIVE_COLUMNS = {"encrypted_access_token"}
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")

@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 from app.core.authentication import CurrentUser, get_current_user, is_configured_admin, require_admin_user
 from app.core.config import Settings, get_settings
 from app.infrastructure.database import engine
-from app.infrastructure.models import AnalyticsEventModel, ImportFileModel, SubscriptionModel, UserLoginModel
+from app.infrastructure.models import AnalyticsEventModel, ImportFileModel, OnboardingResponseModel, SubscriptionModel, UserLoginModel
+from app.interfaces.api.routes.onboarding import QUESTIONS as ONBOARDING_QUESTIONS
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 analytics_router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -238,6 +239,25 @@ def record_login(
     return None
 
 
+def _onboarding_summary(rows: list[Any]) -> dict[str, Any]:
+    """Counts of each welcome-question answer, in the order the questions are asked."""
+    completed = [answers or {} for status, answers in rows if status == "completed"]
+    questions = []
+    for question, (_multiple, options) in ONBOARDING_QUESTIONS.items():
+        counts = {option: 0 for option in options}
+        answered = 0
+        for answers in completed:
+            chosen = [option for option in answers.get(question, []) if option in counts]
+            answered += bool(chosen)
+            for option in chosen:
+                counts[option] += 1
+        questions.append({
+            "question": question, "answered": answered,
+            "answers": sorted(({"answer": option, "count": count} for option, count in counts.items()), key=lambda row: row["count"], reverse=True),
+        })
+    return {"completed": len(completed), "skipped": sum(1 for status, _ in rows if status == "skipped"), "questions": questions}
+
+
 @router.get("/me")
 def get_admin_status(
     user: CurrentUser = Depends(get_current_user),
@@ -282,11 +302,15 @@ def get_analytics_summary(
             .where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name.in_({"page_view", "sign_up_started", "sign_up_completed"}))
             .group_by(AnalyticsEventModel.source)
         ).all()
+        onboarding_rows = session.execute(
+            select(OnboardingResponseModel.status, OnboardingResponseModel.answers).where(OnboardingResponseModel.updated_at >= start)
+        ).all()
         subscription_rows = session.execute(
             select(SubscriptionModel.plan_id, SubscriptionModel.interval, func.count())
             .where(SubscriptionModel.status.in_({"active", "trialing"}), SubscriptionModel.plan_id.in_({"plus", "pro"}))
             .group_by(SubscriptionModel.plan_id, SubscriptionModel.interval)
         ).all()
+    onboarding = _onboarding_summary(onboarding_rows)
     users = _list_cognito_users(settings)
     signups = sum(1 for user in users if isinstance(user.get("created_at"), datetime) and user["created_at"] >= start)
     for user in users:
@@ -320,4 +344,5 @@ def get_analytics_summary(
             reverse=True,
         ),
         "daily_pageviews": [{"date": str(day), "views": count} for day, count in daily_counts],
+        "onboarding": onboarding,
     }

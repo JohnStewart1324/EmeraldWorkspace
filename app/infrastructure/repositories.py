@@ -46,6 +46,8 @@ from app.infrastructure.models import (
     SavingsGoalModel,
     ConsentRecordModel,
     FireAssumptionsModel,
+    OnboardingResponseModel,
+    UpgradeReminderModel,
     SecurityModel,
     SubscriptionModel,
 )
@@ -220,6 +222,8 @@ class SQLAlchemyAccountRepository:
             SavingsGoalModel,
             ConsentRecordModel,
             FireAssumptionsModel,
+            OnboardingResponseModel,
+            UpgradeReminderModel,
         ):
             self._session.query(model).filter(model.owner_id == owner_id).delete(
                 synchronize_session=False

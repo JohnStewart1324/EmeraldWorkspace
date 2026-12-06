@@ -1,0 +1,8 @@
+Account Number,Account Name,Symbol,Description,Quantity,Last Price,Last Price Change,Current Value,Today's Gain/Loss Dollar,Today's Gain/Loss Percent,Total Gain/Loss Dollar,Total Gain/Loss Percent,Percent Of Account,Cost Basis,Cost Basis Per Share,Type
+Z39207067,Brokerage,SPAXX**,HELD IN MONEY MARKET,,,,"$2,301.04",,,,,7.01%,,,Cash
+Z39207067,Brokerage,VTI,VANGUARD TOTAL STOCK MARKET ETF,32.730,$364.51,+$0.09,"$11,930.41",+$2.95,+0.02%,+$663.40,+5.89%,36.33%,"$11,267.01",$344.24,Cash
+Z39207067,Brokerage,VXUS,VANGUARD TOTAL INTERNATIONAL STOCK ETF,65.018,$81.06,+$0.30,"$5,270.36",+$19.51,+0.37%,+$236.05,+4.69%,16.05%,"$5,034.31",$77.43,Cash
+Z39207067,Brokerage,BND,VANGUARD TOTAL BOND MARKET ETF,56.977,$70.64,-$0.03,"$4,024.86",-$1.71,-0.04%,-$175.85,-4.19%,12.26%,"$4,200.71",$73.73,Cash
+Z39207067,Brokerage,SCHD,SCHWAB US DIVIDEND EQUITY ETF,115.792,$35.60,+$0.27,"$4,122.20",+$31.26,+0.76%,+$815.18,+24.65%,12.55%,"$3,307.02",$28.56,Cash
+Z39207067,Brokerage,AAPL,APPLE INC,8.000,$350.95,-$0.24,"$2,807.60",-$1.92,-0.07%,+$584.48,+26.29%,8.55%,"$2,223.12",$277.89,Cash
+Z39207067,Brokerage,MSFT,MICROSOFT CORP,5.000,$476.54,+$1.08,"$2,382.70",+$5.40,+0.23%,-$72.40,-2.95%,7.26%,"$2,455.10",$491.02,Cash

@@ -22,7 +22,9 @@ from app.interfaces.api.routes import (
     billing,
     data_export,
     consents,
+    email_preferences,
     fire,
+    onboarding,
     goals,
     health,
     import_routes,
@@ -196,6 +198,7 @@ class RejectNulCharactersMiddleware:
 
 
 app.add_middleware(RejectNulCharactersMiddleware)
+app.add_middleware(email_preferences.PlanLimitEmailMiddleware)
 app.add_middleware(OriginVerifyMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
@@ -211,11 +214,13 @@ app.include_router(health.router)
 app.include_router(admin.analytics_router, prefix="/api")
 app.include_router(billing.webhook_router, prefix="/api")
 app.include_router(integrations.webhook_router, prefix="/api")
+app.include_router(email_preferences.public_router, prefix="/api")
 for api_router in (
     accounts.router,
     data_export.router,
     consents.router,
     fire.router,
+    onboarding.router,
     goals.router,
     portfolio.router,
     integrations.router,

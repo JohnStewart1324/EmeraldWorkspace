@@ -395,10 +395,12 @@ export async function sendPortfolioReportEmail(payload: {
   return response.data;
 }
 
-export async function createBillingCheckout(planId: "plus" | "pro", interval: "month" | "year") {
+/** Starts Stripe Checkout. ``channel`` records upgrades begun in the Google Play app. */
+export async function createBillingCheckout(planId: "plus" | "pro", interval: "month" | "year", channel: "web" | "android_app" = "web") {
   const response = await api.post<{ url: string }>("/api/billing/checkout", {
     plan_id: planId,
-    interval
+    interval,
+    channel
   }, { timeout: 30000 });
   return response.data;
 }
@@ -444,6 +446,8 @@ export type AnalyticsSummary = {
   top_pages: Array<{ page: string; views: number }>;
   daily_pageviews: Array<{ date: string; views: number }>;
   traffic_sources: Array<{ source: string; visitors: number; visits: number; sign_ups_started: number; sign_ups: number }>;
+  /** Answers to the welcome questions shown after sign-up. */
+  onboarding?: { completed: number; skipped: number; questions: Array<{ question: string; answered: number; answers: Array<{ answer: string; count: number }> }> };
 };
 
 export async function fetchAnalyticsSummary(period: AnalyticsSummary["period"] = "30d") {
@@ -586,8 +590,26 @@ export async function saveFireAssumptions(assumptions: FireAssumptionsPayload) {
   await api.put("/api/fire", assumptions);
 }
 
+export type OnboardingStatus = { status: "completed" | "skipped" | null; answers: Record<string, string[]>; updated_at: string | null };
+
+export async function fetchOnboarding() {
+  const response = await api.get<OnboardingStatus>("/api/onboarding", { timeout: 15000 });
+  return response.data;
+}
+
+export async function saveOnboarding(status: "completed" | "skipped", answers: Record<string, string[]> = {}) {
+  const response = await api.put<OnboardingStatus>("/api/onboarding", { status, answers }, { timeout: 15000 });
+  return response.data;
+}
+
 /** Whether the signed-in user may see admin tools (the server enforces access separately). */
 export async function fetchAdminStatus() {
   const response = await api.get<{ is_admin: boolean }>("/api/admin/me", { timeout: 15000 });
   return response.data.is_admin;
+}
+
+/** Stops plan-limit emails; the token comes from the email's unsubscribe link. */
+export async function unsubscribeFromEmails(token: string) {
+  const response = await api.post<{ unsubscribed: boolean }>(`/api/email/unsubscribe?token=${encodeURIComponent(token)}`);
+  return response.data;
 }

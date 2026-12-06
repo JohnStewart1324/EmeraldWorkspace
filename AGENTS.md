@@ -27,12 +27,19 @@
   origin directly. Gateway configuration is in `infra/api-gateway-config.json`;
   reconcile it with `scripts/deploy-api-gateway.ps1`. Keep Cognito JWT authorization
   on financial API routes and CORS restricted to the existing website origin.
-- The gateway reaches the origin over HTTPS at `https://api.emeraldworkspace.com`
-  (ACM certificate). The origin's Classic Load Balancer accepts HTTPS only (port 80
-  disabled) with TLS 1.2 or newer, then forwards to the instance over private HTTP
-  inside the VPC. These listener and TLS settings live in the Beanstalk option
-  settings (`aws:elb:listener:443`, `aws:elb:listener:80`, `aws:elb:policies:tls12`);
-  change them there, never directly on the load balancer. See `infra/README.md`.
+- Since 2026-12-02 the API runs on the single-instance Beanstalk environment
+  `midas-api-private` (no load balancer). The gateway reaches it privately through
+  the HTTP API VPC link `midas-api-private` and Cloud Map service `midas-api`
+  (`"backendConnection": "private"` in `infra/api-gateway-config.json`; IDs in
+  `infra/private-origin.json`, created by `scripts/configure_private_origin.py`).
+  The instance registers itself on each deploy via
+  `.platform/{hooks,confighooks}/postdeploy/20_register_cloud_map.sh` when
+  `CLOUD_MAP_SERVICE_ID` is set. Its security group `midas-api-instance` accepts
+  port 80 only from the VPC link's group, so the instance is not reachable from the
+  internet. Deploy backend versions to `midas-api-private`. The old load-balanced
+  `midas-api` environment and the `api.emeraldworkspace.com` DNS record were removed
+  on 2026-12-02; do not add a load balancer back without the user's approval
+  (it costs about $23 a month). See `infra/README.md`.
 - Cognito's sign-in, registration, and recovery screens are hosted separately from
   Amplify and use Cognito managed login (managed login version 2) at the custom
   domain `auth.emeraldworkspace.com` (`VITE_COGNITO_DOMAIN`; Google's sign-in

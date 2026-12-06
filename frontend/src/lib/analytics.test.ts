@@ -5,6 +5,10 @@ describe("traffic source", () => {
   it("prefers a ?ref= or utm_source tag", () => {
     expect(sourceFromLanding("?ref=reddit-sideproject", "https://www.google.com/")).toBe("reddit-sideproject");
     expect(sourceFromLanding("?utm_source=HackerNews", "")).toBe("hackernews");
+    // Ads without a ?ref= tag are still credited from the platform's click ID.
+    expect(sourceFromLanding("?rdt_cid=5466859569718326263", "")).toBe("reddit-ads");
+    expect(sourceFromLanding("?gclid=abc", "https://www.google.com/")).toBe("google-ads");
+    expect(sourceFromLanding("?ref=reddit-ads-investors&rdt_cid=1", "")).toBe("reddit-ads-investors");
   });
 
   it("names well-known referring sites", () => {

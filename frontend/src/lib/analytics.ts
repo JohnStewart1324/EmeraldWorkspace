@@ -42,11 +42,19 @@ export function cleanSource(value: string | null | undefined): string | null {
   return cleaned || null;
 }
 
-/** Where this page load came from: a ?ref= / ?utm_source= tag first, then the referring site. */
+/** Click IDs ad platforms add to every ad click, for ads whose link has no ?ref= tag. */
+const AD_CLICK_IDS: Array<[string, string]> = [
+  ["rdt_cid", "reddit-ads"], ["gclid", "google-ads"], ["gbraid", "google-ads"], ["wbraid", "google-ads"],
+  ["fbclid", "facebook-ads"], ["twclid", "x-ads"], ["li_fat_id", "linkedin-ads"], ["ttclid", "tiktok-ads"],
+];
+
+/** Where this page load came from: a ?ref= / ?utm_source= tag first, then an ad click ID, then the referring site. */
 export function sourceFromLanding(search: string, referrer: string): string | null {
   const params = new URLSearchParams(search);
   const tagged = cleanSource(params.get("ref") ?? params.get("utm_source") ?? params.get("source"));
   if (tagged) return tagged;
+  const adClick = AD_CLICK_IDS.find(([param]) => params.has(param));
+  if (adClick) return adClick[1];
   if (!referrer) return null;
   let host: string;
   try {

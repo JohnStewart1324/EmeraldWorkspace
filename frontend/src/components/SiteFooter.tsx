@@ -20,6 +20,7 @@ export function SiteFooter({ className = "" }: { className?: string }) {
         <a href="/terms">Terms</a>
         <a href="/privacy">Privacy</a>
         <a href="/cookies">Cookies</a>
+        <a href="/delete-account">Delete Account</a>
         <a
           href="/privacy"
           onClick={(event) => {
