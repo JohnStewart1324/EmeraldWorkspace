@@ -84,6 +84,20 @@
       "env": {
         "VITE_ANDROID_EXTERNAL_PAYMENTS": "true"
       }
+    },
+    {
+      "name": "static-preview",
+      "runtimeExecutable": "A:/Github/PortfolioTracker/frontend/node_modules/.bin/vite.cmd",
+      "runtimeArgs": [
+        "preview",
+        "--port",
+        "4173",
+        "--strictPort",
+        "--host",
+        "127.0.0.1"
+      ],
+      "port": 4173,
+      "cwd": "A:/Github/PortfolioTracker/frontend"
     }
   ]
 }

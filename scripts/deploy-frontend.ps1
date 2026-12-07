@@ -97,34 +97,6 @@ try {
     Remove-Item -LiteralPath $headersPath -Force -ErrorAction SilentlyContinue
 }
 
-# Keep client-side legal and application routes reachable on direct navigation.
-# Permanently (301) redirect the bare domain to www so search engines rank one address.
-$customRules = @'
-[
-  {
-    "source": "https://emeraldworkspace.com",
-    "target": "https://www.emeraldworkspace.com",
-    "status": "301"
-  },
-  {
-    "source": "https://emeraldworkspace.com/<*>",
-    "target": "https://www.emeraldworkspace.com/<*>",
-    "status": "301"
-  },
-  {
-    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|webmanifest|webp|woff|woff2|ttf|xml|json)$)([^.]+$)/>",
-    "target": "/index.html",
-    "status": "200"
-  }
-]
-'@
-$rulesPath = Join-Path ([IO.Path]::GetTempPath()) ("midas-amplify-rules-" + [guid]::NewGuid().ToString("N") + ".json")
-[IO.File]::WriteAllText($rulesPath, $customRules)
-try {
-    $null = Invoke-AwsJson -Arguments @("amplify", "update-app", "--app-id", $AppId, "--custom-rules", "file://$rulesPath")
-} finally {
-    Remove-Item -LiteralPath $rulesPath -Force -ErrorAction SilentlyContinue
-}
 
 # Production must never revert to a browser-blocked HTTP backend URL.
 $productionApi = ($productionSettings | Where-Object { $_ -match '^VITE_API_BASE_URL=' }) -replace '^VITE_API_BASE_URL=', ''
@@ -181,6 +153,48 @@ do {
     Start-Sleep -Seconds 10
 } while ($true)
 
+# Keep client-side legal and application routes reachable on direct navigation.
+# Public pages built to dist/<page>/index.html (frontend/src/lib/staticPages.ts) are
+# served from their own file, so each has its own title and canonical address.
+# Applied only after the new files are live, so these rules never point at a missing file.
+# Permanently (301) redirect the bare domain to www so search engines rank one address.
+$staticPagePaths = @(Get-ChildItem -LiteralPath $distDirectory -Filter index.html -File -Recurse |
+    Where-Object { $_.DirectoryName -ne (Resolve-Path -LiteralPath $distDirectory).Path } |
+    ForEach-Object { '/' + $_.DirectoryName.Substring((Resolve-Path -LiteralPath $distDirectory).Path.Length + 1).Replace('\', '/') } |
+    Sort-Object)
+$staticPageRules = ($staticPagePaths | ForEach-Object {
+    "  { ""source"": ""$_"", ""target"": ""$_/index.html"", ""status"": ""200"" },`n  { ""source"": ""$_/"", ""target"": ""$_/index.html"", ""status"": ""200"" },"
+}) -join "`n"
+$customRules = @'
+[
+  {
+    "source": "https://emeraldworkspace.com",
+    "target": "https://www.emeraldworkspace.com",
+    "status": "301"
+  },
+  {
+    "source": "https://emeraldworkspace.com/<*>",
+    "target": "https://www.emeraldworkspace.com/<*>",
+    "status": "301"
+  },
+  __STATIC_PAGE_RULES__
+  {
+    "source": "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|pdf|png|txt|svg|webmanifest|webp|woff|woff2|ttf|xml|json)$)([^.]+$)/>",
+    "target": "/index.html",
+    "status": "200"
+  }
+]
+'@
+$rulesPath = Join-Path ([IO.Path]::GetTempPath()) ("midas-amplify-rules-" + [guid]::NewGuid().ToString("N") + ".json")
+$customRules = $customRules.Replace('  __STATIC_PAGE_RULES__', $staticPageRules)
+$null = $customRules | ConvertFrom-Json
+[IO.File]::WriteAllText($rulesPath, $customRules)
+try {
+    $null = Invoke-AwsJson -Arguments @("amplify", "update-app", "--app-id", $AppId, "--custom-rules", "file://$rulesPath")
+} finally {
+    Remove-Item -LiteralPath $rulesPath -Force -ErrorAction SilentlyContinue
+}
+
 $website = "https://$Branch.$($app.app.defaultDomain)/"
 # Amplify reports SUCCEED a little before its CDN serves the new index.html,
 # so poll (with a cache-busting query) before treating old assets as a failure.
@@ -207,5 +221,17 @@ foreach ($asset in $expectedAssets) {
         if ($remoteHash -ne $localHash) { throw "Live asset bytes differ from the local build: $asset" }
     } finally { $sha.Dispose() }
 }
+# Each public page must serve its own canonical address, not the home page's.
+$pageDeadline = [DateTime]::UtcNow.AddMinutes(3)
+foreach ($pagePath in $staticPagePaths) {
+    do {
+        $pageResponse = Invoke-WebRequest -Uri ($website.TrimEnd('/') + $pagePath + "?v=" + [Guid]::NewGuid().ToString("N")) -Headers @{ "Cache-Control" = "no-cache" } -UseBasicParsing
+        if ($pageResponse.Content.Contains("<link rel=""canonical"" href=""https://www.emeraldworkspace.com$pagePath"" />")) { break }
+        if ([DateTime]::UtcNow -ge $pageDeadline) { throw "Deployment $jobId is live, but $pagePath does not serve its own canonical address." }
+        Write-Host "Waiting for $pagePath to serve its own page..."
+        Start-Sleep -Seconds 10
+    } while ($true)
+}
+Write-Host "Verified $($staticPagePaths.Count) public pages serve their own HTML."
 Write-Host "Verified live deployment $jobId at $website"
 Write-Host "Deployment archive (retained for rollback): $zipPath"
