@@ -71,8 +71,10 @@ def product_facts_text(current_plan: str | None = None) -> str:
         else ""
     )
     return (
-        f"About Emerald: {FEATURES} Plans: {plans} Paid plans renew automatically and can be "
-        "cancelled any time in Manage Subscription; access continues to the end of the paid period; "
+        f"About Emerald: {FEATURES} Plans: {plans} A first Plus or Pro subscription starts with a "
+        "14-day free trial (one per account); a card is required at checkout and is charged when the "
+        "trial ends unless the subscription is cancelled before then. Paid plans renew automatically and can be "
+        "cancelled any time in Manage Subscription > Manage billing; access continues to the end of the paid period; "
         "a full refund is available within 7 days of the first payment. Plans are managed in the app "
         f"under the View plans button or account settings > Manage Subscription.{current}"
     )

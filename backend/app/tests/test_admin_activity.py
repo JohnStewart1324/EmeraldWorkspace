@@ -146,7 +146,7 @@ def test_traffic_sources_count_visitors_and_credit_new_accounts(authenticated_ap
     assert client.post("/api/activity/login", headers=_bearer(token, "bob")).status_code == 204
 
     sources = {row["source"]: row for row in _summary(client, token, settings, monkeypatch, [])["traffic_sources"]}
-    assert sources["reddit"] == {"source": "reddit", "visitors": 1, "visits": 2, "sign_ups_started": 1, "sign_ups": 1}
+    assert sources["reddit"] == {"source": "reddit", "visitors": 1, "visits": 2, "opened_demo": 0, "sign_ups_started": 1, "sign_ups": 1}
     assert sources["hackernews"]["visitors"] == 1 and sources["hackernews"]["sign_ups"] == 0
     assert sources["direct"]["sign_ups"] == 1
     assert sources["not recorded"]["visits"] == 1
@@ -159,3 +159,31 @@ def test_traffic_source_accepts_only_short_lowercase_labels(authenticated_api, e
         event = {"event_name": "page_view", "path": "/", "session_id": "session-0000000001", "source": bad}
         assert client.post("/api/analytics/events", json=event, headers={"user-agent": BROWSER}).status_code == 422
     assert client.post("/api/activity/login?source=Not%20Valid", headers=_bearer(token, "alice")).status_code == 422
+
+
+def test_free_trials_are_counted_apart_and_left_out_of_revenue(authenticated_api, engine, monkeypatch):  # noqa: F811
+    from sqlalchemy.orm import Session
+
+    from app.infrastructure.models import SubscriptionModel
+
+    client, token, settings = authenticated_api
+    monkeypatch.setattr(admin, "engine", engine)
+    with Session(engine) as session:
+        session.add_all([
+            SubscriptionModel(owner_id="paying", plan_id="plus", status="active", interval="month"),
+            SubscriptionModel(owner_id="trying-plus", plan_id="plus", status="trialing", interval="month"),
+            SubscriptionModel(owner_id="trying-pro", plan_id="pro", status="trialing", interval="year"),
+        ])
+        session.commit()
+    monkeypatch.setattr(settings, "analytics_admin_emails", ["owner@example.com"])
+    monkeypatch.setattr(admin, "_list_cognito_users", lambda _settings: [])
+    monkeypatch.setattr(admin, "_stripe_price_amounts", lambda _settings: {("plus", "month"): 9.99, ("pro", "year"): 199.0})
+    response = client.get(
+        "/api/admin/analytics/summary",
+        headers=_bearer(token, "owner", email="owner@example.com", email_verified=True),
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["subscriptions"] == {"plus": 1, "pro": 0}
+    assert data["trials"] == {"plus": 1, "pro": 1}
+    assert data["revenue"]["monthly_recurring"] == 9.99

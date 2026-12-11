@@ -110,3 +110,28 @@ def test_unsigned_or_tampered_events_are_rejected(setup):
     assert client.post("/api/billing/webhook", content=tampered, headers=headers).status_code == 400
     assert client.post("/api/billing/webhook", content=payload, headers={"content-type": "application/json"}).status_code == 400
     assert record().plan_id == "basic"
+
+
+def test_a_trial_gives_paid_access_until_it_converts_or_is_cancelled(setup):
+    from app.core.plan_limits import effective_plan
+
+    client, record = setup
+    payload, headers = signed({"id": "evt_5", "type": "customer.subscription.created",
+                               "data": {"object": subscription(status="trialing")}})
+    assert client.post("/api/billing/webhook", content=payload, headers=headers).status_code == 200
+    assert (record().status, effective_plan(record())) == ("trialing", "plus")
+    # The trial ends and the first payment goes through.
+    payload, headers = signed({"id": "evt_6", "type": "customer.subscription.updated",
+                               "data": {"object": subscription(status="active")}})
+    assert client.post("/api/billing/webhook", content=payload, headers=headers).status_code == 200
+    assert (record().status, effective_plan(record())) == ("active", "plus")
+
+
+def test_a_trial_cancelled_before_it_ends_falls_back_to_basic(setup):
+    from app.core.plan_limits import effective_plan
+
+    client, record = setup
+    payload, headers = signed({"id": "evt_7", "type": "customer.subscription.deleted",
+                               "data": {"object": subscription(status="canceled")}})
+    assert client.post("/api/billing/webhook", content=payload, headers=headers).status_code == 200
+    assert effective_plan(record()) == "basic"

@@ -148,7 +148,7 @@ export function PublicLanding({ onSignIn, onSignUp, onGoogle, onOpenApp }: Publi
               );
             })}
           </div>
-          <p className="public-plan-footnote">Basic is free with no card required. Annual savings compare one annual payment with 12 monthly payments.</p>
+          <p className="public-plan-footnote">Basic is free with no card required. Plus and Pro start with a 14-day free trial: a card is required, and you can cancel anytime before the trial ends without being charged. Annual savings compare one annual payment with 12 monthly payments.</p>
           <div className="public-plans-cta">
             <button type="button" className="public-primary-button" onClick={onOpenApp ?? onSignUp}>
               {onOpenApp ? "Open Your Workspace" : "Sign Up"} <ArrowRight size={17} aria-hidden="true" />

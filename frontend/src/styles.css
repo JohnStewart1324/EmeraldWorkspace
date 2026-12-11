@@ -1350,13 +1350,17 @@ html[data-theme="dark"] .loading-status { color: #b9ddca; }
 .emerald-ai-bar-track { height: .32rem; overflow: hidden; border-radius: 999px; background: #223b2e; }
 .emerald-ai-bar-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #43bd82, #a6f2c8); }
 .emerald-chat-error { margin: 0; padding: 0 1rem .55rem; color: #ffb4a8; font-size: .75rem; }
-.emerald-chat-disclosure { position: relative; display: grid; gap: .2rem; border-top: 1px solid #d4a65b55; border-bottom: 1px solid #d4a65b38; padding: .55rem 2.15rem .55rem .8rem; color: #d9c79e; background: #241f1438; font-size: .67rem; line-height: 1.35; }
-.emerald-chat-disclosure-dismiss { position: absolute; top: .35rem; right: .4rem; display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border: 1px solid #d4a65b55; border-radius: 50%; color: #d9c79e; background: #241f1438; cursor: pointer; }
-.emerald-chat-disclosure-dismiss:hover, .emerald-chat-disclosure-dismiss:focus-visible { color: #fff0bd; border-color: #e5c875aa; background: #d4a65b22; outline: none; }
-.emerald-chat-disclosure strong { color: #f1dca5; font-size: .7rem; }
+.emerald-chat-disclosure { position: relative; display: grid; gap: .2rem; border-top: 1px solid #5a9c7a55; border-bottom: 1px solid #5a9c7a38; padding: .55rem 2.15rem .55rem .8rem; color: #cfeedd; background: #13734e1f; font-size: .67rem; line-height: 1.35; }
+.emerald-chat-disclosure-dismiss { position: absolute; top: .35rem; right: .4rem; display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem; border: 1px solid #5a9c7a55; border-radius: 50%; color: #cfeedd; background: #13734e1f; cursor: pointer; }
+.emerald-chat-disclosure-dismiss:hover, .emerald-chat-disclosure-dismiss:focus-visible { color: #e5fff0; border-color: #7ce1abaa; background: #13734e33; outline: none; }
+.emerald-chat-disclosure strong { color: #e5fff0; font-size: .7rem; }
+.midas-workspace.theme-light .emerald-chat-disclosure, .midas-workspace.theme-light .emerald-chat-disclosure-dismiss { border-color: #b9dcc9; background: #eef8f2 !important; color: #12372a !important; }
+.midas-workspace.theme-light .emerald-chat-disclosure strong { color: #0b4f33 !important; }
 .emerald-chat-disclaimer { margin: .55rem 0 0; border-top: 1px solid #52796255; padding-top: .45rem; color: #92b7a1; font-size: .64rem; line-height: 1.35; }
-.account-ai-disclosure { margin-top: 1rem; border: 1px solid #d4a65b55; border-radius: .65rem; padding: .8rem; color: #d9c79e; background: #241f1438; font-size: .75rem; line-height: 1.45; }
-.account-ai-disclosure strong { color: #f1dca5; }
+.account-ai-disclosure { margin-top: 1rem; border: 1px solid #5a9c7a77; border-radius: .65rem; padding: .8rem; color: #cfeedd; background: #13734e1f; font-size: .75rem; line-height: 1.45; }
+.account-ai-disclosure strong { color: #e5fff0; }
+.midas-workspace.theme-light .account-ai-disclosure { border-color: #b9dcc9; background: #eef8f2 !important; color: #12372a !important; }
+.midas-workspace.theme-light .account-ai-disclosure strong { color: #0b4f33 !important; }
 .account-ai-disclosure p { margin: .35rem 0 0; }
 .data-freshness { display: flex; align-items: center; gap: .7rem; margin-bottom: 1rem; border: 1px solid #4f806755; border-radius: var(--radius); padding: .7rem .85rem; background: linear-gradient(100deg, #10251c, #0b1712); color: #a9d6ba; }
 .data-freshness > svg { flex: 0 0 auto; color: #7ce1ab; }
@@ -3150,10 +3154,11 @@ body:has([role="dialog"][aria-modal="true"]) .emerald-chat-launcher { display: n
 }
 
 /* Plan usage on the Manage Subscription screen: "3 of 5 imports this month". */
-.plan-usage-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .5rem; margin: 0 0 1rem; }
-.plan-usage-summary > div { border: 1px solid rgba(121, 161, 143, .32); padding: .55rem .75rem; background: color-mix(in srgb, currentColor 3%, transparent); }
-.plan-usage-summary dt { font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .7; }
-.plan-usage-summary dd { margin: .15rem 0 0; font-size: .95rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Plan usage: a plain vertical list (label left, amount right), no boxes. */
+.plan-usage-summary { display: flex; flex-direction: column; gap: .4rem; max-width: 30rem; margin: 0 0 1rem; }
+.plan-usage-summary > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.plan-usage-summary dt { font-size: .85rem; font-weight: 500; opacity: .8; }
+.plan-usage-summary dd { margin: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .plan-usage-summary > .is-full dd { color: #d97706; }
 
 /* Plan badge colours: Plus is blue, Pro is purple (Basic keeps the neutral green-grey). */
@@ -3648,6 +3653,11 @@ html[data-theme="light"] .public-nav-links a.public-nav-demo:focus-visible { col
 /* Plans screen inside the Google Play app (see lib/androidApp.ts). */
 .subscription-web-note { margin: 0 0 1rem; border: 1px solid #5a9c7a77; border-radius: 12px; padding: .75rem .9rem; background: #13734e1f; color: #cfeedd; font-size: .88rem; line-height: 1.45; }
 .midas-workspace.theme-light .subscription-web-note { border-color: #b9dcc9; background: #eef8f2; color: #12372a !important; }
+/* Trial end, renewal or cancellation line with the Manage billing button. */
+.subscription-billing-status { display: flex; flex-direction: column; align-items: flex-start; gap: .75rem; margin: 0 0 .85rem; font-size: .88rem; line-height: 1.45; }
+.subscription-billing-status p { margin: 0; }
+.subscription-trial-note { padding-bottom: .35rem; color: #a9cbbd; }
+.midas-workspace.theme-light .subscription-trial-note { color: #24543f; }
 .external-payment-backdrop { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; padding: 1rem; background: #030806d9; backdrop-filter: blur(4px); }
 .external-payment-notice { position: relative; width: min(100%, 26rem); border: 1px solid #4f806788; border-radius: 18px; padding: 1.4rem 1.4rem 1.2rem; background: #0c1411; color: #dfffee; box-shadow: 0 24px 80px #00000099; }
 .external-payment-notice h2 { margin: 0 2rem .75rem 0; font-size: 1.2rem; font-weight: 700; }
@@ -3673,3 +3683,76 @@ html[data-theme="light"] .public-nav-links a.public-nav-demo:focus-visible { col
 .midas-workspace { display: flex; flex-direction: column; }
 .midas-workspace > .app-main { flex: 1 0 auto; display: flex; flex-direction: column; }
 .workspace-footer-spacer { flex: 1 0 0; }
+
+/* The main tab bar (Overview, Budgeting, ...) sits on the page with no panel of its own;
+   only the active tab is filled. Overrides the general `.midas-workspace nav` panel styling. */
+.midas-workspace .header-primary-nav,
+.midas-workspace.theme-light .header-primary-nav { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
+
+/* No pills: small labels (plan, status, counts, tags) read as plain text, not
+   rounded capsules. Buttons keep their own shape; switches and progress bars are unchanged. */
+.subscription-current,
+.midas-workspace.theme-light .subscription-current,
+.account-linking-badge,
+.account-status-badge,
+.account-tab-source,
+.admin-count-pill,
+.midas-plan-badge,
+.midas-plan-badge.midas-plan-badge-basic,
+.midas-plan-badge.midas-plan-badge-plus,
+.midas-plan-badge.midas-plan-badge-pro,
+.midas-workspace.theme-light .midas-plan-badge.midas-plan-badge-plus,
+.midas-workspace.theme-light .midas-plan-badge.midas-plan-badge-pro,
+.goal-status,
+.goal-status-complete,
+.goal-status-overdue,
+.midas-workspace.theme-light .goal-status-complete,
+.midas-workspace.theme-light .goal-status-overdue,
+.savings-kind,
+.savings-kind-deposit,
+.savings-kind-withdrawal,
+.savings-kind-interest,
+.midas-workspace.theme-light .savings-kind-deposit,
+.midas-workspace.theme-light .savings-kind-withdrawal,
+.midas-workspace.theme-light .savings-kind-interest,
+.cc-always,
+.demo-header-pill,
+html[data-theme="dark"] .demo-header-pill,
+.preview-window-bar a {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+/* "Current plan" / "Included": centered under the plan, where the button sits on other plans. */
+.subscription-current,
+.midas-workspace.theme-light .subscription-current { display: block; align-self: stretch; width: 100%; padding: .6rem 0 !important; text-align: center; font-size: .8rem; }
+
+/* A row label with a note underneath (Password / "Managed securely by Cognito"):
+   it takes the label and value columns, so the button keeps its place on the right. */
+.account-detail-row > .account-detail-stack { display: flex; flex-direction: column; gap: .15rem; grid-column: 1 / 3; }
+.account-detail-stack > small { color: #8eab9c; font-size: .78rem; font-weight: 400; }
+@media (max-width: 720px) {
+  .account-detail-row > .account-detail-stack { grid-column: auto; }
+}
+
+/* Account sidebar and its account list: flat, no drop shadow on the right or above the list. */
+.midas-workspace .app-account-sidebar,
+.midas-workspace.theme-light .app-account-sidebar,
+.midas-workspace .app-account-sidebar.is-mobile-open,
+.midas-workspace.theme-light .app-account-sidebar.is-mobile-open,
+.midas-workspace .account-tabs-sidebar,
+.midas-workspace.theme-light .account-tabs-sidebar { box-shadow: none !important; }
+
+/* Number boxes: hide the browser's spin arrows everywhere (they can run away when the
+   release is missed); NumberInput draws its own one-step-per-click arrows. */
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.number-input { position: relative; display: block; }
+.number-input > input { width: 100%; padding-right: 2rem !important; }
+.number-input-steps { position: absolute; top: 2px; right: 2px; bottom: 2px; display: flex; flex-direction: column; width: 1.5rem; }
+.number-input-steps button { display: flex; flex: 1 1 0; align-items: center; justify-content: center; min-height: 0; padding: 0; border: 0; background: transparent; color: inherit; opacity: .6; cursor: pointer; }
+.number-input-steps button:hover:not(:disabled) { opacity: 1; background: #13734e1a; }
+.number-input-steps button:disabled { cursor: default; opacity: .3; }

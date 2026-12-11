@@ -100,3 +100,6 @@ export function bestAnnualDiscountPercent(plans: SubscriptionPlan[] = subscripti
       .map((plan) => Math.floor((annualSavingsAmount(plan) / (plan.monthlyAmount * 12)) * 100))
   );
 }
+
+/** New Plus and Pro subscriptions start with a free trial (server: billing.TRIAL_DAYS). */
+export const TRIAL_DAYS = 14;

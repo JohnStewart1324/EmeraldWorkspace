@@ -397,7 +397,8 @@ export async function sendPortfolioReportEmail(payload: {
 
 /** Starts Stripe Checkout. ``channel`` records upgrades begun in the Google Play app. */
 export async function createBillingCheckout(planId: "plus" | "pro", interval: "month" | "year", channel: "web" | "android_app" = "web") {
-  const response = await api.post<{ url: string }>("/api/billing/checkout", {
+  // trial: this checkout starts a free trial (first subscription only).
+  const response = await api.post<{ url: string; trial?: boolean }>("/api/billing/checkout", {
     plan_id: planId,
     interval,
     channel
@@ -423,8 +424,14 @@ export type BillingSubscription = {
   effective_plan_id?: "basic" | "plus" | "pro";
   status: string;
   interval: string | null;
+  /** While status is "trialing", the day the trial ends and the card is first charged. */
   current_period_end: string | null;
   cancel_at_period_end: boolean;
+  /** True when a Plus or Pro checkout would start with a free trial. Missing on older servers. */
+  trial_eligible?: boolean;
+  trial_days?: number;
+  /** True when Stripe's billing portal (cancel, card, invoices) is available. */
+  has_billing_portal?: boolean;
 };
 
 export async function fetchBillingSubscription() {
@@ -441,6 +448,8 @@ export type AnalyticsSummary = {
   users: Array<{ username: string | null; email: string | null; sub: string | null; status: string | null; enabled: boolean | null; created_at: string | null; last_modified_at: string | null; last_login_at?: string | null; login_count?: number }>;
   metrics: { visitors: number; unique_ips: number; all_time_visitors: number; logins_today: number; active_users: number; pageviews: number; events: number; signups: number; signins: number; imports: number; exports: number };
   subscriptions: { plus: number; pro: number };
+  /** Free trials in progress: not paying yet, so not in revenue. Missing on older servers. */
+  trials?: { plus: number; pro: number };
   revenue: { currency: string; monthly_recurring: number; annualized: number; by_plan: { plus: number; pro: number }; basis: string };
   event_counts: Array<{ event: string; count: number }>;
   top_pages: Array<{ page: string; views: number }>;

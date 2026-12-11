@@ -8,6 +8,8 @@ import { defaultBudgetCategories, SHARED_EXPENSE_CATEGORY_IDS } from "../lib/cat
 import type { Account, CheckingStatement, Transaction } from "../types/portfolio";
 import { CheckingActivityPanel } from "./CheckingActivityPanel";
 import { GoalsPanel } from "./GoalsPanel";
+import { NumberInput } from "./NumberInput";
+import { dollarStepper, unitStepper } from "../lib/numberSteps";
 import { diffGoals, goalsToUpload, normalizeGoals, type SavingsGoal } from "../lib/goals";
 import { deleteGoal, fetchGoals, saveGoal } from "../lib/api";
 
@@ -437,8 +439,9 @@ export function BudgetingPanel({
             <>
             <label className="w-72 max-w-full text-xs font-semibold uppercase tracking-wide text-ink-500">
               Post-tax income
-              <input
-                type="number"
+              <NumberInput
+                wrapperClassName="mt-2"
+                stepper={dollarStepper}
                 inputMode="decimal"
                 min="0"
                 step="100"
@@ -446,7 +449,7 @@ export function BudgetingPanel({
                 onChange={(event) => updateState({ incomeAmount: event.target.value })}
                 onFocus={(event) => event.currentTarget.select()}
                 placeholder="5,000"
-                className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-400 focus:outline-none"
+                className="w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-400 focus:outline-none"
               />
             </label>
             </>
@@ -454,11 +457,11 @@ export function BudgetingPanel({
             <>
               <label className="w-40 max-w-full text-xs font-semibold uppercase tracking-wide text-ink-500">
                 Hours per week
-                <input type="number" inputMode="decimal" min="0" step="1" value={state.hoursPerWeek} onChange={(event) => updateState({ hoursPerWeek: event.target.value })} onFocus={(event) => event.currentTarget.select()} className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 focus:border-primary-400 focus:outline-none" />
+                <NumberInput wrapperClassName="mt-2" stepper={unitStepper} inputMode="decimal" min="0" step="1" value={state.hoursPerWeek} onChange={(event) => updateState({ hoursPerWeek: event.target.value })} onFocus={(event) => event.currentTarget.select()} className="w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 focus:border-primary-400 focus:outline-none" />
               </label>
               <label className="w-40 max-w-full text-xs font-semibold uppercase tracking-wide text-ink-500">
                 Hourly rate
-                <input type="number" inputMode="decimal" min="0" step="0.01" value={state.hourlyRate} onChange={(event) => updateState({ hourlyRate: event.target.value })} onFocus={(event) => event.currentTarget.select()} placeholder="30.00" className="mt-2 w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-400 focus:outline-none" />
+                <NumberInput wrapperClassName="mt-2" stepper={unitStepper} inputMode="decimal" min="0" step="0.01" value={state.hourlyRate} onChange={(event) => updateState({ hourlyRate: event.target.value })} onFocus={(event) => event.currentTarget.select()} placeholder="30.00" className="w-full border border-ink-200 bg-panel px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-900 placeholder:text-ink-500 focus:border-primary-400 focus:outline-none" />
               </label>
             </>
           )}

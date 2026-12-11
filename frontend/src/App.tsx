@@ -111,14 +111,17 @@ import {
   analyzePortfolio,
   requestDataExport,
   createBillingCheckout,
+  createBillingPortal,
   fetchAdminStatus,
   recordLogin,
   fetchBillingSubscription,
   syncFidelity,
   getFidelitySyncStatus,
   getErrorMessage,
+  type BillingSubscription,
   type PlanUsage
 } from "./lib/api";
+import { billingStatusText } from "./lib/billingStatus";
 import { emptyDashboard } from "./lib/emptyState";
 import { supportsFolderImports } from "./lib/workspaceMode";
 import { portfolioLoadState } from "./lib/portfolioLoadState";
@@ -132,7 +135,7 @@ import {
 } from "./lib/portfolioCache";
 import { formatDate, formatMoney, formatPercent, signedToneClass } from "./lib/format";
 import type { Account, PortfolioAIAnalysis, PortfolioDashboard, Transaction, CheckingStatement, SyncSummary } from "./types/portfolio";
-import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans } from "./lib/plans";
+import { annualMonthlyEquivalent, annualSavings, bestAnnualDiscountPercent, subscriptionPlans, TRIAL_DAYS } from "./lib/plans";
 import { ANDROID_EXTERNAL_PAYMENTS, inAndroidApp } from "./lib/androidApp";
 import { takePlansRequest } from "./lib/plansLink";
 import { ExternalPaymentNotice } from "./components/ExternalPaymentNotice";
@@ -380,6 +383,9 @@ export default function App() {
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
   const [subscriptionPlan, setSubscriptionPlan] = useState<"basic" | "plus" | "pro">("basic");
   const [planUsage, setPlanUsage] = useState<PlanUsage | null>(null);
+  // Trial offer, trial end or renewal date, and whether Manage billing is available.
+  const [billingDetails, setBillingDetails] = useState<BillingSubscription | null>(null);
+  const [billingPortalBusy, setBillingPortalBusy] = useState(false);
   const [dataExportBusy, setDataExportBusy] = useState(false);
   const [aiAnalyses, setAiAnalyses] = useState<Record<string, PortfolioAIAnalysis>>({});
   const [plaidConsentConnections, setPlaidConsentConnections] = useState<SyncSummary["consent_required_connections"]>([]);
@@ -428,12 +434,25 @@ export default function App() {
     setAccountNotice(null);
     try {
       const checkout = await createBillingCheckout(planId, billingInterval, inAndroidApp() ? "android_app" : "web");
-      rememberCheckoutPlan(planId, billingInterval);
+      rememberCheckoutPlan(planId, billingInterval, Boolean(checkout.trial));
       window.location.assign(checkout.url);
     } catch (error) {
       setAccountNotice(getErrorMessage(error));
     }
   }, [billingInterval]);
+
+  // Stripe's billing portal: cancel (including during a free trial), change card, see invoices.
+  const handleBillingPortal = useCallback(async () => {
+    setAccountNotice(null);
+    setBillingPortalBusy(true);
+    try {
+      const portal = await createBillingPortal();
+      window.location.assign(portal.url);
+    } catch (error) {
+      setAccountNotice(getErrorMessage(error));
+      setBillingPortalBusy(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!requiresAuth) return;
@@ -676,7 +695,10 @@ export default function App() {
       // Runs alongside the portfolio load instead of delaying it. Fail closed:
       // Plaid access remains unavailable until billing status is known.
       void fetchBillingSubscription()
-        .then((subscription) => setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id))
+        .then((subscription) => {
+          setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id);
+          setBillingDetails(subscription);
+        })
         .catch(() => setSubscriptionPlan("basic"));
 
       try {
@@ -961,7 +983,10 @@ export default function App() {
       // Runs alongside the portfolio load instead of delaying it. Fail closed:
       // Plaid access remains unavailable until billing status is known.
       void fetchBillingSubscription()
-        .then((subscription) => setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id))
+        .then((subscription) => {
+          setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id);
+          setBillingDetails(subscription);
+        })
         .catch(() => setSubscriptionPlan("basic"));
 
       let importFeedback: { error: string | null; notice: string | null } = {
@@ -1199,6 +1224,7 @@ export default function App() {
         if (cancelled) return;
         setSubscriptionPlan(subscription.effective_plan_id ?? subscription.plan_id);
         setPlanUsage(subscription.usage ?? null);
+        setBillingDetails(subscription);
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
@@ -1713,7 +1739,7 @@ export default function App() {
                 {overviewSelected ? "Portfolio Overview" : selectedAccountLabel ?? "Account"}
               </h2>
             </div>
-            <nav className="header-primary-nav flex shrink-0 gap-1 border border-ink-200 bg-panel p-1" aria-label="Primary portfolio navigation">
+            <nav className="header-primary-nav flex shrink-0 gap-1 p-1" aria-label="Primary portfolio navigation">
               {visibleViews.map((view) => {
                 const Icon = view.icon;
                 const active = activeView === view.id;
@@ -1935,6 +1961,17 @@ export default function App() {
                   {androidApp && !ANDROID_EXTERNAL_PAYMENTS ? (
                     <p className="subscription-web-note" role="note">Plans can't be bought in the Android app yet. To upgrade, sign in at emeraldworkspace.com in your web browser. Your plan then applies here too.</p>
                   ) : null}
+                  {/* Only on a paid plan in effect (Plus or Pro): trial end or renewal line, and Manage billing. */}
+                  {subscriptionPlan !== "basic" && (billingStatusText(billingDetails) || billingDetails?.has_billing_portal) ? (
+                    <div className="subscription-billing-status" role="status">
+                      {billingStatusText(billingDetails) ? <p>{billingStatusText(billingDetails)}</p> : null}
+                      {billingDetails?.has_billing_portal ? (
+                        <button type="button" className="secondary-button" disabled={billingPortalBusy} onClick={() => void handleBillingPortal()}>
+                          {billingPortalBusy ? "Opening..." : "Manage billing"}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {planUsage ? <PlanUsageSummary usage={planUsage} /> : null}
                   <div className="billing-interval-toggle" role="group" aria-label="Billing interval">
                     <button type="button" className={billingInterval === "month" ? "active" : ""} onClick={() => setBillingInterval("month")}>Monthly</button>
@@ -1975,12 +2012,15 @@ export default function App() {
                               else void handleBillingCheckout(plan.id);
                             }}
                           >
-                            Choose {plan.name}
+                            {billingDetails?.trial_eligible ? `Start ${billingDetails.trial_days ?? TRIAL_DAYS}-day free trial` : `Choose ${plan.name}`}
                           </button>
                         )}
                       </article>
                     ))}
                   </div>
+                  {billingDetails?.trial_eligible ? (
+                    <p className="subscription-footnote subscription-trial-note">Plus and Pro start with a {billingDetails.trial_days ?? TRIAL_DAYS}-day free trial. A card is required at checkout and is charged when the trial ends, unless you cancel before then in Manage billing.</p>
+                  ) : null}
                   <p className="subscription-footnote">Annual savings compare one annual payment with 12 monthly payments. Plaid account linking is available on Plus and Pro plans.</p>
                   {externalPaymentPlan ? (
                     <ExternalPaymentNotice

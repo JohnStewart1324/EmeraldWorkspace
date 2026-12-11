@@ -406,7 +406,7 @@ export function ImportPanel({ open, onClose, onImported }: ImportPanelProps) {
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
                     <span>Your import library</span>
                     <span
-                      className="rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 text-[0.65rem] font-medium text-primary-800"
+                      className="text-xs font-medium text-ink-500"
                       aria-label={`${inbox.items.length} imported item${inbox.items.length === 1 ? "" : "s"}`}
                     >
                       {inbox.items.length}

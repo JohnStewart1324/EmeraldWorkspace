@@ -35,6 +35,9 @@ router = APIRouter(prefix="/billing", tags=["billing"])
 webhook_router = APIRouter(prefix="/billing", tags=["billing-webhook"])
 
 PLAN_IDS = set(PAID_PLAN_IDS)
+# New Plus and Pro subscriptions start with a free trial. A card is collected at
+# checkout and charged when the trial ends, unless the subscription is canceled first.
+TRIAL_DAYS = 14
 PLAID_ACCOUNT_LIMITS = {plan: limits_for(plan).plaid_accounts for plan in PAID_PLAN_IDS}
 
 
@@ -166,22 +169,43 @@ def _customer_for_user(
     return record, customer.id
 
 
+def trial_eligible(record: SubscriptionModel | None) -> bool:
+    """One free trial per account: only for someone who has never had a Stripe subscription."""
+    if record is None:
+        return True
+    return not getattr(record, "stripe_subscription_id", None) and not has_paid_access(record)
+
+
+def _customer_had_subscription(client: stripe.StripeClient, customer_id: str) -> bool:
+    """Stripe's own record, in case the local one was reset (any status counts, canceled too)."""
+    existing = client.v1.subscriptions.list({"customer": customer_id, "status": "all", "limit": 1})
+    return bool(existing.data)
+
+
 def _checkout_session_params(
     settings: Settings,
     request: CheckoutRequest,
     user: CurrentUser,
     customer_id: str,
     price_id: str,
+    trial: bool = False,
 ) -> dict[str, Any]:
+    subscription_data: dict[str, Any] = {
+        "metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id, "channel": request.channel}
+    }
+    if trial:
+        subscription_data["trial_period_days"] = TRIAL_DAYS
+        # The card is always collected; if it is removed before the trial ends, cancel rather than bill.
+        subscription_data["trial_settings"] = {"end_behavior": {"missing_payment_method": "cancel"}}
     return {
         "mode": "subscription",
+        # Require a card even when nothing is due today (the trial case).
+        "payment_method_collection": "always",
         "customer": customer_id,
         "client_reference_id": user.owner_id,
         "metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id, "channel": request.channel},
         "line_items": [{"price": price_id, "quantity": 1}],
-        "subscription_data": {
-            "metadata": {"owner_id": user.owner_id, "plan_id": request.plan_id, "channel": request.channel}
-        },
+        "subscription_data": subscription_data,
         "success_url": f"{settings.stripe_billing_return_url.rstrip('/')}/?billing=success",
         "cancel_url": f"{settings.stripe_billing_return_url.rstrip('/')}/?billing=cancelled",
         # Standard Checkout is the intended payment path for Emerald. Managed
@@ -207,6 +231,9 @@ def get_subscription(
             "status": "inactive",
             "interval": None,
             "cancel_at_period_end": False,
+            "trial_eligible": True,
+            "trial_days": TRIAL_DAYS,
+            "has_billing_portal": False,
             "usage": usage,
         }
     return {
@@ -214,8 +241,15 @@ def get_subscription(
         "effective_plan_id": effective_plan(record),
         "status": record.status,
         "interval": record.interval,
+        # While status is "trialing", this is the day the trial ends and the first charge is due.
         "current_period_end": record.current_period_end.isoformat() if record.current_period_end else None,
         "cancel_at_period_end": record.cancel_at_period_end,
+        "trial_eligible": trial_eligible(record),
+        "trial_days": TRIAL_DAYS,
+        # Cancel, change card or plan, and see invoices in Stripe's billing portal.
+        "has_billing_portal": bool(
+            getattr(record, "stripe_customer_id", None) and getattr(record, "stripe_subscription_id", None)
+        ),
         "usage": usage,
     }
 
@@ -243,7 +277,7 @@ def create_checkout_session(
     session: Session = Depends(get_db_session, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
-) -> dict[str, str]:
+) -> dict[str, Any]:
     if request.plan_id not in PLAN_IDS or request.interval not in {"month", "year"}:
         raise HTTPException(status_code=400, detail="Choose a valid Plus or Pro billing option.")
     price_id = _configured_price(settings, request.plan_id, request.interval)
@@ -256,8 +290,9 @@ def create_checkout_session(
     try:
         client = _stripe_client(settings)
         record, customer_id = _customer_for_user(session, user, client, settings)
+        trial = trial_eligible(record) and not _customer_had_subscription(client, customer_id)
         checkout = client.v1.checkout.sessions.create(
-            _checkout_session_params(settings, request, user, customer_id, price_id)
+            _checkout_session_params(settings, request, user, customer_id, price_id, trial=trial)
         )
     except stripe.error.StripeError as exc:
         raise HTTPException(
@@ -266,7 +301,7 @@ def create_checkout_session(
         ) from exc
     if not checkout.url:
         raise HTTPException(status_code=502, detail="Stripe did not return a checkout URL.")
-    return {"url": checkout.url}
+    return {"url": checkout.url, "trial": trial}
 
 
 @router.post("/portal")
@@ -280,9 +315,14 @@ def create_portal_session(
     if record is None or not record.stripe_customer_id:
         raise HTTPException(status_code=400, detail="Start a paid subscription before opening billing management.")
     try:
-        portal = client.v1.billing_portal.sessions.create(
-            {"customer": record.stripe_customer_id, "return_url": settings.stripe_billing_return_url}
-        )
+        params: dict[str, Any] = {"customer": record.stripe_customer_id, "return_url": settings.stripe_billing_return_url}
+        # Use the Dashboard default if there is one, otherwise the active configuration made by
+        # scripts/configure_stripe_portal.py (configurations made through the API are not default).
+        configs = client.v1.billing_portal.configurations.list({"active": True, "limit": 10}).data
+        chosen = next((config for config in configs if config.is_default), configs[0] if configs else None)
+        if chosen is not None:
+            params["configuration"] = chosen.id
+        portal = client.v1.billing_portal.sessions.create(params)
     except stripe.error.StripeError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

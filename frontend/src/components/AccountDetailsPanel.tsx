@@ -207,8 +207,10 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
       {authEnabled ? <section className="account-detail-section">
         <h3>Password &amp; Security</h3>
         <div className="account-detail-row">
-          <span>Password</span>
-          <small>Managed securely by Cognito</small>
+          <span className="account-detail-stack">
+            Password
+            <small>Managed securely by Cognito</small>
+          </span>
           <button type="button" className="secondary-button" onClick={() => { setPasswordOpen((open) => !open); setNotice(null); }}>
             {passwordOpen ? "Cancel" : "Change"}
           </button>

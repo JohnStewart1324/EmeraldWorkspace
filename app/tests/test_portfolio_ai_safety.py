@@ -261,5 +261,6 @@ def test_emerald_ai_knows_plans_prices_and_the_users_plan() -> None:
 
     facts = product_facts_text("plus")
     for detail in ("$9.99/month", "$99/year", "$19.99/month", "free forever", "up to 10 accounts",
-                   "20 Emerald AI prompts per day", "currently on the Plus plan", "Plaid"):
+                   "20 Emerald AI prompts per day", "currently on the Plus plan", "Plaid",
+                   "14-day free trial", "card is required"):
         assert detail in facts

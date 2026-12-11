@@ -29,9 +29,22 @@ class FakeCheckoutSessions:
         return SimpleNamespace(url="https://checkout.stripe.com/c/pay/test")
 
 
+class FakeSubscriptions:
+    def __init__(self, existing: list | None = None):
+        self.existing = existing or []
+        self.queries: list[dict] = []
+
+    def list(self, params):
+        self.queries.append(params)
+        return SimpleNamespace(data=self.existing)
+
+
 class FakeStripeClient:
-    def __init__(self, checkout):
-        self.v1 = SimpleNamespace(checkout=SimpleNamespace(sessions=checkout))
+    def __init__(self, checkout, subscriptions: FakeSubscriptions | None = None):
+        self.v1 = SimpleNamespace(
+            checkout=SimpleNamespace(sessions=checkout),
+            subscriptions=subscriptions or FakeSubscriptions(),
+        )
 
 
 def _settings() -> Settings:
@@ -81,3 +94,89 @@ def test_checkout_maps_stripe_failure_to_gateway_error(monkeypatch):
         assert "Stripe could not start checkout" in exc.detail
     else:
         raise AssertionError("Stripe errors must be translated to a gateway error")
+
+
+def _checkout(monkeypatch, record: SubscriptionModel, subscriptions: FakeSubscriptions | None = None):
+    checkout = FakeCheckoutSessions()
+    monkeypatch.setattr(billing, "_stripe_client", lambda settings: FakeStripeClient(checkout, subscriptions))
+    result = billing.create_checkout_session(
+        billing.CheckoutRequest(plan_id="plus", interval="month"),
+        session=FakeSession(record),
+        user=CurrentUser(owner_id="oidc:test", email="owner@example.com"),
+        settings=_settings(),
+    )
+    return result, checkout.payload
+
+
+def test_first_subscription_starts_a_14_day_trial_with_a_card_required(monkeypatch):
+    subscriptions = FakeSubscriptions()
+    result, payload = _checkout(monkeypatch, _record(), subscriptions)
+
+    assert result["trial"] is True
+    assert payload["payment_method_collection"] == "always"
+    assert payload["subscription_data"]["trial_period_days"] == 14
+    assert payload["subscription_data"]["trial_settings"] == {"end_behavior": {"missing_payment_method": "cancel"}}
+    assert payload["subscription_data"]["metadata"]["plan_id"] == "plus"
+    assert subscriptions.queries == [{"customer": "cus_test", "status": "all", "limit": 1}]
+
+
+def test_no_second_trial_when_stripe_has_an_earlier_subscription(monkeypatch):
+    earlier = SimpleNamespace(id="sub_old", status="canceled")
+    result, payload = _checkout(monkeypatch, _record(), FakeSubscriptions([earlier]))
+
+    assert result["trial"] is False
+    assert "trial_period_days" not in payload["subscription_data"]
+    assert payload["payment_method_collection"] == "always"
+
+
+def test_no_trial_when_the_account_already_had_a_subscription(monkeypatch):
+    record = _record()
+    record.stripe_subscription_id = "sub_old"
+    record.plan_id = "plus"
+    record.status = "canceled"
+    subscriptions = FakeSubscriptions()
+    result, payload = _checkout(monkeypatch, record, subscriptions)
+
+    assert result["trial"] is False
+    assert "trial_period_days" not in payload["subscription_data"]
+    assert subscriptions.queries == []
+
+
+def test_trial_eligibility_rules():
+    assert billing.trial_eligible(None) is True
+    assert billing.trial_eligible(SubscriptionModel(owner_id="a", plan_id="basic", status="inactive")) is True
+    assert billing.trial_eligible(SubscriptionModel(owner_id="a", plan_id="plus", status="active")) is False
+    assert billing.trial_eligible(
+        SubscriptionModel(owner_id="a", plan_id="plus", status="canceled", stripe_subscription_id="sub_1")
+    ) is False
+
+
+def test_billing_portal_uses_the_active_portal_configuration():
+    created = {}
+
+    class Configurations:
+        def list(self, params):
+            assert params == {"active": True, "limit": 10}
+            return SimpleNamespace(data=[SimpleNamespace(id="bpc_api", is_default=False)])
+
+    class PortalSessions:
+        def create(self, params):
+            created.update(params)
+            return SimpleNamespace(url="https://billing.stripe.com/p/session/test")
+
+    client = SimpleNamespace(v1=SimpleNamespace(billing_portal=SimpleNamespace(
+        configurations=Configurations(), sessions=PortalSessions())))
+    record = _record()
+    record.stripe_subscription_id = "sub_1"
+    original = billing._stripe_client
+    billing._stripe_client = lambda settings: client
+    try:
+        result = billing.create_portal_session(
+            session=FakeSession(record),
+            user=CurrentUser(owner_id="oidc:test", email="owner@example.com"),
+            settings=_settings(),
+        )
+    finally:
+        billing._stripe_client = original
+    assert result["url"].startswith("https://billing.stripe.com/")
+    assert created == {"customer": "cus_test", "return_url": "https://www.emeraldworkspace.com/", "configuration": "bpc_api"}

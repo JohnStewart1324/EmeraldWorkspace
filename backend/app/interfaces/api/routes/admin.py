@@ -325,9 +325,9 @@ def get_analytics_summary(
             select(OnboardingResponseModel.status, OnboardingResponseModel.answers).where(OnboardingResponseModel.updated_at >= start)
         ).all()
         subscription_rows = session.execute(
-            select(SubscriptionModel.plan_id, SubscriptionModel.interval, func.count())
+            select(SubscriptionModel.plan_id, SubscriptionModel.interval, SubscriptionModel.status, func.count())
             .where(SubscriptionModel.status.in_({"active", "trialing"}), SubscriptionModel.plan_id.in_({"plus", "pro"}))
-            .group_by(SubscriptionModel.plan_id, SubscriptionModel.interval)
+            .group_by(SubscriptionModel.plan_id, SubscriptionModel.interval, SubscriptionModel.status)
         ).all()
     onboarding = _onboarding_summary(onboarding_rows)
     users = _list_cognito_users(settings)
@@ -338,9 +338,14 @@ def get_analytics_summary(
         user["login_count"] = login[1] if login else 0
     price_amounts = _stripe_price_amounts(settings)
     plan_counts = {"plus": 0, "pro": 0}
+    # Free trials have not paid yet, so they are counted apart and left out of revenue.
+    trial_counts = {"plus": 0, "pro": 0}
     monthly_revenue = {"plus": 0.0, "pro": 0.0}
-    for plan_id, interval, count in subscription_rows:
+    for plan_id, interval, sub_status, count in subscription_rows:
         if plan_id not in plan_counts:
+            continue
+        if sub_status == "trialing":
+            trial_counts[plan_id] += count
             continue
         plan_counts[plan_id] += count
         amount = price_amounts.get((plan_id, interval or ""), 0.0)
@@ -351,7 +356,8 @@ def get_analytics_summary(
         "visitor_count_start": VISITOR_COUNT_START.isoformat(),
         "metrics": {"visitors": visitors, "unique_ips": unique_ips, "all_time_visitors": all_time_visitors, "logins_today": logins_today, "pageviews": event_counts.get("page_view", 0), "events": len(events), "signups": signups, "signins": event_counts.get("sign_in_completed", 0), "active_users": active_users, "imports": imports, "exports": event_counts.get("report_exported", 0)},
         "subscriptions": {"plus": plan_counts["plus"], "pro": plan_counts["pro"]},
-        "revenue": {"currency": "USD", "monthly_recurring": round(total_monthly_revenue, 2), "annualized": round(total_monthly_revenue * 12, 2), "by_plan": {"plus": round(monthly_revenue["plus"], 2), "pro": round(monthly_revenue["pro"], 2)}, "basis": "Active Stripe subscriptions; annual plans normalized to a monthly equivalent."},
+        "trials": {"plus": trial_counts["plus"], "pro": trial_counts["pro"]},
+        "revenue": {"currency": "USD", "monthly_recurring": round(total_monthly_revenue, 2), "annualized": round(total_monthly_revenue * 12, 2), "by_plan": {"plus": round(monthly_revenue["plus"], 2), "pro": round(monthly_revenue["pro"], 2)}, "basis": "Active paid Stripe subscriptions (free trials excluded); annual plans normalized to a monthly equivalent."},
         "event_counts": [{"event": key, "count": value} for key, value in sorted(event_counts.items(), key=lambda item: item[1], reverse=True)],
         "top_pages": [{"page": path, "views": count} for path, count in page_counts],
         # Visitors (sessions) reaching each sign-up step, by source. "completed" is the first sign-in.

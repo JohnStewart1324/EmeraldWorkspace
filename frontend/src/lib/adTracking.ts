@@ -410,9 +410,9 @@ export function takePendingConversion(): Conversion | null {
 }
 
 /** Remembers which plan is being bought, so the return from Stripe can report its value. */
-export function rememberCheckoutPlan(planId: string, interval: "month" | "year") {
+export function rememberCheckoutPlan(planId: string, interval: "month" | "year", trial = false) {
   try {
-    window.sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ planId, interval }));
+    window.sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ planId, interval, trial }));
   } catch {
     // Storage blocked: the purchase still completes, it just isn't reported to ads.
   }
@@ -438,7 +438,7 @@ export function handleBillingReturn(config: AdConfig = adConfig): boolean {
   if (!status) return false;
   url.searchParams.delete("billing");
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  let checkout: { planId?: string; interval?: string } | null = null;
+  let checkout: { planId?: string; interval?: string; trial?: boolean } | null = null;
   try {
     checkout = JSON.parse(window.sessionStorage.getItem(CHECKOUT_KEY) ?? "null");
     window.sessionStorage.removeItem(CHECKOUT_KEY);
@@ -446,6 +446,8 @@ export function handleBillingReturn(config: AdConfig = adConfig): boolean {
     checkout = null;
   }
   if (status !== "success" || !checkout?.planId || !checkout.interval) return false;
+  // A free trial has not been paid for yet, so it is not reported as a purchase.
+  if (checkout.trial) return false;
   const conversion = purchaseConversionFor(checkout.planId, checkout.interval);
   if (conversion && queueConversion(conversion, config)) {
     window.location.replace(WELCOME_PATH);
