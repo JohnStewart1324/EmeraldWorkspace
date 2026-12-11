@@ -24,7 +24,7 @@
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.2",
     "aws-amplify": "^6.22.2",
-    "axios": "^1.21.0",
+    "axios": "^1.21.1",
     "exceljs": "^4.4.0",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^6.4.299",
