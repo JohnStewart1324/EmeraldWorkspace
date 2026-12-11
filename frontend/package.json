@@ -9,7 +9,9 @@
     "uuid": "^14.0.3",
     "joi": "^17.13.9",
     "minimatch": "^11.0.1",
-    "postcss-selector-parser": "^6.1.5"
+    "postcss-selector-parser": "^6.1.5",
+    "tar": "^8.1.7",
+    "unzipper": "^0.12.5"
   },
   "main": "electron/main.cjs",
   "scripts": {
