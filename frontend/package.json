@@ -26,7 +26,7 @@
     "aws-amplify": "^6.22.2",
     "axios": "^1.21.0",
     "exceljs": "^4.4.0",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.89.0",
     "pdfjs-dist": "^6.4.299",
     "pyodide": "^314.0.7",
     "react": "^18.3.1",
