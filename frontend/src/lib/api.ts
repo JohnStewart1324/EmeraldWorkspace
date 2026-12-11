@@ -445,7 +445,9 @@ export type AnalyticsSummary = {
   event_counts: Array<{ event: string; count: number }>;
   top_pages: Array<{ page: string; views: number }>;
   daily_pageviews: Array<{ date: string; views: number }>;
-  traffic_sources: Array<{ source: string; visitors: number; visits: number; sign_ups_started: number; sign_ups: number }>;
+  traffic_sources: Array<{ source: string; visitors: number; visits: number; opened_demo?: number; sign_ups_started: number; sign_ups: number }>;
+  /** Visitors reaching each sign-up step, by source. Missing on servers older than this field. */
+  sign_up_funnel?: Array<{ source: string; started: number; google_started: number; submitted: number; rejected: number; email_confirmed: number; mfa_setup_shown: number; completed: number }>;
   /** Answers to the welcome questions shown after sign-up. */
   onboarding?: { completed: number; skipped: number; questions: Array<{ question: string; answered: number; answers: Array<{ answer: string; count: number }> }> };
 };

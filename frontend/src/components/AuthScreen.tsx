@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, Check, Copy, Eye, EyeOff, Loader2, ScanFace } from "lucide-react";
+import { ArrowLeft, Check, Copy, Eye, EyeOff, KeyRound, Loader2, ScanFace } from "lucide-react";
+import { isMobileDevice } from "../lib/installApp";
 import { biometricLabel, deviceAuthenticatorAvailable, forgetPasskeyEmail, rememberedPasskeyEmail } from "../lib/passkeys";
 import { EmeraldMark } from "./EmeraldMark";
 import { GoogleLogo } from "./GoogleLogo";
@@ -15,6 +16,7 @@ import {
   validateSignInPassword
 } from "../lib/authValidation";
 import type { AuthStep } from "../lib/passwordAuth";
+import { trackAnalyticsEvent } from "../lib/analytics";
 
 export type AuthMode = "signIn" | "signUp";
 
@@ -57,6 +59,8 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
   const [notice, setNotice] = useState<string | null>(null);
   const [totpSecret, setTotpSecret] = useState("");
   const [totpQr, setTotpQr] = useState("");
+  const [totpUri, setTotpUri] = useState("");
+  const [onMobile] = useState(isMobileDevice);
   const [copied, setCopied] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [passkeyReady, setPasskeyReady] = useState(false);
@@ -66,7 +70,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
   }, []);
 
   // Never keep secrets around longer than needed.
-  useEffect(() => () => { setPassword(""); setConfirmPassword(""); setCode(""); setTotpSecret(""); }, []);
+  useEffect(() => () => { setPassword(""); setConfirmPassword(""); setCode(""); setTotpSecret(""); setTotpUri(""); }, []);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -90,8 +94,11 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
         go("totp");
         return;
       case "totpSetup": {
+        // Only accounts without two-step yet get here, which in practice means new sign-ups.
+        trackAnalyticsEvent("sign_up_mfa_setup_shown");
         const { toDataURL } = await import("qrcode");
         setTotpSecret(step.secret);
+        setTotpUri(step.uri);
         setTotpQr(await toDataURL(step.uri, { margin: 1, width: 196, color: { dark: "#12372a", light: "#ffffff" } }));
         go("totpSetup");
         return;
@@ -157,12 +164,21 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
       if (problem) return setError(problem);
       void run(async () => handleStep(await (await passwordAuth()).signInWithPassword(cleanEmail, password)));
     } else if (screen === "signUp") {
+      // Sign-up steps are counted (no email or other details) to see where people stop.
+      trackAnalyticsEvent("sign_up_submitted");
       const cleanEmail = requireEmail();
       const problem = validateNewPassword(password, confirmPassword);
+      if (!cleanEmail || problem) trackAnalyticsEvent("sign_up_rejected");
       if (!cleanEmail) return;
       if (problem) return setError(problem);
       void run(async () => {
-        const step = await (await passwordAuth()).registerAccount(cleanEmail, password);
+        let step: AuthStep;
+        try {
+          step = await (await passwordAuth()).registerAccount(cleanEmail, password);
+        } catch (caught) {
+          trackAnalyticsEvent("sign_up_rejected");
+          throw caught;
+        }
         registered.current = true;
         await handleStep(step);
       });
@@ -171,6 +187,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
       if (!clean) return;
       void run(async () => {
         const step = await (await passwordAuth()).confirmRegistration(email, clean);
+        trackAnalyticsEvent("sign_up_email_confirmed");
         registered.current = true;
         await handleStep(step);
       });
@@ -309,7 +326,10 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
           </p>
         ) : null}
         {showGoogle ? (
-          <button type="button" className="auth-google" onClick={() => void loginWithGoogle()} disabled={busy}>
+          <button type="button" className="auth-google" onClick={() => {
+            if (screen === "signUp") trackAnalyticsEvent("sign_up_google_started");
+            void loginWithGoogle();
+          }} disabled={busy}>
             <GoogleLogo /> Continue with Google
           </button>
         ) : null}
@@ -320,7 +340,17 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
         {screen === "totp" ? <p className="auth-copy">Enter the 6-digit code from your authenticator app.</p> : null}
         {screen === "totpSetup" ? (
           <div className="auth-totp">
-            <p className="auth-copy">Emerald requires an authenticator app (such as Google Authenticator, Microsoft Authenticator, or 1Password). Scan this code, then enter the 6-digit code it shows.</p>
+            {onMobile && totpUri ? (
+              <>
+                <p className="auth-copy">Emerald requires an authenticator app (such as Google Authenticator, Microsoft Authenticator, or 1Password). Tap below to add Emerald to it, then come back here and enter the 6-digit code it shows.</p>
+                <a className="auth-submit auth-totp-link" href={totpUri}>
+                  <KeyRound size={18} aria-hidden="true" /> Add to authenticator app
+                </a>
+                <p className="auth-secret-label">Nothing happened? Install an authenticator app first, or scan this code from another device:</p>
+              </>
+            ) : (
+              <p className="auth-copy">Emerald requires an authenticator app (such as Google Authenticator, Microsoft Authenticator, or 1Password). Scan this code, then enter the 6-digit code it shows.</p>
+            )}
             {totpQr ? <img src={totpQr} alt="QR code for your authenticator app" width={196} height={196} /> : null}
             <p className="auth-secret-label">Can't scan it? Enter this key instead:</p>
             <div className="auth-secret">

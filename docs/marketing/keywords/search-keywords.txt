@@ -142,3 +142,8 @@
 "high yield savings interest tracker"
 [subscription tracker]
 [savings goal tracker]
+"portfolio management app"
+"portfolio management software"
+"portfolio management tool"
+"personal portfolio management"
+"portfolio tracking app"

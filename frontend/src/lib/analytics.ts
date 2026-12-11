@@ -5,7 +5,11 @@ const SESSION_KEY = "emerald.analytics.session";
 const SOURCE_KEY = "emerald.analytics.source";
 // A source is remembered this long, so a visitor who signs up days later is still credited.
 const SOURCE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const allowedEvents = new Set(["page_view", "sign_in_started", "sign_up_started", "report_exported", "admin_viewed"]);
+// Keep in step with ALLOWED_EVENTS in app/interfaces/api/routes/admin.py.
+const allowedEvents = new Set([
+  "page_view", "sign_in_started", "report_exported", "admin_viewed",
+  "sign_up_started", "sign_up_google_started", "sign_up_submitted", "sign_up_rejected", "sign_up_email_confirmed", "sign_up_mfa_setup_shown",
+]);
 
 function sessionId() {
   const current = window.sessionStorage.getItem(SESSION_KEY);

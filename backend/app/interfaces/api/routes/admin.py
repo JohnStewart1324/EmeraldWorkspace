@@ -27,7 +27,12 @@ activity_router = APIRouter(prefix="/activity", tags=["activity"])
 ADMIN_TIME_ZONE = ZoneInfo("America/Los_Angeles")
 # Events the public endpoint accepts. Sign-ins, sign-ups and imports are counted
 # on the server from authenticated records, so visitors cannot inflate them.
-ALLOWED_EVENTS = {"page_view", "sign_in_started", "sign_up_started", "report_exported", "admin_viewed"}
+# Steps inside the sign-up screen, in order, so the admin panel shows where people stop.
+SIGN_UP_STEPS = (
+    "sign_up_started", "sign_up_google_started", "sign_up_submitted", "sign_up_rejected",
+    "sign_up_email_confirmed", "sign_up_mfa_setup_shown",
+)
+ALLOWED_EVENTS = {"page_view", "sign_in_started", "report_exported", "admin_viewed", *SIGN_UP_STEPS}
 ANALYTICS_RETENTION_DAYS = 365 * 5
 # A traffic source is a short lowercase label such as "reddit", "hackernews" or "google".
 SOURCE_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,79}$"
@@ -296,10 +301,24 @@ def get_analytics_summary(
                 AnalyticsEventModel.source,
                 func.count(distinct(AnalyticsEventModel.ip_hash)).filter(AnalyticsEventModel.event_name == "page_view"),
                 func.count(distinct(AnalyticsEventModel.session_id)).filter(AnalyticsEventModel.event_name == "page_view"),
+                # Visits that opened the live demo (a page load of /demo).
+                func.count(distinct(AnalyticsEventModel.session_id)).filter(
+                    AnalyticsEventModel.event_name == "page_view",
+                    (AnalyticsEventModel.path == "/demo") | AnalyticsEventModel.path.like("/demo/%"),
+                ),
                 func.count(distinct(AnalyticsEventModel.session_id)).filter(AnalyticsEventModel.event_name == "sign_up_started"),
                 func.count().filter(AnalyticsEventModel.event_name == "sign_up_completed"),
             )
             .where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name.in_({"page_view", "sign_up_started", "sign_up_completed"}))
+            .group_by(AnalyticsEventModel.source)
+        ).all()
+        funnel_rows = session.execute(
+            select(
+                AnalyticsEventModel.source,
+                *(func.count(distinct(AnalyticsEventModel.session_id)).filter(AnalyticsEventModel.event_name == step) for step in SIGN_UP_STEPS),
+                func.count().filter(AnalyticsEventModel.event_name == "sign_up_completed"),
+            )
+            .where(AnalyticsEventModel.created_at >= start, AnalyticsEventModel.event_name.in_({*SIGN_UP_STEPS, "sign_up_completed"}))
             .group_by(AnalyticsEventModel.source)
         ).all()
         onboarding_rows = session.execute(
@@ -335,10 +354,19 @@ def get_analytics_summary(
         "revenue": {"currency": "USD", "monthly_recurring": round(total_monthly_revenue, 2), "annualized": round(total_monthly_revenue * 12, 2), "by_plan": {"plus": round(monthly_revenue["plus"], 2), "pro": round(monthly_revenue["pro"], 2)}, "basis": "Active Stripe subscriptions; annual plans normalized to a monthly equivalent."},
         "event_counts": [{"event": key, "count": value} for key, value in sorted(event_counts.items(), key=lambda item: item[1], reverse=True)],
         "top_pages": [{"page": path, "views": count} for path, count in page_counts],
+        # Visitors (sessions) reaching each sign-up step, by source. "completed" is the first sign-in.
+        "sign_up_funnel": sorted(
+            (
+                {"source": row[0] or "not recorded", **{step.removeprefix("sign_up_"): row[index + 1] for index, step in enumerate(SIGN_UP_STEPS)}, "completed": row[-1]}
+                for row in funnel_rows
+            ),
+            key=lambda row: (row["started"], row["completed"]),
+            reverse=True,
+        ),
         "traffic_sources": sorted(
             (
-                {"source": source or "not recorded", "visitors": visitors, "visits": visits, "sign_ups_started": started, "sign_ups": completed}
-                for source, visitors, visits, started, completed in source_rows
+                {"source": source or "not recorded", "visitors": visitors, "visits": visits, "opened_demo": opened_demo, "sign_ups_started": started, "sign_ups": completed}
+                for source, visitors, visits, opened_demo, started, completed in source_rows
             ),
             key=lambda row: (row["sign_ups"], row["visitors"], row["visits"]),
             reverse=True,
