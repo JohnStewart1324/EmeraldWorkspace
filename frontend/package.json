@@ -30,14 +30,14 @@
     "pdfjs-dist": "^6.4.299",
     "pyodide": "^314.0.7",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react-dom": "^19.3.1",
     "react-plaid-link": "^3.6.1",
     "recharts": "^3.8.1"
   },
   "devDependencies": {
     "@types/node": "^25.9.3",
     "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
+    "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.19",
     "concurrently": "^8.2.2",
     "electron": "^45.2.3",
