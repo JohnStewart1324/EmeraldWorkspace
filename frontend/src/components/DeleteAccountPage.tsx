@@ -48,7 +48,7 @@ export function DeleteAccountPage() {
         <section>
           <h2>What is deleted</h2>
           <ul>
-            <li>Your sign-in account: email address, linked Google sign-in, passkeys and two-step sign-in settings.</li>
+            <li>Your sign-in account: email address, linked Google sign-in, passkeys and remembered sign-in devices.</li>
             <li>Accounts, holdings, balances and transactions.</li>
             <li>Imported statements and files.</li>
             <li>Savings goals, settings and plan usage counts.</li>

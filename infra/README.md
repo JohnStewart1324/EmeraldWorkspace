@@ -164,9 +164,32 @@ rewrites listeners from these settings on configuration updates.
 
 ## First sign-in
 
-1. Open the website.
-2. Click **Sign in** (Cognito Hosted UI).
-3. Create an account with email + password, confirm the email code, then return to the app.
+1. Open the website and choose **Create an account** (Emerald's own `/sign-up` screen).
+2. Enter email + password, then the verification code emailed to you.
+3. Enter the 6-digit sign-in code emailed next. That browser is now remembered, so later
+   sign-ins there ask only for the password (or Face ID / passkey).
+
+## Multi-factor sign-in (emailed codes)
+
+Since 2026-12-11 the second factor is a one-time code emailed to the verified address
+when a password sign-in comes from a device Cognito doesn't remember; passkeys count as
+MFA on their own. Authenticator apps (TOTP) are turned off. `scripts/configure_email_mfa.py`
+shows the state and applies or reverts it (`--enable-email`, `--finish`, `--revert`).
+
+- Pool settings: MFA `ON`, email MFA on, software token MFA off, WebAuthn unchanged,
+  device tracking `ChallengeRequiredOnNewDevice: true`, `DeviceOnlyRememberedOnUserPrompt: false`.
+- Delivery is Resend only. The custom email sender Lambda `midas-cognito-email-sender`
+  receives every code (`CustomEmailSender_Authentication` for sign-in codes). Cognito
+  refuses email MFA unless its email configuration is `DEVELOPER`, so it names the SES
+  domain identity `emeraldworkspace.com`; SES (still in the sandbox) never sends while the
+  custom sender is attached. Do not detach the custom sender without SES production access.
+- Resend's free plan allows 100 emails a day and 3,000 a month across sign-up, reset and
+  sign-in codes and report emails. Past that the Lambda fails, the alarm
+  `midas-cognito-email-sender-errors` fires, and new-device sign-ins stop working: upgrade
+  Resend then.
+- The browser keeps Cognito's device key in localStorage (`...deviceKey`,
+  `...deviceGroupKey`, `...randomPasswordKey`); token refresh sends `DeviceKey`.
+  Removing a device in Cognito (or clearing site data) brings the code back.
 
 ## Notes
 

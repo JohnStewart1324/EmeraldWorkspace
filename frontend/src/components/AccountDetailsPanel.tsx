@@ -225,7 +225,7 @@ export function AccountDetailsPanel({ email, authEnabled, onBeforeDelete, onDele
         ) : null}
         <div className="account-detail-row">
           <span>Multi-Factor Authentication</span>
-          <strong className="account-status-text"><ShieldCheck size={16} aria-hidden="true" /> Enabled · Authenticator app</strong>
+          <strong className="account-status-text"><ShieldCheck size={16} aria-hidden="true" /> Enabled · Emailed code on new devices</strong>
         </div>
         <PasskeySettings email={email} />
       </section> : null}

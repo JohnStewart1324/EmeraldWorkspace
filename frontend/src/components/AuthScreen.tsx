@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, Check, Copy, Eye, EyeOff, KeyRound, Loader2, ScanFace } from "lucide-react";
-import { isMobileDevice } from "../lib/installApp";
+import { ArrowLeft, Check, Eye, EyeOff, Loader2, ScanFace } from "lucide-react";
 import { biometricLabel, deviceAuthenticatorAvailable, forgetPasskeyEmail, rememberedPasskeyEmail } from "../lib/passkeys";
 import { EmeraldMark } from "./EmeraldMark";
 import { GoogleLogo } from "./GoogleLogo";
@@ -24,8 +23,7 @@ type Screen =
   | "signIn"
   | "signUp"
   | "confirmSignUp"
-  | "totp"
-  | "totpSetup"
+  | "emailCode"
   | "newPassword"
   | "forgot"
   | "reset";
@@ -42,7 +40,7 @@ type Props = {
 
 const passwordAuth = () => import("../lib/passwordAuth");
 
-/** Emerald's own sign-in, sign-up, MFA and password reset screens (Cognito behind them). */
+/** Emerald's own sign-in, sign-up, emailed sign-in code and password reset screens (Cognito behind them). */
 export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExit }: Props) {
   const [screen, setScreen] = useState<Screen>(initialMode);
   const [email, setEmail] = useState("");
@@ -57,11 +55,6 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<string | null>(null);
-  const [totpSecret, setTotpSecret] = useState("");
-  const [totpQr, setTotpQr] = useState("");
-  const [totpUri, setTotpUri] = useState("");
-  const [onMobile] = useState(isMobileDevice);
-  const [copied, setCopied] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [passkeyReady, setPasskeyReady] = useState(false);
 
@@ -70,7 +63,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
   }, []);
 
   // Never keep secrets around longer than needed.
-  useEffect(() => () => { setPassword(""); setConfirmPassword(""); setCode(""); setTotpSecret(""); setTotpUri(""); }, []);
+  useEffect(() => () => { setPassword(""); setConfirmPassword(""); setCode(""); }, []);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -90,19 +83,11 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
         setPassword("");
         onSignedIn({ newAccount: registered.current });
         return;
-      case "totp":
-        go("totp");
+      case "emailCode":
+        // Counted for new accounts only: the sign-up funnel's last step before the first sign-in.
+        if (registered.current) trackAnalyticsEvent("sign_up_mfa_setup_shown");
+        go("emailCode", step.destination ? `We sent a 6-digit sign-in code to ${step.destination}.` : "We sent a 6-digit sign-in code to your email.");
         return;
-      case "totpSetup": {
-        // Only accounts without two-step yet get here, which in practice means new sign-ups.
-        trackAnalyticsEvent("sign_up_mfa_setup_shown");
-        const { toDataURL } = await import("qrcode");
-        setTotpSecret(step.secret);
-        setTotpUri(step.uri);
-        setTotpQr(await toDataURL(step.uri, { margin: 1, width: 196, color: { dark: "#12372a", light: "#ffffff" } }));
-        go("totpSetup");
-        return;
-      }
       case "confirmSignUp":
         go("confirmSignUp", step.destination ? `We sent a 6-digit code to ${step.destination}.` : "We sent a 6-digit code to your email.");
         return;
@@ -191,7 +176,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
         registered.current = true;
         await handleStep(step);
       });
-    } else if (screen === "totp" || screen === "totpSetup") {
+    } else if (screen === "emailCode") {
       const clean = requireCode();
       if (!clean) return;
       void run(async () => handleStep(await (await passwordAuth()).submitMfaCode(clean)));
@@ -249,22 +234,28 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
       setNotice(destination ? `We sent a new code to ${destination}.` : "We sent a new code.");
     });
 
-  const copySecret = async () => {
-    try {
-      await navigator.clipboard.writeText(totpSecret);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
+  // Cognito can't resend a sign-in code, so a new code means signing in again.
+  const resendSignInCode = () => {
+    if (!password) {
+      go("signIn", "Sign in again to get a new code.");
+      return;
     }
+    void run(async () => {
+      const step = await (await passwordAuth()).signInWithPassword(email, password);
+      if (step.kind === "emailCode") {
+        setCode("");
+        setNotice(step.destination ? `We sent a new code to ${step.destination}.` : "We sent a new code.");
+        return;
+      }
+      await handleStep(step);
+    });
   };
 
   const titles: Record<Screen, string> = {
     signIn: "Sign in",
     signUp: "Create your account",
     confirmSignUp: "Check your email",
-    totp: "Two-step verification",
-    totpSetup: "Set up two-step verification",
+    emailCode: "Check your email",
     newPassword: "Choose a new password",
     forgot: "Reset your password",
     reset: "Reset your password"
@@ -273,8 +264,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
     signIn: "Sign in",
     signUp: "Create account",
     confirmSignUp: "Verify email",
-    totp: "Verify",
-    totpSetup: "Verify and finish",
+    emailCode: "Sign in",
     newPassword: "Save password",
     forgot: "Send reset code",
     reset: "Reset password"
@@ -283,7 +273,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
   const needsEmail = screen === "signIn" || screen === "signUp" || screen === "forgot";
   const needsPassword = screen === "signIn" || screen === "signUp" || screen === "newPassword" || screen === "reset";
   const newPassword = screen !== "signIn";
-  const needsCode = screen === "confirmSignUp" || screen === "totp" || screen === "totpSetup" || screen === "reset";
+  const needsCode = screen === "confirmSignUp" || screen === "emailCode" || screen === "reset";
 
   return (
     <div className="auth-page">
@@ -337,29 +327,8 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
           <div className="auth-divider" role="separator"><span>or</span></div>
         ) : null}
 
-        {screen === "totp" ? <p className="auth-copy">Enter the 6-digit code from your authenticator app.</p> : null}
-        {screen === "totpSetup" ? (
-          <div className="auth-totp">
-            {onMobile && totpUri ? (
-              <>
-                <p className="auth-copy">Emerald requires an authenticator app (such as Google Authenticator, Microsoft Authenticator, or 1Password). Tap below to add Emerald to it, then come back here and enter the 6-digit code it shows.</p>
-                <a className="auth-submit auth-totp-link" href={totpUri}>
-                  <KeyRound size={18} aria-hidden="true" /> Add to authenticator app
-                </a>
-                <p className="auth-secret-label">Nothing happened? Install an authenticator app first, or scan this code from another device:</p>
-              </>
-            ) : (
-              <p className="auth-copy">Emerald requires an authenticator app (such as Google Authenticator, Microsoft Authenticator, or 1Password). Scan this code, then enter the 6-digit code it shows.</p>
-            )}
-            {totpQr ? <img src={totpQr} alt="QR code for your authenticator app" width={196} height={196} /> : null}
-            <p className="auth-secret-label">Can't scan it? Enter this key instead:</p>
-            <div className="auth-secret">
-              <code>{totpSecret.replace(/(.{4})/g, "$1 ").trim()}</code>
-              <button type="button" onClick={() => void copySecret()} aria-label="Copy setup key">
-                {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-              </button>
-            </div>
-          </div>
+        {screen === "emailCode" ? (
+          <p className="auth-copy">Enter the code to finish signing in. You'll only be asked on devices Emerald doesn't recognize.</p>
         ) : null}
 
         {notice ? <p className="auth-notice" role="status">{notice}</p> : null}
@@ -387,7 +356,7 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
           ) : null}
 
           {needsCode ? (
-            <Field label={screen === "totp" || screen === "totpSetup" ? "Authenticator code" : "Verification code"}>
+            <Field label={screen === "emailCode" ? "Sign-in code" : "Verification code"}>
               {(id) => (
                 <input
                   id={id}
@@ -473,6 +442,9 @@ export function AuthScreen({ initialMode, initialError = null, onSignedIn, onExi
         ) : null}
         {screen === "confirmSignUp" ? (
           <p className="auth-footer">Didn't get it? <button type="button" className="auth-link" onClick={resend} disabled={busy}>Send a new code</button></p>
+        ) : null}
+        {screen === "emailCode" ? (
+          <p className="auth-footer">Didn't get it? Check your spam folder, or <button type="button" className="auth-link" onClick={resendSignInCode} disabled={busy}>send a new code</button></p>
         ) : null}
         {screen === "reset" ? (
           <p className="auth-footer"><button type="button" className="auth-link" onClick={() => go("forgot")}>Send a new code</button></p>

@@ -21,6 +21,7 @@ or sensitive financial data into this file.
 | EB environment health | Elastic Beanstalk health and deployment verification | John Stewart | Same business day during releases | 2026-11-06 |
 | Application 5xx/request failures | Redacted application logs and gateway checks | John Stewart | Same business day during releases | 2026-11-06 |
 | RDS backup failure | RDS backup configuration review | John Stewart | Next business day | 2026-11-06 |
+| Sign-in and account email delivery (Resend) | CloudWatch alarm `midas-cognito-email-sender-errors` (Lambda errors, including Resend quota refusals) | John Stewart | Same day: without it nobody can sign in on a new device or sign up | 2026-12-11 |
 
 ## Known open risk
 

@@ -40,30 +40,53 @@ describe("password sign-in", () => {
     });
     await expect(signInWithPassword("person@example.com", "Secret123")).resolves.toEqual({ kind: "done" });
     expect(auth.signIn).toHaveBeenCalledWith({ username: "person@example.com", password: "Secret123", options: { authFlowType: "USER_SRP_AUTH" } });
-    expect(store).toHaveBeenCalledWith({ idToken: "id-token", accessToken: "access-token", refreshToken: "refresh-token" });
+    expect(store).toHaveBeenCalledWith({ idToken: "id-token", accessToken: "access-token", refreshToken: "refresh-token", deviceKey: null });
   });
 
-  it("asks for the authenticator code, then finishes", async () => {
+  it("asks for the emailed sign-in code, then finishes", async () => {
     const { signInWithPassword, submitMfaCode } = await import("./passwordAuth");
-    auth.signIn.mockResolvedValue(step("CONFIRM_SIGN_IN_WITH_TOTP_CODE"));
-    await expect(signInWithPassword("person@example.com", "Secret123")).resolves.toEqual({ kind: "totp" });
+    auth.signIn.mockResolvedValue(step("CONFIRM_SIGN_IN_WITH_EMAIL_CODE", { codeDeliveryDetails: { destination: "p***@e***" } }));
+    await expect(signInWithPassword("person@example.com", "Secret123")).resolves.toEqual({ kind: "emailCode", destination: "p***@e***" });
     auth.confirmSignIn.mockResolvedValue(step("DONE"));
     await expect(submitMfaCode("123456")).resolves.toEqual({ kind: "done" });
     expect(auth.confirmSignIn).toHaveBeenCalledWith({ challengeResponse: "123456" });
   });
 
-  it("chooses the authenticator app when Cognito asks which MFA to set up", async () => {
+  it("chooses email codes when Cognito asks which MFA to use or set up", async () => {
     const { signInWithPassword } = await import("./passwordAuth");
     auth.signIn.mockResolvedValue(step("CONTINUE_SIGN_IN_WITH_MFA_SETUP_SELECTION"));
-    auth.confirmSignIn.mockResolvedValue(
-      step("CONTINUE_SIGN_IN_WITH_TOTP_SETUP", {
-        totpSetupDetails: { sharedSecret: "SECRET", getSetupUri: () => new URL("otpauth://totp/Emerald:person?secret=SECRET") }
-      })
-    );
+    auth.confirmSignIn
+      .mockResolvedValueOnce(step("CONTINUE_SIGN_IN_WITH_EMAIL_SETUP"))
+      .mockResolvedValueOnce(step("CONFIRM_SIGN_IN_WITH_EMAIL_CODE", { codeDeliveryDetails: { destination: "p***@e***" } }));
     const result = await signInWithPassword("person@example.com", "Secret123");
-    expect(auth.confirmSignIn).toHaveBeenCalledWith({ challengeResponse: "TOTP" });
-    expect(result).toMatchObject({ kind: "totpSetup", secret: "SECRET" });
+    expect(auth.confirmSignIn).toHaveBeenNthCalledWith(1, { challengeResponse: "EMAIL" });
+    expect(auth.confirmSignIn).toHaveBeenNthCalledWith(2, { challengeResponse: "person@example.com" });
+    expect(result).toEqual({ kind: "emailCode", destination: "p***@e***" });
     expect(store).not.toHaveBeenCalled();
+  });
+
+  it("keeps the remembered-device key across sign-ins and passes it with the session", async () => {
+    const { signInWithPassword } = await import("./passwordAuth");
+    const prefix = "CognitoIdentityServiceProvider.client";
+    const saved = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key)
+    };
+    vi.stubGlobal("window", { localStorage });
+    auth.signIn.mockImplementation(async () => {
+      await tokenStorage?.setItem(`${prefix}.LastAuthUser`, "user-id");
+      await tokenStorage?.setItem(`${prefix}.user-id.refreshToken`, "refresh-token");
+      await tokenStorage?.setItem(`${prefix}.user-id.deviceKey`, "us-east-2_device");
+      return step("DONE");
+    });
+    await signInWithPassword("person@example.com", "Secret123");
+    expect(store).toHaveBeenCalledWith({ idToken: "id-token", accessToken: "access-token", refreshToken: "refresh-token", deviceKey: "us-east-2_device" });
+    // Sign-in state is cleared afterwards, but the device key stays for the next sign-in.
+    expect(localStorage.getItem(`${prefix}.user-id.deviceKey`)).toBe("us-east-2_device");
+    expect(localStorage.getItem(`${prefix}.user-id.refreshToken`)).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it("sends unconfirmed accounts to email confirmation with a fresh code", async () => {
@@ -81,8 +104,8 @@ describe("registration", () => {
     await expect(registerAccount("person@example.com", "Secret123")).resolves.toEqual({ kind: "confirmSignUp", destination: "p***@e***" });
     expect(auth.signUp).toHaveBeenCalledWith(expect.objectContaining({ username: "person@example.com", options: expect.objectContaining({ userAttributes: { email: "person@example.com" } }) }));
     auth.confirmSignUp.mockResolvedValue({ nextStep: { signUpStep: "COMPLETE_AUTO_SIGN_IN" } });
-    auth.autoSignIn.mockResolvedValue(step("CONFIRM_SIGN_IN_WITH_TOTP_CODE"));
-    await expect(confirmRegistration("person@example.com", "123456")).resolves.toEqual({ kind: "totp" });
+    auth.autoSignIn.mockResolvedValue(step("CONFIRM_SIGN_IN_WITH_EMAIL_CODE", { codeDeliveryDetails: { destination: "p***@e***" } }));
+    await expect(confirmRegistration("person@example.com", "123456")).resolves.toEqual({ kind: "emailCode", destination: "p***@e***" });
   });
 
   it("asks the person to sign in when automatic sign-in isn't available", async () => {

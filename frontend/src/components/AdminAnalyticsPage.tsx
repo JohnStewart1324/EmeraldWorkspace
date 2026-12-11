@@ -51,7 +51,7 @@ const FUNNEL_COLUMNS: Array<[keyof Omit<FunnelRow, "source">, string, string]> =
   ["submitted", "Pressed create", "Pressed Create account with an email and password"],
   ["rejected", "Got an error", "Saw an error on the form, such as a password rule or an email already in use"],
   ["email_confirmed", "Confirmed email", "Entered the code from their email"],
-  ["mfa_setup_shown", "Reached two-step", "Was shown the authenticator-app setup"],
+  ["mfa_setup_shown", "Got sign-in code", "Was asked for the emailed sign-in code"],
   ["completed", "Finished", "Signed in to their new account for the first time"],
 ];
 
@@ -69,7 +69,7 @@ function SignUpFunnel({ rows }: { rows: FunnelRow[] }) {
           <h2>Sign-up steps</h2>
           <p className="admin-panel-description">
             Visitors reaching each step of sign-up, in order. A big drop between two columns shows where people give up. Google
-            sign-ups skip the email and two-step columns. Counts only visitors who allowed Analytics cookies.
+            sign-ups skip the email and sign-in code columns. Counts only visitors who allowed Analytics cookies.
           </p>
         </div>
       </div>

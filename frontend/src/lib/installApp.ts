@@ -45,7 +45,7 @@ export function isIosDevice(): boolean {
   return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 }
 
-/** Phones and tablets, where an authenticator app can't scan a QR code shown on the same screen. */
+/** Phones and tablets, including iPads that report themselves as a Mac. */
 export function isMobileDevice(): boolean {
   return isIosDevice() || /Android/.test(navigator.userAgent);
 }

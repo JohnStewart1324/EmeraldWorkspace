@@ -64,7 +64,7 @@ export function validateNewPassword(password: string, confirmation?: string): st
   return null;
 }
 
-/** Six-digit email or authenticator codes. Spaces and dashes people paste are removed. */
+/** Six-digit emailed codes. Spaces and dashes people paste are removed. */
 export function validateCode(raw: string): FieldResult {
   const value = raw.replace(/[\s-]/g, "");
   if (!value) return { value, error: "Enter the 6-digit code." };
@@ -78,7 +78,6 @@ const COGNITO_MESSAGES: Record<string, string> = {
   UsernameExistsException: "An account with this email already exists. Sign in instead.",
   UserAlreadyAuthenticatedException: "You're already signed in.",
   CodeMismatchException: "That code isn't right. Check it and try again.",
-  EnableSoftwareTokenMFAException: "That code isn't right. Check your authenticator app and try again.",
   ExpiredCodeException: "That code has expired. Request a new one.",
   InvalidPasswordException: "That password doesn't meet the requirements.",
   PasswordHistoryPolicyViolationException: "Choose a password you haven't used before.",
@@ -114,6 +113,11 @@ export function friendlyAuthError(error: unknown): string {
   if (name === "UserLambdaValidationException") {
     const message = typeof (error as { message?: unknown }).message === "string" ? (error as { message: string }).message : "";
     return accountRuleMessage(message) ?? "Sign-up couldn't be completed. Try again or contact support.";
+  }
+  const message = typeof (error as { message?: unknown } | null)?.message === "string" ? (error as { message: string }).message : "";
+  // An emailed sign-in code is valid for 3 minutes; Cognito reports the lapse as NotAuthorized.
+  if (name === "NotAuthorizedException" && /session.*expired|invalid session/i.test(message)) {
+    return "This code has expired. Send a new code to try again.";
   }
   if (name && COGNITO_MESSAGES[name]) return COGNITO_MESSAGES[name];
   if (name === "Error" && typeof (error as { message?: unknown }).message === "string") {

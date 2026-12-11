@@ -1,8 +1,14 @@
 /**
  * Email-and-password sign-in for Emerald's own screens, talking to Cognito
  * through AWS Amplify Auth. Amplify performs SRP (the password itself is never
- * sent), handles MFA challenges, and its state is kept in memory only. When a
- * sign-in completes, the tokens move to auth.ts, which owns the session.
+ * sent), handles the emailed sign-in code, and its state is kept in memory. When
+ * a sign-in completes, the tokens move to auth.ts, which owns the session.
+ *
+ * The one exception is the remembered-device key. Cognito asks for an emailed
+ * code only on devices it doesn't know; after a code is entered, Amplify
+ * registers this browser as a remembered device, and those keys are kept in
+ * localStorage so the next sign-in here skips the code. They are not tokens:
+ * they don't sign anyone in without the password (or a passkey).
  *
  * Callers validate input first (authValidation.ts); this module assumes clean
  * values and turns Amplify's next steps into a small set of screens.
@@ -11,8 +17,8 @@ import { storeApiSession } from "./auth";
 
 export type AuthStep =
   | { kind: "done" }
-  | { kind: "totp" }
-  | { kind: "totpSetup"; secret: string; uri: string }
+  /** Cognito emailed a 6-digit sign-in code (a device it doesn't remember yet). */
+  | { kind: "emailCode"; destination: string | null }
   | { kind: "confirmSignUp"; destination: string | null }
   | { kind: "newPassword" }
   | { kind: "resetRequired" }
@@ -23,15 +29,49 @@ export type AuthStep =
 
 type AmplifyAuth = typeof import("aws-amplify/auth");
 
-/** Amplify keeps sign-in state here, never in browser storage. */
+/** Amplify's names for the remembered-device keys (Cognito device tracking). */
+const DEVICE_KEY_SUFFIXES = [".deviceKey", ".deviceGroupKey", ".randomPasswordKey"];
+const isDeviceKey = (key: string) => DEVICE_KEY_SUFFIXES.some((suffix) => key.endsWith(suffix));
+
+function deviceStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Amplify keeps sign-in state here. Everything stays in memory except the
+ * remembered-device keys, which persist so this browser stays a known device.
+ */
 class MemoryStorage {
   private items = new Map<string, string>();
-  async setItem(key: string, value: string) { this.items.set(key, value); }
-  async getItem(key: string) { return this.items.get(key) ?? null; }
-  async removeItem(key: string) { this.items.delete(key); }
+  async setItem(key: string, value: string) {
+    if (isDeviceKey(key)) deviceStorage()?.setItem(key, value);
+    else this.items.set(key, value);
+  }
+  async getItem(key: string) {
+    if (isDeviceKey(key)) return deviceStorage()?.getItem(key) ?? null;
+    return this.items.get(key) ?? null;
+  }
+  async removeItem(key: string) {
+    if (isDeviceKey(key)) deviceStorage()?.removeItem(key);
+    else this.items.delete(key);
+  }
+  /** Clears sign-in state; remembered-device keys are kept. */
   async clear() { this.items.clear(); }
   refreshToken(): string | null {
     for (const [key, value] of this.items) if (key.endsWith(".refreshToken")) return value;
+    return null;
+  }
+  /** This browser's device key for the user who just signed in, if Cognito tracks it. */
+  deviceKey(): string | null {
+    for (const [key, user] of this.items) {
+      if (!key.endsWith(".LastAuthUser")) continue;
+      const prefix = key.slice(0, -".LastAuthUser".length);
+      return deviceStorage()?.getItem(`${prefix}.${user}.deviceKey`) ?? null;
+    }
     return null;
   }
 }
@@ -73,7 +113,8 @@ async function finish(auth: AmplifyAuth): Promise<AuthStep> {
   const idToken = session.tokens?.idToken?.toString();
   const accessToken = session.tokens?.accessToken?.toString();
   if (!idToken || !accessToken) throw new Error("Sign-in response was incomplete.");
-  storeApiSession({ idToken, accessToken, refreshToken: memory.refreshToken() });
+  // With device tracking on, Cognito needs the device key to refresh these tokens.
+  storeApiSession({ idToken, accessToken, refreshToken: memory.refreshToken(), deviceKey: memory.deviceKey() });
   // Drop Amplify's copy. Not signOut(): that would revoke the new session.
   await memory.clear();
   return { kind: "done" };
@@ -86,18 +127,15 @@ async function next(auth: AmplifyAuth, result: SignInLike): Promise<AuthStep> {
   switch (step.signInStep) {
     case "DONE":
       return finish(auth);
-    case "CONFIRM_SIGN_IN_WITH_TOTP_CODE":
-      return { kind: "totp" };
-    case "CONTINUE_SIGN_IN_WITH_TOTP_SETUP":
-      return {
-        kind: "totpSetup",
-        secret: step.totpSetupDetails.sharedSecret,
-        uri: step.totpSetupDetails.getSetupUri("Emerald", currentEmail).toString()
-      };
-    // Authenticator apps are the pool's only MFA method, so choose it directly.
+    case "CONFIRM_SIGN_IN_WITH_EMAIL_CODE":
+      return { kind: "emailCode", destination: step.codeDeliveryDetails?.destination ?? null };
+    // Email codes are the pool's only code-based MFA, so choose it directly.
     case "CONTINUE_SIGN_IN_WITH_MFA_SELECTION":
     case "CONTINUE_SIGN_IN_WITH_MFA_SETUP_SELECTION":
-      return next(auth, await auth.confirmSignIn({ challengeResponse: "TOTP" }));
+      return next(auth, await auth.confirmSignIn({ challengeResponse: "EMAIL" }));
+    // Codes go to the account's own (already verified) email address.
+    case "CONTINUE_SIGN_IN_WITH_EMAIL_SETUP":
+      return next(auth, await auth.confirmSignIn({ challengeResponse: currentEmail }));
     case "CONFIRM_SIGN_UP": {
       const sent = await auth.resendSignUpCode({ username: currentEmail });
       return { kind: "confirmSignUp", destination: sent.destination ?? null };
@@ -134,7 +172,7 @@ export async function signInWithPasskey(email: string): Promise<AuthStep> {
   return next(auth, await auth.signIn({ username: email, options: { authFlowType: "USER_AUTH", preferredChallenge: "WEB_AUTHN" } }));
 }
 
-/** Six-digit code from an authenticator app, during sign-in or right after setup. */
+/** The 6-digit sign-in code Cognito emailed. */
 export async function submitMfaCode(code: string): Promise<AuthStep> {
   const auth = await amplify();
   return next(auth, await auth.confirmSignIn({ challengeResponse: code }));

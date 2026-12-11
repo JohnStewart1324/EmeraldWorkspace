@@ -55,9 +55,16 @@
   Branding changes must not alter OAuth clients, password policy, or the pool tier.
 - Sign-in uses Emerald's own screens at `/sign-in` and `/sign-up`
   (`frontend/src/components/AuthScreen.tsx`, `lib/passwordAuth.ts`, input checks in
-  `lib/authValidation.ts`), talking to Cognito through Amplify Auth (SRP, TOTP MFA).
+  `lib/authValidation.ts`), talking to Cognito through Amplify Auth (SRP).
   `VITE_CUSTOM_SIGN_IN=true` in `frontend/.env.production` turns them on; set it to
   `false` and redeploy to fall back to the Cognito managed login pages.
+- Multi-factor sign-in is an emailed 6-digit code on devices Cognito doesn't remember
+  (email MFA + device tracking, set by `scripts/configure_email_mfa.py`); authenticator
+  apps (TOTP) are off and removed from the app. Codes are delivered only through Resend
+  by the custom email sender Lambda; Cognito's email configuration is `DEVELOPER` only
+  because email MFA requires it (SES is sandboxed and sends nothing). Resend's free plan
+  (100 a day) stays until that limit is reached. Remembered-device keys live in
+  localStorage and token refresh passes `DeviceKey`. See `infra/README.md`.
 - Face ID / passkeys: Cognito WebAuthn with relying party `emeraldworkspace.com`,
   user verification `required`, and `MULTI_FACTOR_WITH_USER_VERIFICATION` (a passkey
   counts as MFA, so MFA stays required). Sign-in policy allows `PASSWORD` and

@@ -16,6 +16,9 @@ const OAUTH_VERIFIER_KEY = "midas.cognito.oauth.verifier";
 // "api" when tokens came from Emerald's own sign-in screens (Cognito API),
 // otherwise they came from the OAuth redirect (Google, or Cognito's pages).
 const SOURCE_KEY = "midas.cognito.source";
+// This browser's Cognito device key (remembered device), needed to refresh
+// tokens issued to a tracked device. Not a credential on its own.
+const DEVICE_KEY = "midas.cognito.deviceKey";
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -53,6 +56,7 @@ export function clearStoredTokens(): void {
   storage.removeItem(REFRESH_KEY);
   storage.removeItem(EXP_KEY);
   storage.removeItem(SOURCE_KEY);
+  storage.removeItem(DEVICE_KEY);
   storage.removeItem(OAUTH_STATE_KEY);
   storage.removeItem(OAUTH_NONCE_KEY);
   storage.removeItem(OAUTH_VERIFIER_KEY);
@@ -128,7 +132,7 @@ export function customSignInEnabled(): boolean {
 }
 
 /** Save tokens returned by a sign-in through the Cognito API (Emerald's own screens). */
-export function storeApiSession(session: { idToken: string; accessToken: string; refreshToken?: string | null }): void {
+export function storeApiSession(session: { idToken: string; accessToken: string; refreshToken?: string | null; deviceKey?: string | null }): void {
   const expiresAt = Number(decodeJwtNumberClaim(session.idToken, "exp")) * 1000;
   if (!session.idToken || !session.accessToken || !expiresAt) throw new Error("Sign-in response was incomplete.");
   if (decodeJwtClaim(session.idToken, "aud") !== clientId) throw new Error("Sign-in validation failed. Start sign-in again.");
@@ -138,6 +142,7 @@ export function storeApiSession(session: { idToken: string; accessToken: string;
   if (session.refreshToken) storage.setItem(REFRESH_KEY, session.refreshToken);
   storage.setItem(EXP_KEY, String(expiresAt));
   storage.setItem(SOURCE_KEY, "api");
+  if (session.deviceKey) storage.setItem(DEVICE_KEY, session.deviceKey);
 }
 
 export async function loginWithCognito(): Promise<void> {
@@ -257,7 +262,7 @@ async function refreshApiTokens(refreshToken: string): Promise<string | null> {
       "Content-Type": "application/x-amz-json-1.1",
       "X-Amz-Target": "AWSCognitoIdentityProviderService.GetTokensFromRefreshToken"
     },
-    body: JSON.stringify({ ClientId: clientId, RefreshToken: refreshToken })
+    body: JSON.stringify({ ClientId: clientId, RefreshToken: refreshToken, DeviceKey: tokenStorage().getItem(DEVICE_KEY) || undefined })
   });
   if (!response.ok) throw new Error("Token refresh failed.");
   const data = (await response.json()) as {

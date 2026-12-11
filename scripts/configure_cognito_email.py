@@ -11,6 +11,9 @@ only email verified addresses, so new users would receive no codes at all.
 Every other user pool setting is copied unchanged (Cognito's update call resets
 omitted fields) and compared afterwards, including MFA and passkey settings.
 
+Since 2026-12-11 email MFA (scripts/configure_email_mfa.py) needs the DEVELOPER
+setting, so ``--revert`` fails while email codes are on; revert email MFA first.
+
 Usage (needs exported AWS credentials):
   python scripts/configure_cognito_email.py           # check readiness, show the plan
   python scripts/configure_cognito_email.py --apply   # switch Cognito to SES
